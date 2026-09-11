@@ -32,11 +32,30 @@ class TruckDetailPage extends StatelessWidget {
         title: const Text('Truck'),
         actions: [
           IconButton(
+            tooltip: 'Edit',
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => TruckFormPage(truck: truck)),
             ),
+          ),
+          IconButton(
+            tooltip: 'Delete',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () async {
+              final ok = await confirmDialog(
+                context,
+                title: 'Delete truck?',
+                message: loads.isNotEmpty
+                    ? 'This removes "${truck.number}". Its ${loads.length} '
+                          'load(s) will remain in records but show no truck.'
+                    : 'This removes "${truck.number}".',
+              );
+              if (ok && context.mounted) {
+                await RepositoryScope.read(context).deleteTruck(truckId);
+                if (context.mounted) Navigator.pop(context);
+              }
+            },
           ),
         ],
       ),
@@ -52,7 +71,9 @@ class TruckDetailPage extends StatelessWidget {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: AppColors.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+                    borderRadius: BorderRadius.circular(
+                      (Dimensions.radius15 * 0.933333),
+                    ),
                   ),
                   child: const Icon(
                     Icons.local_shipping,
@@ -133,7 +154,9 @@ class TruckDetailPage extends StatelessWidget {
               return Padding(
                 padding: EdgeInsets.only(bottom: (Dimensions.height10 * 0.8)),
                 child: InkWell(
-                  borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
+                  borderRadius: BorderRadius.circular(
+                    (Dimensions.radius15 * 0.8),
+                  ),
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -147,7 +170,9 @@ class TruckDetailPage extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: colors.card,
-                      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
+                      borderRadius: BorderRadius.circular(
+                        (Dimensions.radius15 * 0.8),
+                      ),
                       border: Border.all(color: colors.border),
                     ),
                     child: Row(

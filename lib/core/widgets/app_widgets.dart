@@ -4,6 +4,40 @@ import '../apptheme/apptheme.dart';
 import '../enums/enums.dart';
 import '../utils/dimensions.dart';
 
+/// Shows a standard confirmation dialog and returns `true` if the user
+/// confirmed. Used before destructive actions like deletes so the behaviour
+/// stays consistent across the app.
+Future<bool> confirmDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String confirmLabel = 'Delete',
+  String cancelLabel = 'Cancel',
+  bool destructive = true,
+}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(cancelLabel),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          style: destructive
+              ? TextButton.styleFrom(foregroundColor: AppColors.warn)
+              : null,
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
+  );
+  return result ?? false;
+}
+
 /// A titled surface card used throughout the app.
 class SectionCard extends StatelessWidget {
   const SectionCard({
@@ -88,7 +122,9 @@ class PaymentStatusChip extends StatelessWidget {
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: dense ? (Dimensions.width10 * 0.8) : Dimensions.width10,
-        vertical: dense ? (Dimensions.height10 * 0.3) : (Dimensions.height10 * 0.5),
+        vertical: dense
+            ? (Dimensions.height10 * 0.3)
+            : (Dimensions.height10 * 0.5),
       ),
       decoration: BoxDecoration(
         color: bg,
@@ -98,7 +134,9 @@ class PaymentStatusChip extends StatelessWidget {
         status.label,
         style: TextStyle(
           color: fg,
-          fontSize: dense ? (Dimensions.font16 * 0.6875) : (Dimensions.font16 * 0.75),
+          fontSize: dense
+              ? (Dimensions.font16 * 0.6875)
+              : (Dimensions.font16 * 0.75),
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -130,7 +168,11 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: (Dimensions.radius15 * 3.733333), color: colors.textTertiary),
+            Icon(
+              icon,
+              size: (Dimensions.radius15 * 3.733333),
+              color: colors.textTertiary,
+            ),
             SizedBox(height: (Dimensions.height10 * 1.6)),
             Text(
               title,

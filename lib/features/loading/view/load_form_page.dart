@@ -8,6 +8,7 @@ import '../../customers/model/customer.dart';
 import '../../../core/enums/enums.dart';
 import '../../products/model/product.dart';
 import '../../trucks/model/truck.dart';
+import '../model/load_entry.dart';
 import '../controller/quarry_controller.dart';
 import '../controller/repository_provider.dart';
 import '../../customers/view/customer_form_page.dart';
@@ -18,9 +19,16 @@ import '../../challan/view/challan_page.dart';
 /// The core, fast Truck Loading transaction. Everything else (sales, balances,
 /// reports, challans) is derived from what is saved here.
 class LoadFormPage extends StatefulWidget {
-  const LoadFormPage({super.key, this.initialCustomerId});
+  const LoadFormPage({super.key, this.initialCustomerId}) : editing = null;
+
+  /// Opens the form to edit an existing load. The challan number and id are
+  /// preserved; everything else can be changed.
+  const LoadFormPage.edit(this.editing, {super.key}) : initialCustomerId = null;
 
   final String? initialCustomerId;
+
+  /// The load being edited, or `null` when creating a new one.
+  final LoadEntry? editing;
 
   @override
   State<LoadFormPage> createState() => _LoadFormPageState();
@@ -49,10 +57,34 @@ class _LoadFormPageState extends State<LoadFormPage> {
   /// When true the user typed a manual total (load price) instead of qty×rate.
   bool _manualTotal = false;
 
+  bool get _isEdit => widget.editing != null;
+
   @override
   void initState() {
     super.initState();
-    _customerId = widget.initialCustomerId;
+    final load = widget.editing;
+    if (load != null) {
+      _customerId = load.customerId;
+      _truckId = load.truckId;
+      _productId = load.productId;
+      _driverName.text = load.driverName;
+      _driverPhone.text = load.driverPhone;
+      // Plain, unformatted values so they parse back cleanly on save.
+      _quantity.text = _plainNumber(load.quantity);
+      _rate.text = load.rate.toStringAsFixed(0);
+      _total.text = load.totalAmount.toStringAsFixed(0);
+      _paid.text = load.paidAmount.toStringAsFixed(0);
+      _notes.text = load.notes;
+      _unit = load.unit;
+      _status = load.paymentStatus;
+      _method = load.paymentMethod;
+      _loadedAt = load.loadedAt;
+      // Treat the stored total as manual so qty/rate changes don't overwrite an
+      // intentionally-set load price on first edit.
+      _manualTotal = (load.quantity * load.rate) != load.totalAmount;
+    } else {
+      _customerId = widget.initialCustomerId;
+    }
     _quantity.addListener(_recalcTotal);
     _rate.addListener(_recalcTotal);
   }
@@ -70,6 +102,11 @@ class _LoadFormPageState extends State<LoadFormPage> {
   }
 
   double get _totalValue => double.tryParse(_total.text.trim()) ?? 0;
+
+  /// Formats a number for a text field without grouping separators so it stays
+  /// parseable (e.g. 1200.5 not "1,200.5").
+  String _plainNumber(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
 
   void _recalcTotal() {
     if (_manualTotal) return;
@@ -154,15 +191,40 @@ class _LoadFormPageState extends State<LoadFormPage> {
         paid = double.tryParse(_paid.text.trim()) ?? 0;
     }
 
+    final quantity = double.tryParse(_quantity.text.trim()) ?? 0;
+    final rate = double.tryParse(_rate.text.trim()) ?? 0;
+
+    if (_isEdit) {
+      final updated = widget.editing!.copyWith(
+        customerId: _customerId!,
+        truckId: _truckId!,
+        productId: _productId!,
+        driverName: _driverName.text.trim(),
+        driverPhone: _driverPhone.text.trim(),
+        quantity: quantity,
+        unit: _unit,
+        rate: rate,
+        totalAmount: total,
+        paymentStatus: _status,
+        paymentMethod: _method,
+        paidAmount: paid,
+        notes: _notes.text.trim(),
+        loadedAt: _loadedAt,
+      );
+      await repo.updateLoad(updated);
+      if (mounted) Navigator.pop(context);
+      return;
+    }
+
     final load = await repo.createLoad(
       customerId: _customerId!,
       truckId: _truckId!,
       productId: _productId!,
       driverName: _driverName.text.trim(),
       driverPhone: _driverPhone.text.trim(),
-      quantity: double.tryParse(_quantity.text.trim()) ?? 0,
+      quantity: quantity,
       unit: _unit,
-      rate: double.tryParse(_rate.text.trim()) ?? 0,
+      rate: rate,
       totalAmount: total,
       paymentStatus: _status,
       paymentMethod: _method,
@@ -187,7 +249,7 @@ class _LoadFormPageState extends State<LoadFormPage> {
     final unitShort = MeasurementUnit.fromName(_unit).shortLabel;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('New Load')),
+      appBar: AppBar(title: Text(_isEdit ? 'Edit Load' : 'New Load')),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -409,7 +471,9 @@ class _LoadFormPageState extends State<LoadFormPage> {
             SizedBox(height: (Dimensions.height10 * 1.6)),
             // ── Date + notes ────────────────────────────────────────────
             InkWell(
-              borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.666667)),
+              borderRadius: BorderRadius.circular(
+                (Dimensions.radius15 * 0.666667),
+              ),
               onTap: _pickDate,
               child: InputDecorator(
                 decoration: const InputDecoration(
@@ -460,9 +524,11 @@ class _LoadFormPageState extends State<LoadFormPage> {
             ElevatedButton.icon(
               onPressed: _save,
               icon: const Icon(Icons.check),
-              label: const Text('Record Load'),
+              label: Text(_isEdit ? 'Save Changes' : 'Record Load'),
               style: ElevatedButton.styleFrom(
-                padding: EdgeInsets.symmetric(vertical: (Dimensions.height10 * 1.6)),
+                padding: EdgeInsets.symmetric(
+                  vertical: (Dimensions.height10 * 1.6),
+                ),
               ),
             ),
           ],
@@ -537,7 +603,9 @@ class _PickerField<T> extends StatelessWidget {
                   height: (Dimensions.height10 * 0.4),
                   decoration: BoxDecoration(
                     color: colors.border,
-                    borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.133333)),
+                    borderRadius: BorderRadius.circular(
+                      (Dimensions.radius15 * 0.133333),
+                    ),
                   ),
                 ),
                 ListTile(

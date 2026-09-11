@@ -6,6 +6,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/enums/enums.dart';
 import '../../loading/controller/repository_provider.dart';
+import '../../loading/view/load_form_page.dart';
 import '../../challan/view/challan_page.dart';
 import '../../payments/view/payment_form_page.dart';
 
@@ -35,29 +36,24 @@ class LoadDetailPage extends StatelessWidget {
         title: const Text('Load Details'),
         actions: [
           IconButton(
+            tooltip: 'Edit',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => LoadFormPage.edit(load)),
+            ),
+          ),
+          IconButton(
             tooltip: 'Delete',
             icon: const Icon(Icons.delete_outline),
             onPressed: () async {
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Delete load?'),
-                  content: const Text(
+              final ok = await confirmDialog(
+                context,
+                title: 'Delete load?',
+                message:
                     'This removes the load and any payment collected at loading.',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: const Text('Cancel'),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text('Delete'),
-                    ),
-                  ],
-                ),
               );
-              if (ok == true && context.mounted) {
+              if (ok && context.mounted) {
                 await RepositoryScope.read(context).deleteLoad(loadId);
                 if (context.mounted) Navigator.pop(context);
               }
@@ -154,7 +150,10 @@ class LoadDetailPage extends StatelessWidget {
                       builder: (_) => ChallanPage(loadId: loadId),
                     ),
                   ),
-                  icon: Icon(Icons.receipt_long, size: (Dimensions.radius15 * 1.2)),
+                  icon: Icon(
+                    Icons.receipt_long,
+                    size: (Dimensions.radius15 * 1.2),
+                  ),
                   label: const Text('Challan'),
                 ),
               ),
@@ -172,7 +171,10 @@ class LoadDetailPage extends StatelessWidget {
                         ),
                       ),
                     ),
-                    icon: Icon(Icons.payments_outlined, size: (Dimensions.radius15 * 1.2)),
+                    icon: Icon(
+                      Icons.payments_outlined,
+                      size: (Dimensions.radius15 * 1.2),
+                    ),
                     label: const Text('Collect'),
                   ),
                 ),

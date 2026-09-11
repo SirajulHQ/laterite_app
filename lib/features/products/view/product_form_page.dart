@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/enums/enums.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/widgets/app_widgets.dart';
 import '../model/product.dart';
 import '../../loading/controller/repository_provider.dart';
 
@@ -66,10 +67,35 @@ class _ProductFormPageState extends State<ProductFormPage> {
     if (mounted) Navigator.pop(context);
   }
 
+  Future<void> _delete() async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Delete product?',
+      message:
+          'This removes "${widget.product!.name}". Past loads keep their own '
+          'recorded material name and rate. Consider marking it inactive '
+          'instead if you may sell it again.',
+    );
+    if (ok && mounted) {
+      await RepositoryScope.read(context).deleteProduct(widget.product!.id);
+      if (mounted) Navigator.pop(context);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(_isEdit ? 'Edit Product' : 'New Product')),
+      appBar: AppBar(
+        title: Text(_isEdit ? 'Edit Product' : 'New Product'),
+        actions: [
+          if (_isEdit)
+            IconButton(
+              tooltip: 'Delete',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: _delete,
+            ),
+        ],
+      ),
       body: Form(
         key: _formKey,
         child: ListView(

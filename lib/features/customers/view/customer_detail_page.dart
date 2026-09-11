@@ -60,6 +60,7 @@ class CustomerDetailPage extends StatelessWidget {
         title: const Text('Customer'),
         actions: [
           IconButton(
+            tooltip: 'Edit',
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => Navigator.push(
               context,
@@ -67,6 +68,26 @@ class CustomerDetailPage extends StatelessWidget {
                 builder: (_) => CustomerFormPage(customer: customer),
               ),
             ),
+          ),
+          IconButton(
+            tooltip: 'Delete',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () async {
+              final hasHistory = loads.isNotEmpty || payments.isNotEmpty;
+              final ok = await confirmDialog(
+                context,
+                title: 'Delete customer?',
+                message: hasHistory
+                    ? 'This removes "${customer.name}". Their ${loads.length} '
+                          'load(s) and ${payments.length} payment(s) will remain '
+                          'in records but show no customer.'
+                    : 'This removes "${customer.name}".',
+              );
+              if (ok && context.mounted) {
+                await RepositoryScope.read(context).deleteCustomer(customerId);
+                if (context.mounted) Navigator.pop(context);
+              }
+            },
           ),
         ],
       ),
