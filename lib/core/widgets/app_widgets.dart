@@ -26,10 +26,10 @@ class SectionCard extends StatelessWidget {
       width: double.infinity,
       decoration: BoxDecoration(
         color: colors.card,
-        borderRadius: BorderRadius.circular(Dimensions.r(14)),
+        borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
         border: Border.all(color: colors.border),
       ),
-      padding: padding ?? EdgeInsets.all(Dimensions.w(16)),
+      padding: padding ?? EdgeInsets.all((Dimensions.width10 * 1.6)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -41,7 +41,7 @@ class SectionCard extends StatelessWidget {
                     title!,
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
-                      fontSize: Dimensions.sp(15),
+                      fontSize: (Dimensions.font16 * 0.9375),
                       color: colors.textPrimary,
                     ),
                   ),
@@ -49,7 +49,7 @@ class SectionCard extends StatelessWidget {
                 ?trailing,
               ],
             ),
-            SizedBox(height: Dimensions.h(12)),
+            SizedBox(height: (Dimensions.height10 * 1.2)),
           ],
           child,
         ],
@@ -87,18 +87,18 @@ class PaymentStatusChip extends StatelessWidget {
     };
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: dense ? Dimensions.w(8) : Dimensions.w(10),
-        vertical: dense ? Dimensions.h(3) : Dimensions.h(5),
+        horizontal: dense ? (Dimensions.width10 * 0.8) : Dimensions.width10,
+        vertical: dense ? (Dimensions.height10 * 0.3) : (Dimensions.height10 * 0.5),
       ),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(Dimensions.r(20)),
+        borderRadius: BorderRadius.circular(Dimensions.radius20),
       ),
       child: Text(
         status.label,
         style: TextStyle(
           color: fg,
-          fontSize: dense ? Dimensions.sp(11) : Dimensions.sp(12),
+          fontSize: dense ? (Dimensions.font16 * 0.6875) : (Dimensions.font16 * 0.75),
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -126,34 +126,34 @@ class EmptyState extends StatelessWidget {
     final colors = context.colors;
     return Center(
       child: Padding(
-        padding: EdgeInsets.all(Dimensions.w(32)),
+        padding: EdgeInsets.all((Dimensions.width10 * 3.2)),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: Dimensions.r(56), color: colors.textTertiary),
-            SizedBox(height: Dimensions.h(16)),
+            Icon(icon, size: (Dimensions.radius15 * 3.733333), color: colors.textTertiary),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
             Text(
               title,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: Dimensions.sp(16),
+                fontSize: Dimensions.font16,
                 fontWeight: FontWeight.w600,
                 color: colors.textPrimary,
               ),
             ),
             if (message != null) ...[
-              SizedBox(height: Dimensions.h(6)),
+              SizedBox(height: (Dimensions.height10 * 0.6)),
               Text(
                 message!,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: colors.textSecondary,
-                  fontSize: Dimensions.sp(13),
+                  fontSize: (Dimensions.font16 * 0.8125),
                 ),
               ),
             ],
             if (action != null) ...[
-              SizedBox(height: Dimensions.h(20)),
+              SizedBox(height: Dimensions.height20),
               action!,
             ],
           ],
@@ -182,17 +182,17 @@ class DetailRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: Dimensions.h(5)),
+      padding: EdgeInsets.symmetric(vertical: (Dimensions.height10 * 0.5)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: Dimensions.w(130),
+            width: (Dimensions.width10 * 13),
             child: Text(
               label,
               style: TextStyle(
                 color: colors.textSecondary,
-                fontSize: Dimensions.sp(13),
+                fontSize: (Dimensions.font16 * 0.8125),
               ),
             ),
           ),
@@ -201,7 +201,7 @@ class DetailRow extends StatelessWidget {
               value,
               style: TextStyle(
                 color: valueColor ?? colors.textPrimary,
-                fontSize: Dimensions.sp(13.5),
+                fontSize: (Dimensions.font16 * 0.84375),
                 fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
               ),
             ),
@@ -230,7 +230,7 @@ class InitialsAvatar extends StatelessWidget {
                   : parts.first.substring(0, 1) + parts.last.substring(0, 1))
               .toUpperCase();
     final c = color ?? AppColors.primary;
-    final dim = size ?? Dimensions.r(44);
+    final dim = size ?? (Dimensions.radius15 * 2.933333);
     return Container(
       width: dim,
       height: dim,

@@ -75,7 +75,7 @@ class _TruckFormPageState extends State<TruckFormPage> {
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: EdgeInsets.all(Dimensions.w(16)),
+          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
           children: [
             TextFormField(
               controller: _number,
@@ -87,7 +87,7 @@ class _TruckFormPageState extends State<TruckFormPage> {
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'Enter truck number' : null,
             ),
-            SizedBox(height: Dimensions.h(14)),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
             TextFormField(
               controller: _owner,
               textCapitalization: TextCapitalization.words,
@@ -95,19 +95,19 @@ class _TruckFormPageState extends State<TruckFormPage> {
                 labelText: 'Owner / company (optional)',
               ),
             ),
-            SizedBox(height: Dimensions.h(14)),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
             TextFormField(
               controller: _driver,
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(labelText: 'Driver name'),
             ),
-            SizedBox(height: Dimensions.h(14)),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
             TextFormField(
               controller: _phone,
               keyboardType: TextInputType.phone,
               decoration: const InputDecoration(labelText: 'Driver phone'),
             ),
-            SizedBox(height: Dimensions.h(14)),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
             Row(
               children: [
                 Expanded(
@@ -120,7 +120,7 @@ class _TruckFormPageState extends State<TruckFormPage> {
                     ),
                   ),
                 ),
-                SizedBox(width: Dimensions.w(12)),
+                SizedBox(width: (Dimensions.width10 * 1.2)),
                 Expanded(
                   child: TextFormField(
                     controller: _capacity,
@@ -135,7 +135,7 @@ class _TruckFormPageState extends State<TruckFormPage> {
                 ),
               ],
             ),
-            SizedBox(height: Dimensions.h(24)),
+            SizedBox(height: (Dimensions.height10 * 2.4)),
             ElevatedButton(
               onPressed: _save,
               child: Text(_isEdit ? 'Save Changes' : 'Add Truck'),

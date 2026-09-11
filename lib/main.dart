@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
-import 'app_shell.dart';
 import 'core/apptheme/apptheme.dart';
 import 'core/constants/app_constants.dart';
 import 'core/utils/dimensions.dart';
 import 'features/loading/controllers/local_store.dart';
 import 'features/loading/controllers/quarry_repository.dart';
 import 'features/loading/controllers/repository_provider.dart';
+import 'features/main_navigation/view/main_navigation_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,7 +37,7 @@ class LateriteApp extends StatelessWidget {
           Dimensions.init(context);
           return child ?? const SizedBox.shrink();
         },
-        home: const AppShell(),
+        home: const MainNavigationPage(),
       ),
     );
   }

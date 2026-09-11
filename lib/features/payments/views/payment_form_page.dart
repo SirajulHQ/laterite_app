@@ -80,14 +80,14 @@ class _PaymentFormPageState extends State<PaymentFormPage> {
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: EdgeInsets.all(Dimensions.w(16)),
+          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
           children: [
             if (customer != null)
               Container(
-                padding: EdgeInsets.all(Dimensions.w(14)),
+                padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
                 decoration: BoxDecoration(
                   color: colors.surfaceLight,
-                  borderRadius: BorderRadius.circular(Dimensions.r(12)),
+                  borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
                   border: Border.all(color: colors.border),
                 ),
                 child: Row(
@@ -109,7 +109,7 @@ class _PaymentFormPageState extends State<PaymentFormPage> {
                               color: outstanding > 0.5
                                   ? AppColors.warn
                                   : AppColors.ok,
-                              fontSize: Dimensions.sp(13),
+                              fontSize: (Dimensions.font16 * 0.8125),
                             ),
                           ),
                         ],
@@ -118,7 +118,7 @@ class _PaymentFormPageState extends State<PaymentFormPage> {
                   ],
                 ),
               ),
-            SizedBox(height: Dimensions.h(16)),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
             TextFormField(
               controller: _amount,
               autofocus: true,
@@ -135,17 +135,17 @@ class _PaymentFormPageState extends State<PaymentFormPage> {
                 return null;
               },
             ),
-            SizedBox(height: Dimensions.h(16)),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
             Text(
               'Method',
               style: TextStyle(
                 color: colors.textSecondary,
-                fontSize: Dimensions.sp(13),
+                fontSize: (Dimensions.font16 * 0.8125),
               ),
             ),
-            SizedBox(height: Dimensions.h(8)),
+            SizedBox(height: (Dimensions.height10 * 0.8)),
             Wrap(
-              spacing: Dimensions.w(8),
+              spacing: (Dimensions.width10 * 0.8),
               children: PaymentMethod.values
                   .where((m) => m != PaymentMethod.credit)
                   .map((m) {
@@ -157,20 +157,20 @@ class _PaymentFormPageState extends State<PaymentFormPage> {
                   })
                   .toList(),
             ),
-            SizedBox(height: Dimensions.h(16)),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
             TextFormField(
               controller: _reference,
               decoration: const InputDecoration(
                 labelText: 'Reference (cheque/UPI/bank ref)',
               ),
             ),
-            SizedBox(height: Dimensions.h(14)),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
             TextFormField(
               controller: _notes,
               decoration: const InputDecoration(labelText: 'Notes (optional)'),
               maxLines: 2,
             ),
-            SizedBox(height: Dimensions.h(24)),
+            SizedBox(height: (Dimensions.height10 * 2.4)),
             ElevatedButton(onPressed: _save, child: const Text('Save Payment')),
           ],
         ),

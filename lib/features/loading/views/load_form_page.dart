@@ -192,10 +192,10 @@ class _LoadFormPageState extends State<LoadFormPage> {
         key: _formKey,
         child: ListView(
           padding: EdgeInsets.fromLTRB(
-            Dimensions.w(16),
-            Dimensions.h(16),
-            Dimensions.w(16),
-            Dimensions.h(32),
+            Dimensions.width15,
+            Dimensions.height15,
+            (Dimensions.width10 * 1.6),
+            (Dimensions.height10 * 3.2),
           ),
           children: [
             // ── Customer ────────────────────────────────────────────────
@@ -214,7 +214,7 @@ class _LoadFormPageState extends State<LoadFormPage> {
               },
               addLabel: 'Add customer',
             ),
-            SizedBox(height: Dimensions.h(12)),
+            SizedBox(height: (Dimensions.height10 * 1.2)),
             // ── Truck ───────────────────────────────────────────────────
             _PickerField<Truck>(
               label: 'Truck *',
@@ -239,7 +239,7 @@ class _LoadFormPageState extends State<LoadFormPage> {
               },
               addLabel: 'Add truck',
             ),
-            SizedBox(height: Dimensions.h(12)),
+            SizedBox(height: (Dimensions.height10 * 1.2)),
             Row(
               children: [
                 Expanded(
@@ -249,7 +249,7 @@ class _LoadFormPageState extends State<LoadFormPage> {
                     decoration: const InputDecoration(labelText: 'Driver'),
                   ),
                 ),
-                SizedBox(width: Dimensions.w(12)),
+                SizedBox(width: (Dimensions.width10 * 1.2)),
                 Expanded(
                   child: TextFormField(
                     controller: _driverPhone,
@@ -259,7 +259,7 @@ class _LoadFormPageState extends State<LoadFormPage> {
                 ),
               ],
             ),
-            SizedBox(height: Dimensions.h(12)),
+            SizedBox(height: (Dimensions.height10 * 1.2)),
             // ── Product / material ──────────────────────────────────────
             _PickerField<Product>(
               label: 'Material / quality *',
@@ -277,7 +277,7 @@ class _LoadFormPageState extends State<LoadFormPage> {
               },
               addLabel: 'Add product',
             ),
-            SizedBox(height: Dimensions.h(12)),
+            SizedBox(height: (Dimensions.height10 * 1.2)),
             // ── Quantity + rate ─────────────────────────────────────────
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -299,7 +299,7 @@ class _LoadFormPageState extends State<LoadFormPage> {
                     },
                   ),
                 ),
-                SizedBox(width: Dimensions.w(12)),
+                SizedBox(width: (Dimensions.width10 * 1.2)),
                 Expanded(
                   child: TextFormField(
                     controller: _rate,
@@ -319,7 +319,7 @@ class _LoadFormPageState extends State<LoadFormPage> {
                 ),
               ],
             ),
-            SizedBox(height: Dimensions.h(12)),
+            SizedBox(height: (Dimensions.height10 * 1.2)),
             // ── Total ───────────────────────────────────────────────────
             TextFormField(
               controller: _total,
@@ -349,7 +349,7 @@ class _LoadFormPageState extends State<LoadFormPage> {
                 setState(() {});
               },
             ),
-            SizedBox(height: Dimensions.h(16)),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
             // ── Payment status ──────────────────────────────────────────
             Text(
               'Payment',
@@ -358,9 +358,9 @@ class _LoadFormPageState extends State<LoadFormPage> {
                 color: colors.textPrimary,
               ),
             ),
-            SizedBox(height: Dimensions.h(8)),
+            SizedBox(height: (Dimensions.height10 * 0.8)),
             Wrap(
-              spacing: Dimensions.w(8),
+              spacing: (Dimensions.width10 * 0.8),
               children: PaymentStatus.values.map((s) {
                 return ChoiceChip(
                   label: Text(s.label),
@@ -370,7 +370,7 @@ class _LoadFormPageState extends State<LoadFormPage> {
               }).toList(),
             ),
             if (_status == PaymentStatus.partial) ...[
-              SizedBox(height: Dimensions.h(12)),
+              SizedBox(height: (Dimensions.height10 * 1.2)),
               TextFormField(
                 controller: _paid,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -383,17 +383,17 @@ class _LoadFormPageState extends State<LoadFormPage> {
               ),
             ],
             if (_status != PaymentStatus.credit) ...[
-              SizedBox(height: Dimensions.h(12)),
+              SizedBox(height: (Dimensions.height10 * 1.2)),
               Text(
                 'Method',
                 style: TextStyle(
                   color: colors.textSecondary,
-                  fontSize: Dimensions.sp(13),
+                  fontSize: (Dimensions.font16 * 0.8125),
                 ),
               ),
-              SizedBox(height: Dimensions.h(8)),
+              SizedBox(height: (Dimensions.height10 * 0.8)),
               Wrap(
-                spacing: Dimensions.w(8),
+                spacing: (Dimensions.width10 * 0.8),
                 children: PaymentMethod.values
                     .where((m) => m != PaymentMethod.credit)
                     .map((m) {
@@ -406,10 +406,10 @@ class _LoadFormPageState extends State<LoadFormPage> {
                     .toList(),
               ),
             ],
-            SizedBox(height: Dimensions.h(16)),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
             // ── Date + notes ────────────────────────────────────────────
             InkWell(
-              borderRadius: BorderRadius.circular(Dimensions.r(10)),
+              borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.666667)),
               onTap: _pickDate,
               child: InputDecorator(
                 decoration: const InputDecoration(
@@ -419,13 +419,13 @@ class _LoadFormPageState extends State<LoadFormPage> {
                 child: Text(Fmt.date(_loadedAt)),
               ),
             ),
-            SizedBox(height: Dimensions.h(12)),
+            SizedBox(height: (Dimensions.height10 * 1.2)),
             TextFormField(
               controller: _notes,
               decoration: const InputDecoration(labelText: 'Notes (optional)'),
               maxLines: 2,
             ),
-            SizedBox(height: Dimensions.h(20)),
+            SizedBox(height: Dimensions.height20),
             // ── Summary + save ──────────────────────────────────────────
             SectionCard(
               child: Row(
@@ -438,14 +438,14 @@ class _LoadFormPageState extends State<LoadFormPage> {
                           'Total',
                           style: TextStyle(
                             color: colors.textSecondary,
-                            fontSize: Dimensions.sp(13),
+                            fontSize: (Dimensions.font16 * 0.8125),
                           ),
                         ),
                         Text(
                           Fmt.money(_totalValue),
                           style: TextStyle(
                             fontWeight: FontWeight.w800,
-                            fontSize: Dimensions.sp(22),
+                            fontSize: (Dimensions.font16 * 1.375),
                             color: colors.textPrimary,
                           ),
                         ),
@@ -456,13 +456,13 @@ class _LoadFormPageState extends State<LoadFormPage> {
                 ],
               ),
             ),
-            SizedBox(height: Dimensions.h(16)),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
             ElevatedButton.icon(
               onPressed: _save,
               icon: const Icon(Icons.check),
               label: const Text('Record Load'),
               style: ElevatedButton.styleFrom(
-                padding: EdgeInsets.symmetric(vertical: Dimensions.h(16)),
+                padding: EdgeInsets.symmetric(vertical: (Dimensions.height10 * 1.6)),
               ),
             ),
           ],
@@ -499,7 +499,7 @@ class _PickerField<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return InkWell(
-      borderRadius: BorderRadius.circular(Dimensions.r(10)),
+      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.666667)),
       onTap: () => _openSheet(context),
       child: InputDecorator(
         decoration: InputDecoration(
@@ -531,13 +531,13 @@ class _PickerField<T> extends StatelessWidget {
           builder: (_, scrollController) {
             return Column(
               children: [
-                SizedBox(height: Dimensions.h(10)),
+                SizedBox(height: Dimensions.height10),
                 Container(
-                  width: Dimensions.w(40),
-                  height: Dimensions.h(4),
+                  width: (Dimensions.width10 * 4),
+                  height: (Dimensions.height10 * 0.4),
                   decoration: BoxDecoration(
                     color: colors.border,
-                    borderRadius: BorderRadius.circular(Dimensions.r(2)),
+                    borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.133333)),
                   ),
                 ),
                 ListTile(
@@ -554,7 +554,7 @@ class _PickerField<T> extends StatelessWidget {
                     await onAddNew();
                   },
                 ),
-                Divider(height: Dimensions.h(1)),
+                Divider(height: (Dimensions.height10 * 0.1)),
                 Expanded(
                   child: items.isEmpty
                       ? Center(

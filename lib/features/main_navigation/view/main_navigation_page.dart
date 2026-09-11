@@ -1,26 +1,27 @@
 import 'package:flutter/material.dart';
 
-import 'core/apptheme/apptheme.dart';
-import 'core/constants/app_constants.dart';
-import 'core/utils/dimensions.dart';
-import 'features/customers/views/customers_page.dart';
-import 'features/dashboard/views/dashboard_page.dart';
-import 'features/payments/views/payments_page.dart';
-import 'features/products/views/products_page.dart';
-import 'features/reports/views/reports_page.dart';
-import 'features/sales/views/sales_history_page.dart';
-import 'features/trucks/views/trucks_page.dart';
+import '../../../core/apptheme/apptheme.dart';
+import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/dimensions.dart';
+import '../../customers/views/customers_page.dart';
+import '../../dashboard/views/dashboard_page.dart';
+import '../../payments/views/payments_page.dart';
+import '../../products/views/products_page.dart';
+import '../../reports/views/reports_page.dart';
+import '../../sales/views/sales_history_page.dart';
+import '../../trucks/views/trucks_page.dart';
+import 'floating_nav_bar.dart';
 
 /// Root navigation shell with a bottom bar for the primary modules and a
 /// "More" tab for the rest.
-class AppShell extends StatefulWidget {
-  const AppShell({super.key});
+class MainNavigationPage extends StatefulWidget {
+  const MainNavigationPage({super.key});
 
   @override
-  State<AppShell> createState() => _AppShellState();
+  State<MainNavigationPage> createState() => _MainNavigationPageState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _MainNavigationPageState extends State<MainNavigationPage> {
   int _index = 0;
 
   @override
@@ -38,28 +39,28 @@ class _AppShellState extends State<AppShell> {
       // dashboard, "Add customer" on the customers tab). The shell does not
       // add a global FAB, which previously collided with the page FABs and
       // produced a duplicate button + Hero-tag animation error.
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: FloatingNavBar(
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard),
+        items: const [
+          FloatingNavItem(
+            icon: Icons.dashboard_outlined,
+            selectedIcon: Icons.dashboard,
             label: 'Dashboard',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
+          FloatingNavItem(
+            icon: Icons.receipt_long_outlined,
+            selectedIcon: Icons.receipt_long,
             label: 'Sales',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.people_outline),
-            selectedIcon: Icon(Icons.people),
+          FloatingNavItem(
+            icon: Icons.people_outline,
+            selectedIcon: Icons.people,
             label: 'Customers',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.grid_view_outlined),
-            selectedIcon: Icon(Icons.grid_view),
+          FloatingNavItem(
+            icon: Icons.grid_view_outlined,
+            selectedIcon: Icons.grid_view,
             label: 'More',
           ),
         ],
@@ -104,13 +105,13 @@ class _MorePage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('More')),
       body: ListView(
-        padding: EdgeInsets.all(Dimensions.w(16)),
+        padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
         children: [
           Text(
             AppInfo.businessName,
             style: TextStyle(
               fontWeight: FontWeight.w700,
-              fontSize: Dimensions.sp(18),
+              fontSize: (Dimensions.font16 * 1.125),
               color: colors.textPrimary,
             ),
           ),
@@ -118,39 +119,39 @@ class _MorePage extends StatelessWidget {
             AppInfo.businessTagline,
             style: TextStyle(
               color: colors.textSecondary,
-              fontSize: Dimensions.sp(13),
+              fontSize: (Dimensions.font16 * 0.8125),
             ),
           ),
-          SizedBox(height: Dimensions.h(16)),
+          SizedBox(height: (Dimensions.height10 * 1.6)),
           ...items.map(
             (item) => Padding(
-              padding: EdgeInsets.only(bottom: Dimensions.h(10)),
+              padding: EdgeInsets.only(bottom: Dimensions.height10),
               child: InkWell(
-                borderRadius: BorderRadius.circular(Dimensions.r(14)),
+                borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => item.builder()),
                 ),
                 child: Container(
-                  padding: EdgeInsets.all(Dimensions.w(14)),
+                  padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
                   decoration: BoxDecoration(
                     color: colors.card,
-                    borderRadius: BorderRadius.circular(Dimensions.r(14)),
+                    borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
                     border: Border.all(color: colors.border),
                   ),
                   child: Row(
                     children: [
                       Container(
-                        width: Dimensions.r(44),
-                        height: Dimensions.r(44),
+                        width: (Dimensions.radius15 * 2.933333),
+                        height: (Dimensions.radius15 * 2.933333),
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: AppColors.primary.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(Dimensions.r(12)),
+                          borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
                         ),
                         child: Icon(item.icon, color: AppColors.primary),
                       ),
-                      SizedBox(width: Dimensions.w(14)),
+                      SizedBox(width: (Dimensions.width10 * 1.4)),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -166,7 +167,7 @@ class _MorePage extends StatelessWidget {
                               item.subtitle,
                               style: TextStyle(
                                 color: colors.textSecondary,
-                                fontSize: Dimensions.sp(12.5),
+                                fontSize: (Dimensions.font16 * 0.78125),
                               ),
                             ),
                           ],

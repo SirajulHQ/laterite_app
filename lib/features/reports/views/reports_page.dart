@@ -37,25 +37,25 @@ class _ReportsPageState extends State<ReportsPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Daily Report')),
       body: ListView(
-        padding: EdgeInsets.all(Dimensions.w(16)),
+        padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(Dimensions.r(12)),
+            borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
             onTap: _pickDate,
             child: Container(
               padding: EdgeInsets.symmetric(
-                horizontal: Dimensions.w(16),
-                vertical: Dimensions.h(14),
+                horizontal: (Dimensions.width10 * 1.6),
+                vertical: (Dimensions.height10 * 1.4),
               ),
               decoration: BoxDecoration(
                 color: colors.card,
-                borderRadius: BorderRadius.circular(Dimensions.r(12)),
+                borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
                 border: Border.all(color: colors.border),
               ),
               child: Row(
                 children: [
                   const Icon(Icons.event, color: AppColors.primary),
-                  SizedBox(width: Dimensions.w(12)),
+                  SizedBox(width: (Dimensions.width10 * 1.2)),
                   Expanded(
                     child: Text(
                       Fmt.date(_day),
@@ -70,17 +70,17 @@ class _ReportsPageState extends State<ReportsPage> {
               ),
             ),
           ),
-          SizedBox(height: Dimensions.h(12)),
+          SizedBox(height: (Dimensions.height10 * 1.2)),
           Row(
             children: [
               Expanded(child: _stat(context, 'Loads', '${summary.totalLoads}')),
-              SizedBox(width: Dimensions.w(12)),
+              SizedBox(width: (Dimensions.width10 * 1.2)),
               Expanded(
                 child: _stat(context, 'Sales', Fmt.money(summary.totalSales)),
               ),
             ],
           ),
-          SizedBox(height: Dimensions.h(12)),
+          SizedBox(height: (Dimensions.height10 * 1.2)),
           SectionCard(
             title: 'Product report',
             child: summary.byProduct.isEmpty
@@ -88,7 +88,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     'No loads on this day.',
                     style: TextStyle(
                       color: colors.textSecondary,
-                      fontSize: Dimensions.sp(14),
+                      fontSize: (Dimensions.font16 * 0.875),
                     ),
                   )
                 : Column(
@@ -97,7 +97,7 @@ class _ReportsPageState extends State<ReportsPage> {
                       final b = e.value;
                       return Padding(
                         padding: EdgeInsets.symmetric(
-                          vertical: Dimensions.h(5),
+                          vertical: (Dimensions.height10 * 0.5),
                         ),
                         child: Row(
                           children: [
@@ -106,7 +106,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                 product?.name ?? 'Product',
                                 style: TextStyle(
                                   color: colors.textPrimary,
-                                  fontSize: Dimensions.sp(13.5),
+                                  fontSize: (Dimensions.font16 * 0.84375),
                                 ),
                               ),
                             ),
@@ -114,12 +114,12 @@ class _ReportsPageState extends State<ReportsPage> {
                               '${b.loads} loads · ${Fmt.qty(b.quantity)} ${product?.unit.shortLabel ?? ''}',
                               style: TextStyle(
                                 color: colors.textSecondary,
-                                fontSize: Dimensions.sp(12),
+                                fontSize: (Dimensions.font16 * 0.75),
                               ),
                             ),
-                            SizedBox(width: Dimensions.w(10)),
+                            SizedBox(width: Dimensions.width10),
                             SizedBox(
-                              width: Dimensions.w(80),
+                              width: (Dimensions.width10 * 8),
                               child: Text(
                                 Fmt.money(b.amount),
                                 textAlign: TextAlign.right,
@@ -135,7 +135,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     }).toList(),
                   ),
           ),
-          SizedBox(height: Dimensions.h(12)),
+          SizedBox(height: (Dimensions.height10 * 1.2)),
           SectionCard(
             title: 'Payment mix (collections)',
             child: Column(
@@ -144,7 +144,7 @@ class _ReportsPageState extends State<ReportsPage> {
                 _row(context, 'UPI', summary.upiCollected),
                 _row(context, 'Bank transfer', summary.bankCollected),
                 _row(context, 'Cheque', summary.chequeCollected),
-                Divider(height: Dimensions.h(20)),
+                Divider(height: Dimensions.height20),
                 _row(
                   context,
                   'Total collected',
@@ -168,7 +168,7 @@ class _ReportsPageState extends State<ReportsPage> {
   Widget _stat(BuildContext context, String label, String value) {
     final colors = context.colors;
     return SectionCard(
-      padding: EdgeInsets.all(Dimensions.w(14)),
+      padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -176,15 +176,15 @@ class _ReportsPageState extends State<ReportsPage> {
             label,
             style: TextStyle(
               color: colors.textSecondary,
-              fontSize: Dimensions.sp(12.5),
+              fontSize: (Dimensions.font16 * 0.78125),
             ),
           ),
-          SizedBox(height: Dimensions.h(4)),
+          SizedBox(height: (Dimensions.height10 * 0.4)),
           Text(
             value,
             style: TextStyle(
               fontWeight: FontWeight.w800,
-              fontSize: Dimensions.sp(18),
+              fontSize: (Dimensions.font16 * 1.125),
               color: colors.textPrimary,
             ),
           ),
@@ -202,7 +202,7 @@ class _ReportsPageState extends State<ReportsPage> {
   }) {
     final colors = context.colors;
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: Dimensions.h(4)),
+      padding: EdgeInsets.symmetric(vertical: (Dimensions.height10 * 0.4)),
       child: Row(
         children: [
           Expanded(
@@ -210,7 +210,7 @@ class _ReportsPageState extends State<ReportsPage> {
               label,
               style: TextStyle(
                 color: colors.textSecondary,
-                fontSize: Dimensions.sp(13),
+                fontSize: (Dimensions.font16 * 0.8125),
                 fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
               ),
             ),

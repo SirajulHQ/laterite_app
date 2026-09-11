@@ -77,7 +77,7 @@ class _CustomerFormPageState extends State<CustomerFormPage> {
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: EdgeInsets.all(Dimensions.w(16)),
+          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
           children: [
             TextFormField(
               controller: _name,
@@ -86,13 +86,13 @@ class _CustomerFormPageState extends State<CustomerFormPage> {
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'Enter a name' : null,
             ),
-            SizedBox(height: Dimensions.h(14)),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
             TextFormField(
               controller: _phone,
               keyboardType: TextInputType.phone,
               decoration: const InputDecoration(labelText: 'Phone'),
             ),
-            SizedBox(height: Dimensions.h(14)),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
             TextFormField(
               controller: _company,
               textCapitalization: TextCapitalization.words,
@@ -100,14 +100,14 @@ class _CustomerFormPageState extends State<CustomerFormPage> {
                 labelText: 'Company (optional)',
               ),
             ),
-            SizedBox(height: Dimensions.h(14)),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
             TextFormField(
               controller: _address,
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(labelText: 'Address'),
               maxLines: 2,
             ),
-            SizedBox(height: Dimensions.h(14)),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
             TextFormField(
               controller: _gst,
               textCapitalization: TextCapitalization.characters,
@@ -115,7 +115,7 @@ class _CustomerFormPageState extends State<CustomerFormPage> {
                 labelText: 'GST number (optional)',
               ),
             ),
-            SizedBox(height: Dimensions.h(14)),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
             TextFormField(
               controller: _opening,
               keyboardType: const TextInputType.numberWithOptions(
@@ -126,7 +126,7 @@ class _CustomerFormPageState extends State<CustomerFormPage> {
                 prefixText: '₹ ',
               ),
             ),
-            SizedBox(height: Dimensions.h(24)),
+            SizedBox(height: (Dimensions.height10 * 2.4)),
             ElevatedButton(
               onPressed: _save,
               child: Text(_isEdit ? 'Save Changes' : 'Add Customer'),

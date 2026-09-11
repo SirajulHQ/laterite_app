@@ -44,10 +44,10 @@ class _TrucksPageState extends State<TrucksPage> {
         children: [
           Padding(
             padding: EdgeInsets.fromLTRB(
-              Dimensions.w(16),
-              Dimensions.h(8),
-              Dimensions.w(16),
-              Dimensions.h(8),
+              (Dimensions.width10 * 1.6),
+              (Dimensions.height10 * 0.8),
+              (Dimensions.width10 * 1.6),
+              (Dimensions.height10 * 0.8),
             ),
             child: TextField(
               decoration: const InputDecoration(
@@ -76,14 +76,14 @@ class _TrucksPageState extends State<TrucksPage> {
                   )
                 : ListView.separated(
                     padding: EdgeInsets.fromLTRB(
-                      Dimensions.w(16),
-                      Dimensions.h(4),
-                      Dimensions.w(16),
-                      Dimensions.h(96),
+                      (Dimensions.width10 * 1.6),
+                      (Dimensions.height10 * 0.4),
+                      (Dimensions.width10 * 1.6),
+                      (Dimensions.height10 * 9.6),
                     ),
                     itemCount: trucks.length,
                     separatorBuilder: (_, _) =>
-                        SizedBox(height: Dimensions.h(10)),
+                        SizedBox(height: Dimensions.height10),
                     itemBuilder: (context, i) => _TruckTile(
                       truck: trucks[i],
                       loadCount: repo.loadsForTruck(trucks[i].id).length,
@@ -106,29 +106,29 @@ class _TruckTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return InkWell(
-      borderRadius: BorderRadius.circular(Dimensions.r(14)),
+      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => TruckDetailPage(truckId: truck.id)),
       ),
       child: SectionCard(
         padding: EdgeInsets.symmetric(
-          horizontal: Dimensions.w(14),
-          vertical: Dimensions.h(12),
+          horizontal: (Dimensions.width10 * 1.4),
+          vertical: (Dimensions.height10 * 1.2),
         ),
         child: Row(
           children: [
             Container(
-              width: Dimensions.r(44),
-              height: Dimensions.r(44),
+              width: (Dimensions.radius15 * 2.933333),
+              height: (Dimensions.radius15 * 2.933333),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(Dimensions.r(12)),
+                borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
               ),
               child: const Icon(Icons.local_shipping, color: AppColors.primary),
             ),
-            SizedBox(width: Dimensions.w(12)),
+            SizedBox(width: (Dimensions.width10 * 1.2)),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -140,14 +140,14 @@ class _TruckTile extends StatelessWidget {
                       color: colors.textPrimary,
                     ),
                   ),
-                  SizedBox(height: Dimensions.h(2)),
+                  SizedBox(height: (Dimensions.height10 * 0.2)),
                   Text(
                     truck.driverName.isNotEmpty
                         ? truck.driverName
                         : 'No driver assigned',
                     style: TextStyle(
                       color: colors.textSecondary,
-                      fontSize: Dimensions.sp(12.5),
+                      fontSize: (Dimensions.font16 * 0.78125),
                     ),
                   ),
                 ],
@@ -157,7 +157,7 @@ class _TruckTile extends StatelessWidget {
               '$loadCount loads',
               style: TextStyle(
                 color: colors.textTertiary,
-                fontSize: Dimensions.sp(12.5),
+                fontSize: (Dimensions.font16 * 0.78125),
               ),
             ),
           ],

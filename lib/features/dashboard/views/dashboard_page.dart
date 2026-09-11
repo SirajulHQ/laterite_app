@@ -34,14 +34,14 @@ class DashboardPage extends StatelessWidget {
             Text(
               AppInfo.businessName,
               style: TextStyle(
-                fontSize: Dimensions.sp(16),
+                fontSize: Dimensions.font16,
                 fontWeight: FontWeight.w700,
               ),
             ),
             Text(
               Fmt.dayLabel(today),
               style: TextStyle(
-                fontSize: Dimensions.sp(12),
+                fontSize: (Dimensions.font16 * 0.75),
                 color: colors.textSecondary,
               ),
             ),
@@ -59,10 +59,10 @@ class DashboardPage extends StatelessWidget {
       ),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
-          Dimensions.w(16),
-          Dimensions.h(8),
-          Dimensions.w(16),
-          Dimensions.h(96),
+          (Dimensions.width10 * 1.6),
+          (Dimensions.height10 * 0.8),
+          (Dimensions.width10 * 1.6),
+          (Dimensions.height10 * 9.6),
         ),
         children: [
           Row(
@@ -76,7 +76,7 @@ class DashboardPage extends StatelessWidget {
                   AppColors.primary,
                 ),
               ),
-              SizedBox(width: Dimensions.w(12)),
+              SizedBox(width: (Dimensions.width10 * 1.2)),
               Expanded(
                 child: _kpi(
                   context,
@@ -88,15 +88,15 @@ class DashboardPage extends StatelessWidget {
               ),
             ],
           ),
-          SizedBox(height: Dimensions.h(12)),
+          SizedBox(height: (Dimensions.height10 * 1.2)),
           _productSplit(context, repo, summary),
-          SizedBox(height: Dimensions.h(12)),
+          SizedBox(height: (Dimensions.height10 * 1.2)),
           _collections(context, summary),
-          SizedBox(height: Dimensions.h(12)),
+          SizedBox(height: (Dimensions.height10 * 1.2)),
           _outstanding(context, repo),
-          SizedBox(height: Dimensions.h(12)),
+          SizedBox(height: (Dimensions.height10 * 1.2)),
           _trend(context, repo),
-          SizedBox(height: Dimensions.h(16)),
+          SizedBox(height: (Dimensions.height10 * 1.6)),
           Row(
             children: [
               Expanded(
@@ -104,7 +104,7 @@ class DashboardPage extends StatelessWidget {
                   'Recent loads',
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
-                    fontSize: Dimensions.sp(15),
+                    fontSize: (Dimensions.font16 * 0.9375),
                     color: colors.textPrimary,
                   ),
                 ),
@@ -122,7 +122,7 @@ class DashboardPage extends StatelessWidget {
               ),
             ],
           ),
-          SizedBox(height: Dimensions.h(4)),
+          SizedBox(height: (Dimensions.height10 * 0.4)),
           if (recent.isEmpty)
             SectionCard(
               child: Text(
@@ -133,7 +133,7 @@ class DashboardPage extends StatelessWidget {
           else
             ...recent.map(
               (l) => Padding(
-                padding: EdgeInsets.only(bottom: Dimensions.h(10)),
+                padding: EdgeInsets.only(bottom: Dimensions.height10),
                 child: LoadListTile(load: l),
               ),
             ),
@@ -151,26 +151,26 @@ class DashboardPage extends StatelessWidget {
   ) {
     final colors = context.colors;
     return SectionCard(
-      padding: EdgeInsets.all(Dimensions.w(14)),
+      padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: Dimensions.r(36),
-            height: Dimensions.r(36),
+            width: (Dimensions.radius15 * 2.4),
+            height: (Dimensions.radius15 * 2.4),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(Dimensions.r(10)),
+              borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.666667)),
             ),
-            child: Icon(icon, color: color, size: Dimensions.r(20)),
+            child: Icon(icon, color: color, size: Dimensions.radius20),
           ),
-          SizedBox(height: Dimensions.h(10)),
+          SizedBox(height: Dimensions.height10),
           Text(
             value,
             style: TextStyle(
               fontWeight: FontWeight.w800,
-              fontSize: Dimensions.sp(20),
+              fontSize: Dimensions.font20,
               color: colors.textPrimary,
             ),
           ),
@@ -178,7 +178,7 @@ class DashboardPage extends StatelessWidget {
             label,
             style: TextStyle(
               color: colors.textSecondary,
-              fontSize: Dimensions.sp(12.5),
+              fontSize: (Dimensions.font16 * 0.78125),
             ),
           ),
         ],
@@ -201,7 +201,7 @@ class DashboardPage extends StatelessWidget {
           final loads = b?.loads ?? 0;
           final amount = b?.amount ?? 0;
           return Padding(
-            padding: EdgeInsets.symmetric(vertical: Dimensions.h(5)),
+            padding: EdgeInsets.symmetric(vertical: (Dimensions.height10 * 0.5)),
             child: Row(
               children: [
                 Expanded(
@@ -209,7 +209,7 @@ class DashboardPage extends StatelessWidget {
                     p.name,
                     style: TextStyle(
                       color: colors.textPrimary,
-                      fontSize: Dimensions.sp(13.5),
+                      fontSize: (Dimensions.font16 * 0.84375),
                     ),
                   ),
                 ),
@@ -217,12 +217,12 @@ class DashboardPage extends StatelessWidget {
                   '$loads loads',
                   style: TextStyle(
                     color: colors.textSecondary,
-                    fontSize: Dimensions.sp(12.5),
+                    fontSize: (Dimensions.font16 * 0.78125),
                   ),
                 ),
-                SizedBox(width: Dimensions.w(12)),
+                SizedBox(width: (Dimensions.width10 * 1.2)),
                 SizedBox(
-                  width: Dimensions.w(84),
+                  width: (Dimensions.width10 * 8.4),
                   child: Text(
                     Fmt.money(amount),
                     textAlign: TextAlign.right,
@@ -278,13 +278,13 @@ class DashboardPage extends StatelessWidget {
             Fmt.moneyCompact(value),
             style: TextStyle(fontWeight: FontWeight.w700, color: color),
           ),
-          SizedBox(height: Dimensions.h(2)),
+          SizedBox(height: (Dimensions.height10 * 0.2)),
           Text(
             label,
             textAlign: TextAlign.center,
             style: TextStyle(
               color: colors.textSecondary,
-              fontSize: Dimensions.sp(11.5),
+              fontSize: (Dimensions.font16 * 0.71875),
             ),
           ),
         ],
@@ -299,16 +299,16 @@ class DashboardPage extends StatelessWidget {
         .where((c) => repo.outstandingBalance(c.id) > 0.5)
         .length;
     return Container(
-      padding: EdgeInsets.all(Dimensions.w(14)),
+      padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
       decoration: BoxDecoration(
         color: AppColors.warn.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(Dimensions.r(14)),
+        borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
         border: Border.all(color: AppColors.warn.withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
           const Icon(Icons.warning_amber_rounded, color: AppColors.warn),
-          SizedBox(width: Dimensions.w(12)),
+          SizedBox(width: (Dimensions.width10 * 1.2)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -317,7 +317,7 @@ class DashboardPage extends StatelessWidget {
                   'Outstanding balance',
                   style: TextStyle(
                     color: context.colors.textSecondary,
-                    fontSize: Dimensions.sp(12.5),
+                    fontSize: (Dimensions.font16 * 0.78125),
                   ),
                 ),
                 Text(
@@ -342,7 +342,7 @@ class DashboardPage extends StatelessWidget {
     return SectionCard(
       title: 'Sales · last 7 days',
       child: SizedBox(
-        height: Dimensions.h(120),
+        height: (Dimensions.height10 * 12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: trend.map((e) {
@@ -354,11 +354,11 @@ class DashboardPage extends StatelessWidget {
                   Text(
                     e.value > 0 ? Fmt.moneyCompact(e.value) : '',
                     style: TextStyle(
-                      fontSize: Dimensions.sp(8.5),
+                      fontSize: (Dimensions.font16 * 0.53125),
                       color: colors.textTertiary,
                     ),
                   ),
-                  SizedBox(height: Dimensions.h(2)),
+                  SizedBox(height: (Dimensions.height10 * 0.2)),
                   Expanded(
                     child: Align(
                       alignment: Alignment.bottomCenter,
@@ -376,11 +376,11 @@ class DashboardPage extends StatelessWidget {
                       ),
                     ),
                   ),
-                  SizedBox(height: Dimensions.h(4)),
+                  SizedBox(height: (Dimensions.height10 * 0.4)),
                   Text(
                     Fmt.shortDay(e.key),
                     style: TextStyle(
-                      fontSize: Dimensions.sp(9),
+                      fontSize: (Dimensions.font16 * 0.5625),
                       color: colors.textTertiary,
                     ),
                   ),

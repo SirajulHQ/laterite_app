@@ -37,9 +37,9 @@ class ProductsPage extends StatelessWidget {
               ),
             )
           : ListView.separated(
-              padding: EdgeInsets.all(Dimensions.w(16)),
+              padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
               itemCount: products.length,
-              separatorBuilder: (_, _) => SizedBox(height: Dimensions.h(10)),
+              separatorBuilder: (_, _) => SizedBox(height: Dimensions.height10),
               itemBuilder: (context, i) => _ProductTile(product: products[i]),
             ),
     );
@@ -62,29 +62,29 @@ class _ProductTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return InkWell(
-      borderRadius: BorderRadius.circular(Dimensions.r(14)),
+      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => ProductFormPage(product: product)),
       ),
       child: SectionCard(
         padding: EdgeInsets.symmetric(
-          horizontal: Dimensions.w(16),
-          vertical: Dimensions.h(14),
+          horizontal: (Dimensions.width10 * 1.6),
+          vertical: (Dimensions.height10 * 1.4),
         ),
         child: Row(
           children: [
             Container(
-              width: Dimensions.r(44),
-              height: Dimensions.r(44),
+              width: (Dimensions.radius15 * 2.933333),
+              height: (Dimensions.radius15 * 2.933333),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(Dimensions.r(12)),
+                borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
               ),
               child: const Icon(Icons.landscape, color: AppColors.primary),
             ),
-            SizedBox(width: Dimensions.w(14)),
+            SizedBox(width: (Dimensions.width10 * 1.4)),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -96,12 +96,12 @@ class _ProductTile extends StatelessWidget {
                       color: colors.textPrimary,
                     ),
                   ),
-                  SizedBox(height: Dimensions.h(3)),
+                  SizedBox(height: (Dimensions.height10 * 0.3)),
                   Text(
                     'Sold by ${product.unit.label}',
                     style: TextStyle(
                       color: colors.textSecondary,
-                      fontSize: Dimensions.sp(12.5),
+                      fontSize: (Dimensions.font16 * 0.78125),
                     ),
                   ),
                 ],
@@ -121,17 +121,17 @@ class _ProductTile extends StatelessWidget {
                   'per ${product.unit.shortLabel}',
                   style: TextStyle(
                     color: colors.textTertiary,
-                    fontSize: Dimensions.sp(11.5),
+                    fontSize: (Dimensions.font16 * 0.71875),
                   ),
                 ),
                 if (!product.active)
                   Padding(
-                    padding: EdgeInsets.only(top: Dimensions.h(2)),
+                    padding: EdgeInsets.only(top: (Dimensions.height10 * 0.2)),
                     child: Text(
                       'Inactive',
                       style: TextStyle(
                         color: AppColors.warn,
-                        fontSize: Dimensions.sp(11),
+                        fontSize: (Dimensions.font16 * 0.6875),
                         fontWeight: FontWeight.w600,
                       ),
                     ),

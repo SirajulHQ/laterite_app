@@ -49,10 +49,10 @@ class _CustomersPageState extends State<CustomersPage> {
         children: [
           Padding(
             padding: EdgeInsets.fromLTRB(
-              Dimensions.w(16),
-              Dimensions.h(8),
-              Dimensions.w(16),
-              Dimensions.h(8),
+              (Dimensions.width10 * 1.6),
+              (Dimensions.height10 * 0.8),
+              (Dimensions.width10 * 1.6),
+              (Dimensions.height10 * 0.8),
             ),
             child: TextField(
               decoration: const InputDecoration(
@@ -81,14 +81,14 @@ class _CustomersPageState extends State<CustomersPage> {
                   )
                 : ListView.separated(
                     padding: EdgeInsets.fromLTRB(
-                      Dimensions.w(16),
-                      Dimensions.h(4),
-                      Dimensions.w(16),
-                      Dimensions.h(96),
+                      (Dimensions.width10 * 1.6),
+                      (Dimensions.height10 * 0.4),
+                      (Dimensions.width10 * 1.6),
+                      (Dimensions.height10 * 9.6),
                     ),
                     itemCount: customers.length,
                     separatorBuilder: (_, _) =>
-                        SizedBox(height: Dimensions.h(10)),
+                        SizedBox(height: Dimensions.height10),
                     itemBuilder: (context, i) => _CustomerTile(
                       customer: customers[i],
                       outstanding: repo.outstandingBalance(customers[i].id),
@@ -112,7 +112,7 @@ class _CustomerTile extends StatelessWidget {
     final colors = context.colors;
     final owes = outstanding > 0.5;
     return InkWell(
-      borderRadius: BorderRadius.circular(Dimensions.r(14)),
+      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(
@@ -121,13 +121,13 @@ class _CustomerTile extends StatelessWidget {
       ),
       child: SectionCard(
         padding: EdgeInsets.symmetric(
-          horizontal: Dimensions.w(14),
-          vertical: Dimensions.h(12),
+          horizontal: (Dimensions.width10 * 1.4),
+          vertical: (Dimensions.height10 * 1.2),
         ),
         child: Row(
           children: [
             InitialsAvatar(name: customer.name),
-            SizedBox(width: Dimensions.w(12)),
+            SizedBox(width: (Dimensions.width10 * 1.2)),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -139,7 +139,7 @@ class _CustomerTile extends StatelessWidget {
                       color: colors.textPrimary,
                     ),
                   ),
-                  SizedBox(height: Dimensions.h(2)),
+                  SizedBox(height: (Dimensions.height10 * 0.2)),
                   Text(
                     customer.company.isNotEmpty
                         ? customer.company
@@ -148,7 +148,7 @@ class _CustomerTile extends StatelessWidget {
                               : 'No contact'),
                     style: TextStyle(
                       color: colors.textSecondary,
-                      fontSize: Dimensions.sp(12.5),
+                      fontSize: (Dimensions.font16 * 0.78125),
                     ),
                   ),
                 ],
@@ -168,7 +168,7 @@ class _CustomerTile extends StatelessWidget {
                   owes ? 'Due' : 'Settled',
                   style: TextStyle(
                     color: colors.textTertiary,
-                    fontSize: Dimensions.sp(11.5),
+                    fontSize: (Dimensions.font16 * 0.71875),
                   ),
                 ),
               ],

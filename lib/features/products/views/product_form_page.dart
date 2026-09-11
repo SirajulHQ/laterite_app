@@ -73,7 +73,7 @@ class _ProductFormPageState extends State<ProductFormPage> {
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: EdgeInsets.all(Dimensions.w(16)),
+          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
           children: [
             TextFormField(
               controller: _name,
@@ -85,18 +85,18 @@ class _ProductFormPageState extends State<ProductFormPage> {
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'Enter a name' : null,
             ),
-            SizedBox(height: Dimensions.h(16)),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
             Text(
               'Measurement unit',
               style: TextStyle(
                 color: context.colors.textSecondary,
-                fontSize: Dimensions.sp(13),
+                fontSize: (Dimensions.font16 * 0.8125),
               ),
             ),
-            SizedBox(height: Dimensions.h(8)),
+            SizedBox(height: (Dimensions.height10 * 0.8)),
             Wrap(
-              spacing: Dimensions.w(8),
-              runSpacing: Dimensions.h(8),
+              spacing: (Dimensions.width10 * 0.8),
+              runSpacing: (Dimensions.height10 * 0.8),
               children: MeasurementUnit.values.map((u) {
                 final selected = u == _unit;
                 return ChoiceChip(
@@ -106,7 +106,7 @@ class _ProductFormPageState extends State<ProductFormPage> {
                 );
               }).toList(),
             ),
-            SizedBox(height: Dimensions.h(16)),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
             TextFormField(
               controller: _rate,
               keyboardType: const TextInputType.numberWithOptions(
@@ -123,7 +123,7 @@ class _ProductFormPageState extends State<ProductFormPage> {
                 return null;
               },
             ),
-            SizedBox(height: Dimensions.h(8)),
+            SizedBox(height: (Dimensions.height10 * 0.8)),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Active'),
@@ -131,7 +131,7 @@ class _ProductFormPageState extends State<ProductFormPage> {
               value: _active,
               onChanged: (v) => setState(() => _active = v),
             ),
-            SizedBox(height: Dimensions.h(24)),
+            SizedBox(height: (Dimensions.height10 * 2.4)),
             ElevatedButton(
               onPressed: _save,
               child: Text(_isEdit ? 'Save Changes' : 'Add Product'),

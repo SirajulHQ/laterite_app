@@ -83,16 +83,16 @@ class CustomerDetailPage extends StatelessWidget {
       ),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
-          Dimensions.w(16),
-          Dimensions.h(16),
-          Dimensions.w(16),
-          Dimensions.h(96),
+          (Dimensions.width10 * 1.6),
+          (Dimensions.height10 * 1.6),
+          (Dimensions.width10 * 1.6),
+          (Dimensions.height10 * 9.6),
         ),
         children: [
           _header(context, customer),
-          SizedBox(height: Dimensions.h(16)),
+          SizedBox(height: (Dimensions.height10 * 1.6)),
           _balanceCard(context, repo, outstanding),
-          SizedBox(height: Dimensions.h(16)),
+          SizedBox(height: (Dimensions.height10 * 1.6)),
           Row(
             children: [
               Expanded(
@@ -106,23 +106,23 @@ class CustomerDetailPage extends StatelessWidget {
                   ),
                   icon: Icon(
                     Icons.local_shipping_outlined,
-                    size: Dimensions.r(18),
+                    size: (Dimensions.radius15 * 1.2),
                   ),
                   label: const Text('New Load'),
                 ),
               ),
             ],
           ),
-          SizedBox(height: Dimensions.h(16)),
+          SizedBox(height: (Dimensions.height10 * 1.6)),
           Text(
             'Ledger',
             style: TextStyle(
               fontWeight: FontWeight.w600,
-              fontSize: Dimensions.sp(15),
+              fontSize: (Dimensions.font16 * 0.9375),
               color: colors.textPrimary,
             ),
           ),
-          SizedBox(height: Dimensions.h(8)),
+          SizedBox(height: (Dimensions.height10 * 0.8)),
           if (entries.isEmpty)
             SectionCard(
               child: Text(
@@ -142,8 +142,8 @@ class CustomerDetailPage extends StatelessWidget {
     return SectionCard(
       child: Row(
         children: [
-          InitialsAvatar(name: c.name, size: Dimensions.r(52)),
-          SizedBox(width: Dimensions.w(14)),
+          InitialsAvatar(name: c.name, size: (Dimensions.radius15 * 3.466667)),
+          SizedBox(width: (Dimensions.width10 * 1.4)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -152,7 +152,7 @@ class CustomerDetailPage extends StatelessWidget {
                   c.name,
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    fontSize: Dimensions.sp(16),
+                    fontSize: Dimensions.font16,
                     color: colors.textPrimary,
                   ),
                 ),
@@ -161,25 +161,25 @@ class CustomerDetailPage extends StatelessWidget {
                     c.company,
                     style: TextStyle(
                       color: colors.textSecondary,
-                      fontSize: Dimensions.sp(13),
+                      fontSize: (Dimensions.font16 * 0.8125),
                     ),
                   ),
                 if (c.phone.isNotEmpty)
                   Padding(
-                    padding: EdgeInsets.only(top: Dimensions.h(4)),
+                    padding: EdgeInsets.only(top: (Dimensions.height10 * 0.4)),
                     child: Row(
                       children: [
                         Icon(
                           Icons.phone,
-                          size: Dimensions.r(14),
+                          size: (Dimensions.radius15 * 0.933333),
                           color: colors.textTertiary,
                         ),
-                        SizedBox(width: Dimensions.w(4)),
+                        SizedBox(width: (Dimensions.width10 * 0.4)),
                         Text(
                           c.phone,
                           style: TextStyle(
                             color: colors.textSecondary,
-                            fontSize: Dimensions.sp(13),
+                            fontSize: (Dimensions.font16 * 0.8125),
                           ),
                         ),
                       ],
@@ -187,12 +187,12 @@ class CustomerDetailPage extends StatelessWidget {
                   ),
                 if (c.address.isNotEmpty)
                   Padding(
-                    padding: EdgeInsets.only(top: Dimensions.h(2)),
+                    padding: EdgeInsets.only(top: (Dimensions.height10 * 0.2)),
                     child: Text(
                       c.address,
                       style: TextStyle(
                         color: colors.textTertiary,
-                        fontSize: Dimensions.sp(12.5),
+                        fontSize: (Dimensions.font16 * 0.78125),
                       ),
                     ),
                   ),
@@ -219,14 +219,14 @@ class CustomerDetailPage extends StatelessWidget {
                       'Outstanding balance',
                       style: TextStyle(
                         color: context.colors.textSecondary,
-                        fontSize: Dimensions.sp(13),
+                        fontSize: (Dimensions.font16 * 0.8125),
                       ),
                     ),
-                    SizedBox(height: Dimensions.h(4)),
+                    SizedBox(height: (Dimensions.height10 * 0.4)),
                     Text(
                       Fmt.money(outstanding),
                       style: TextStyle(
-                        fontSize: Dimensions.sp(24),
+                        fontSize: (Dimensions.font16 * 1.5),
                         fontWeight: FontWeight.w800,
                         color: overdue ? AppColors.warn : AppColors.ok,
                       ),
@@ -237,19 +237,19 @@ class CustomerDetailPage extends StatelessWidget {
               if (overdue)
                 Container(
                   padding: EdgeInsets.symmetric(
-                    horizontal: Dimensions.w(10),
-                    vertical: Dimensions.h(6),
+                    horizontal: Dimensions.width10,
+                    vertical: (Dimensions.height10 * 0.6),
                   ),
                   decoration: BoxDecoration(
                     color: AppColors.warn.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(Dimensions.r(20)),
+                    borderRadius: BorderRadius.circular(Dimensions.radius20),
                   ),
                   child: Text(
                     'Due',
                     style: TextStyle(
                       color: AppColors.warn,
                       fontWeight: FontWeight.w600,
-                      fontSize: Dimensions.sp(12),
+                      fontSize: (Dimensions.font16 * 0.75),
                     ),
                   ),
                 ),
@@ -263,28 +263,28 @@ class CustomerDetailPage extends StatelessWidget {
   Widget _ledgerTile(BuildContext context, _LedgerEntry e) {
     final colors = context.colors;
     return Padding(
-      padding: EdgeInsets.only(bottom: Dimensions.h(8)),
+      padding: EdgeInsets.only(bottom: (Dimensions.height10 * 0.8)),
       child: InkWell(
-        borderRadius: BorderRadius.circular(Dimensions.r(12)),
+        borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
         onTap: e.onTap,
         child: Container(
           padding: EdgeInsets.symmetric(
-            horizontal: Dimensions.w(14),
-            vertical: Dimensions.h(12),
+            horizontal: (Dimensions.width10 * 1.4),
+            vertical: (Dimensions.height10 * 1.2),
           ),
           decoration: BoxDecoration(
             color: colors.card,
-            borderRadius: BorderRadius.circular(Dimensions.r(12)),
+            borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
             border: Border.all(color: colors.border),
           ),
           child: Row(
             children: [
               Icon(
                 e.isDebit ? Icons.north_east : Icons.south_west,
-                size: Dimensions.r(18),
+                size: (Dimensions.radius15 * 1.2),
                 color: e.isDebit ? AppColors.warn : AppColors.ok,
               ),
-              SizedBox(width: Dimensions.w(12)),
+              SizedBox(width: (Dimensions.width10 * 1.2)),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -294,14 +294,14 @@ class CustomerDetailPage extends StatelessWidget {
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
                         color: colors.textPrimary,
-                        fontSize: Dimensions.sp(13.5),
+                        fontSize: (Dimensions.font16 * 0.84375),
                       ),
                     ),
                     Text(
                       '${Fmt.date(e.date)}${e.subtitle.isNotEmpty ? ' · ${e.subtitle}' : ''}',
                       style: TextStyle(
                         color: colors.textTertiary,
-                        fontSize: Dimensions.sp(12),
+                        fontSize: (Dimensions.font16 * 0.75),
                       ),
                     ),
                   ],

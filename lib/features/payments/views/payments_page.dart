@@ -30,7 +30,7 @@ class PaymentsPage extends StatelessWidget {
           : Column(
               children: [
                 Padding(
-                  padding: EdgeInsets.all(Dimensions.w(16)),
+                  padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
                   child: SectionCard(
                     child: Row(
                       children: [
@@ -42,14 +42,14 @@ class PaymentsPage extends StatelessWidget {
                                 'Total collected',
                                 style: TextStyle(
                                   color: colors.textSecondary,
-                                  fontSize: Dimensions.sp(13),
+                                  fontSize: (Dimensions.font16 * 0.8125),
                                 ),
                               ),
                               Text(
                                 Fmt.money(total),
                                 style: TextStyle(
                                   fontWeight: FontWeight.w800,
-                                  fontSize: Dimensions.sp(22),
+                                  fontSize: (Dimensions.font16 * 1.375),
                                   color: AppColors.ok,
                                 ),
                               ),
@@ -60,7 +60,7 @@ class PaymentsPage extends StatelessWidget {
                           '${payments.length} payments',
                           style: TextStyle(
                             color: colors.textTertiary,
-                            fontSize: Dimensions.sp(12.5),
+                            fontSize: (Dimensions.font16 * 0.78125),
                           ),
                         ),
                       ],
@@ -70,19 +70,19 @@ class PaymentsPage extends StatelessWidget {
                 Expanded(
                   child: ListView.separated(
                     padding: EdgeInsets.fromLTRB(
-                      Dimensions.w(16),
+                      (Dimensions.width10 * 1.6),
                       0,
-                      Dimensions.w(16),
-                      Dimensions.h(24),
+                      (Dimensions.width10 * 1.6),
+                      (Dimensions.height10 * 2.4),
                     ),
                     itemCount: payments.length,
                     separatorBuilder: (_, _) =>
-                        SizedBox(height: Dimensions.h(10)),
+                        SizedBox(height: Dimensions.height10),
                     itemBuilder: (context, i) {
                       final p = payments[i];
                       final customer = repo.customerById(p.customerId);
                       return InkWell(
-                        borderRadius: BorderRadius.circular(Dimensions.r(14)),
+                        borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
                         onTap: () => Navigator.push(
                           context,
                           MaterialPageRoute(
@@ -92,28 +92,28 @@ class PaymentsPage extends StatelessWidget {
                         ),
                         child: SectionCard(
                           padding: EdgeInsets.symmetric(
-                            horizontal: Dimensions.w(14),
-                            vertical: Dimensions.h(12),
+                            horizontal: (Dimensions.width10 * 1.4),
+                            vertical: (Dimensions.height10 * 1.2),
                           ),
                           child: Row(
                             children: [
                               Container(
-                                width: Dimensions.r(40),
-                                height: Dimensions.r(40),
+                                width: (Dimensions.radius15 * 2.666667),
+                                height: (Dimensions.radius15 * 2.666667),
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
                                   color: AppColors.ok.withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(
-                                    Dimensions.r(10),
+                                    (Dimensions.radius15 * 0.666667),
                                   ),
                                 ),
                                 child: Icon(
                                   Icons.south_west,
                                   color: AppColors.ok,
-                                  size: Dimensions.r(20),
+                                  size: Dimensions.radius20,
                                 ),
                               ),
-                              SizedBox(width: Dimensions.w(12)),
+                              SizedBox(width: (Dimensions.width10 * 1.2)),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -129,7 +129,7 @@ class PaymentsPage extends StatelessWidget {
                                       '${p.method.label} · ${Fmt.date(p.paidAt)}',
                                       style: TextStyle(
                                         color: colors.textTertiary,
-                                        fontSize: Dimensions.sp(12),
+                                        fontSize: (Dimensions.font16 * 0.75),
                                       ),
                                     ),
                                   ],

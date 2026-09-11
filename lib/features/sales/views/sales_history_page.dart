@@ -63,10 +63,10 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
         children: [
           Padding(
             padding: EdgeInsets.fromLTRB(
-              Dimensions.w(16),
-              Dimensions.h(8),
-              Dimensions.w(16),
-              Dimensions.h(4),
+              (Dimensions.width10 * 1.6),
+              (Dimensions.height10 * 0.8),
+              (Dimensions.width10 * 1.6),
+              (Dimensions.height10 * 0.4),
             ),
             child: TextField(
               decoration: const InputDecoration(
@@ -77,16 +77,16 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
             ),
           ),
           SizedBox(
-            height: Dimensions.h(44),
+            height: (Dimensions.height10 * 4.4),
             child: ListView(
               scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.symmetric(horizontal: Dimensions.w(16)),
+              padding: EdgeInsets.symmetric(horizontal: (Dimensions.width10 * 1.6)),
               children: [
                 _dateChip(context),
-                SizedBox(width: Dimensions.w(8)),
+                SizedBox(width: (Dimensions.width10 * 0.8)),
                 ...PaymentStatus.values.map((s) {
                   return Padding(
-                    padding: EdgeInsets.only(right: Dimensions.w(8)),
+                    padding: EdgeInsets.only(right: (Dimensions.width10 * 0.8)),
                     child: FilterChip(
                       label: Text(s.label),
                       selected: _statusFilter == s,
@@ -97,7 +97,7 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
                 }),
                 ...repo.products.map((p) {
                   return Padding(
-                    padding: EdgeInsets.only(right: Dimensions.w(8)),
+                    padding: EdgeInsets.only(right: (Dimensions.width10 * 0.8)),
                     child: FilterChip(
                       label: Text(p.name.split(' ').first),
                       selected: _productFilter == p.id,
@@ -111,8 +111,8 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
           ),
           Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: Dimensions.w(16),
-              vertical: Dimensions.h(6),
+              horizontal: (Dimensions.width10 * 1.6),
+              vertical: (Dimensions.height10 * 0.6),
             ),
             child: Row(
               children: [
@@ -120,7 +120,7 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
                   '${loads.length} loads',
                   style: TextStyle(
                     color: context.colors.textSecondary,
-                    fontSize: Dimensions.sp(13),
+                    fontSize: (Dimensions.font16 * 0.8125),
                   ),
                 ),
                 const Spacer(),
@@ -151,14 +151,14 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
                   )
                 : ListView.separated(
                     padding: EdgeInsets.fromLTRB(
-                      Dimensions.w(16),
-                      Dimensions.h(4),
-                      Dimensions.w(16),
-                      Dimensions.h(96),
+                      (Dimensions.width10 * 1.6),
+                      (Dimensions.height10 * 0.4),
+                      (Dimensions.width10 * 1.6),
+                      (Dimensions.height10 * 9.6),
                     ),
                     itemCount: loads.length,
                     separatorBuilder: (_, _) =>
-                        SizedBox(height: Dimensions.h(10)),
+                        SizedBox(height: Dimensions.height10),
                     itemBuilder: (_, i) => LoadListTile(load: loads[i]),
                   ),
           ),
@@ -170,7 +170,7 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
   Widget _dateChip(BuildContext context) {
     final selected = _dateRange != null;
     return FilterChip(
-      avatar: Icon(Icons.event, size: Dimensions.r(18)),
+      avatar: Icon(Icons.event, size: (Dimensions.radius15 * 1.2)),
       label: Text(
         selected
             ? '${Fmt.shortDay(_dateRange!.start)}–${Fmt.shortDay(_dateRange!.end)}'
@@ -225,15 +225,15 @@ class LoadListTile extends StatelessWidget {
     final unit = MeasurementUnit.fromName(load.unit);
 
     return InkWell(
-      borderRadius: BorderRadius.circular(Dimensions.r(14)),
+      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => LoadDetailPage(loadId: load.id)),
       ),
       child: SectionCard(
         padding: EdgeInsets.symmetric(
-          horizontal: Dimensions.w(14),
-          vertical: Dimensions.h(12),
+          horizontal: (Dimensions.width10 * 1.4),
+          vertical: (Dimensions.height10 * 1.2),
         ),
         child: Row(
           children: [
@@ -253,34 +253,34 @@ class LoadListTile extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      SizedBox(width: Dimensions.w(8)),
+                      SizedBox(width: (Dimensions.width10 * 0.8)),
                       PaymentStatusChip(
                         status: load.paymentStatus,
                         dense: true,
                       ),
                     ],
                   ),
-                  SizedBox(height: Dimensions.h(3)),
+                  SizedBox(height: (Dimensions.height10 * 0.3)),
                   Text(
                     '${product?.name ?? ''} · ${Fmt.qty(load.quantity)} ${unit.shortLabel} · ${truck?.number ?? ''}',
                     style: TextStyle(
                       color: colors.textSecondary,
-                      fontSize: Dimensions.sp(12.5),
+                      fontSize: (Dimensions.font16 * 0.78125),
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
-                  SizedBox(height: Dimensions.h(3)),
+                  SizedBox(height: (Dimensions.height10 * 0.3)),
                   Text(
                     Fmt.dateTime(load.loadedAt),
                     style: TextStyle(
                       color: colors.textTertiary,
-                      fontSize: Dimensions.sp(11.5),
+                      fontSize: (Dimensions.font16 * 0.71875),
                     ),
                   ),
                 ],
               ),
             ),
-            SizedBox(width: Dimensions.w(10)),
+            SizedBox(width: Dimensions.width10),
             Text(
               Fmt.money(load.totalAmount),
               style: TextStyle(

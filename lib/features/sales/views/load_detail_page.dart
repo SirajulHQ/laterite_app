@@ -66,7 +66,7 @@ class LoadDetailPage extends StatelessWidget {
         ],
       ),
       body: ListView(
-        padding: EdgeInsets.all(Dimensions.w(16)),
+        padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
         children: [
           SectionCard(
             child: Column(
@@ -79,7 +79,7 @@ class LoadDetailPage extends StatelessWidget {
                         product?.name ?? 'Product',
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
-                          fontSize: Dimensions.sp(17),
+                          fontSize: (Dimensions.font16 * 1.0625),
                           color: colors.textPrimary,
                         ),
                       ),
@@ -87,15 +87,15 @@ class LoadDetailPage extends StatelessWidget {
                     PaymentStatusChip(status: load.paymentStatus),
                   ],
                 ),
-                SizedBox(height: Dimensions.h(4)),
+                SizedBox(height: (Dimensions.height10 * 0.4)),
                 Text(
                   'Challan ${load.challanNumber}',
                   style: TextStyle(
                     color: colors.textSecondary,
-                    fontSize: Dimensions.sp(13),
+                    fontSize: (Dimensions.font16 * 0.8125),
                   ),
                 ),
-                Divider(height: Dimensions.h(24)),
+                Divider(height: (Dimensions.height10 * 2.4)),
                 DetailRow(label: 'Date', value: Fmt.dateTime(load.loadedAt)),
                 DetailRow(label: 'Customer', value: customer?.name ?? '—'),
                 DetailRow(label: 'Truck', value: truck?.number ?? '—'),
@@ -118,7 +118,7 @@ class LoadDetailPage extends StatelessWidget {
               ],
             ),
           ),
-          SizedBox(height: Dimensions.h(12)),
+          SizedBox(height: (Dimensions.height10 * 1.2)),
           SectionCard(
             title: 'Amount',
             child: Column(
@@ -143,7 +143,7 @@ class LoadDetailPage extends StatelessWidget {
               ],
             ),
           ),
-          SizedBox(height: Dimensions.h(16)),
+          SizedBox(height: (Dimensions.height10 * 1.6)),
           Row(
             children: [
               Expanded(
@@ -154,12 +154,12 @@ class LoadDetailPage extends StatelessWidget {
                       builder: (_) => ChallanPage(loadId: loadId),
                     ),
                   ),
-                  icon: Icon(Icons.receipt_long, size: Dimensions.r(18)),
+                  icon: Icon(Icons.receipt_long, size: (Dimensions.radius15 * 1.2)),
                   label: const Text('Challan'),
                 ),
               ),
               if (balance > 0.5) ...[
-                SizedBox(width: Dimensions.w(12)),
+                SizedBox(width: (Dimensions.width10 * 1.2)),
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: () => Navigator.push(
@@ -172,7 +172,7 @@ class LoadDetailPage extends StatelessWidget {
                         ),
                       ),
                     ),
-                    icon: Icon(Icons.payments_outlined, size: Dimensions.r(18)),
+                    icon: Icon(Icons.payments_outlined, size: (Dimensions.radius15 * 1.2)),
                     label: const Text('Collect'),
                   ),
                 ),

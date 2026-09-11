@@ -41,25 +41,25 @@ class TruckDetailPage extends StatelessWidget {
         ],
       ),
       body: ListView(
-        padding: EdgeInsets.all(Dimensions.w(16)),
+        padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
         children: [
           SectionCard(
             child: Row(
               children: [
                 Container(
-                  width: Dimensions.r(52),
-                  height: Dimensions.r(52),
+                  width: (Dimensions.radius15 * 3.466667),
+                  height: (Dimensions.radius15 * 3.466667),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: AppColors.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(Dimensions.r(14)),
+                    borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
                   ),
                   child: const Icon(
                     Icons.local_shipping,
                     color: AppColors.primary,
                   ),
                 ),
-                SizedBox(width: Dimensions.w(14)),
+                SizedBox(width: (Dimensions.width10 * 1.4)),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -68,7 +68,7 @@ class TruckDetailPage extends StatelessWidget {
                         truck.number,
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
-                          fontSize: Dimensions.sp(17),
+                          fontSize: (Dimensions.font16 * 1.0625),
                           color: colors.textPrimary,
                         ),
                       ),
@@ -78,7 +78,7 @@ class TruckDetailPage extends StatelessWidget {
                           '${truck.driverPhone.isNotEmpty ? ' · ${truck.driverPhone}' : ''}',
                           style: TextStyle(
                             color: colors.textSecondary,
-                            fontSize: Dimensions.sp(13),
+                            fontSize: (Dimensions.font16 * 0.8125),
                           ),
                         ),
                       if (truck.truckType.isNotEmpty || truck.capacity > 0)
@@ -90,7 +90,7 @@ class TruckDetailPage extends StatelessWidget {
                           ].join(' · '),
                           style: TextStyle(
                             color: colors.textTertiary,
-                            fontSize: Dimensions.sp(12.5),
+                            fontSize: (Dimensions.font16 * 0.78125),
                           ),
                         ),
                     ],
@@ -99,26 +99,26 @@ class TruckDetailPage extends StatelessWidget {
               ],
             ),
           ),
-          SizedBox(height: Dimensions.h(12)),
+          SizedBox(height: (Dimensions.height10 * 1.2)),
           Row(
             children: [
               Expanded(child: _stat(context, 'Total loads', '${loads.length}')),
-              SizedBox(width: Dimensions.w(12)),
+              SizedBox(width: (Dimensions.width10 * 1.2)),
               Expanded(
                 child: _stat(context, 'Sales handled', Fmt.money(totalSales)),
               ),
             ],
           ),
-          SizedBox(height: Dimensions.h(16)),
+          SizedBox(height: (Dimensions.height10 * 1.6)),
           Text(
             'Load history',
             style: TextStyle(
               fontWeight: FontWeight.w600,
-              fontSize: Dimensions.sp(15),
+              fontSize: (Dimensions.font16 * 0.9375),
               color: colors.textPrimary,
             ),
           ),
-          SizedBox(height: Dimensions.h(8)),
+          SizedBox(height: (Dimensions.height10 * 0.8)),
           if (loads.isEmpty)
             SectionCard(
               child: Text(
@@ -131,9 +131,9 @@ class TruckDetailPage extends StatelessWidget {
               final product = repo.productById(l.productId);
               final customer = repo.customerById(l.customerId);
               return Padding(
-                padding: EdgeInsets.only(bottom: Dimensions.h(8)),
+                padding: EdgeInsets.only(bottom: (Dimensions.height10 * 0.8)),
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(Dimensions.r(12)),
+                  borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -142,12 +142,12 @@ class TruckDetailPage extends StatelessWidget {
                   ),
                   child: Container(
                     padding: EdgeInsets.symmetric(
-                      horizontal: Dimensions.w(14),
-                      vertical: Dimensions.h(12),
+                      horizontal: (Dimensions.width10 * 1.4),
+                      vertical: (Dimensions.height10 * 1.2),
                     ),
                     decoration: BoxDecoration(
                       color: colors.card,
-                      borderRadius: BorderRadius.circular(Dimensions.r(12)),
+                      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
                       border: Border.all(color: colors.border),
                     ),
                     child: Row(
@@ -161,14 +161,14 @@ class TruckDetailPage extends StatelessWidget {
                                 style: TextStyle(
                                   fontWeight: FontWeight.w600,
                                   color: colors.textPrimary,
-                                  fontSize: Dimensions.sp(13.5),
+                                  fontSize: (Dimensions.font16 * 0.84375),
                                 ),
                               ),
                               Text(
                                 '${customer?.name ?? ''} · ${Fmt.date(l.loadedAt)}',
                                 style: TextStyle(
                                   color: colors.textTertiary,
-                                  fontSize: Dimensions.sp(12),
+                                  fontSize: (Dimensions.font16 * 0.75),
                                 ),
                               ),
                             ],
@@ -204,7 +204,7 @@ class TruckDetailPage extends StatelessWidget {
   Widget _stat(BuildContext context, String label, String value) {
     final colors = context.colors;
     return SectionCard(
-      padding: EdgeInsets.all(Dimensions.w(14)),
+      padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -212,15 +212,15 @@ class TruckDetailPage extends StatelessWidget {
             label,
             style: TextStyle(
               color: colors.textSecondary,
-              fontSize: Dimensions.sp(12.5),
+              fontSize: (Dimensions.font16 * 0.78125),
             ),
           ),
-          SizedBox(height: Dimensions.h(4)),
+          SizedBox(height: (Dimensions.height10 * 0.4)),
           Text(
             value,
             style: TextStyle(
               fontWeight: FontWeight.w800,
-              fontSize: Dimensions.sp(18),
+              fontSize: (Dimensions.font16 * 1.125),
               color: colors.textPrimary,
             ),
           ),
