@@ -1,0 +1,186 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/apptheme/apptheme.dart';
+import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/app_widgets.dart';
+import '../../../core/enums/enums.dart';
+import '../../loading/controller/repository_provider.dart';
+import '../../challan/view/challan_page.dart';
+import '../../payments/view/payment_form_page.dart';
+
+/// Full detail of a single load / sale transaction.
+class LoadDetailPage extends StatelessWidget {
+  const LoadDetailPage({super.key, required this.loadId});
+
+  final String loadId;
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = RepositoryScope.of(context);
+    final load = repo.loadById(loadId);
+    if (load == null) {
+      return const Scaffold(body: Center(child: Text('Load not found')));
+    }
+
+    final customer = repo.customerById(load.customerId);
+    final truck = repo.truckById(load.truckId);
+    final product = repo.productById(load.productId);
+    final unit = MeasurementUnit.fromName(load.unit);
+    final balance = load.totalAmount - load.paidAmount;
+    final colors = context.colors;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Load Details'),
+        actions: [
+          IconButton(
+            tooltip: 'Delete',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Delete load?'),
+                  content: const Text(
+                    'This removes the load and any payment collected at loading.',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('Cancel'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Delete'),
+                    ),
+                  ],
+                ),
+              );
+              if (ok == true && context.mounted) {
+                await RepositoryScope.read(context).deleteLoad(loadId);
+                if (context.mounted) Navigator.pop(context);
+              }
+            },
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
+        children: [
+          SectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        product?.name ?? 'Product',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: (Dimensions.font16 * 1.0625),
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    PaymentStatusChip(status: load.paymentStatus),
+                  ],
+                ),
+                SizedBox(height: (Dimensions.height10 * 0.4)),
+                Text(
+                  'Challan ${load.challanNumber}',
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: (Dimensions.font16 * 0.8125),
+                  ),
+                ),
+                Divider(height: (Dimensions.height10 * 2.4)),
+                DetailRow(label: 'Date', value: Fmt.dateTime(load.loadedAt)),
+                DetailRow(label: 'Customer', value: customer?.name ?? '—'),
+                DetailRow(label: 'Truck', value: truck?.number ?? '—'),
+                if (load.driverName.isNotEmpty)
+                  DetailRow(
+                    label: 'Driver',
+                    value:
+                        '${load.driverName}${load.driverPhone.isNotEmpty ? ' · ${load.driverPhone}' : ''}',
+                  ),
+                DetailRow(
+                  label: 'Quantity',
+                  value: '${Fmt.qty(load.quantity)} ${unit.shortLabel}',
+                ),
+                DetailRow(
+                  label: 'Rate',
+                  value: '${Fmt.money(load.rate)} / ${unit.shortLabel}',
+                ),
+                if (load.notes.isNotEmpty)
+                  DetailRow(label: 'Notes', value: load.notes),
+              ],
+            ),
+          ),
+          SizedBox(height: (Dimensions.height10 * 1.2)),
+          SectionCard(
+            title: 'Amount',
+            child: Column(
+              children: [
+                DetailRow(
+                  label: 'Total',
+                  value: Fmt.money(load.totalAmount),
+                  bold: true,
+                ),
+                DetailRow(
+                  label: 'Paid',
+                  value: Fmt.money(load.paidAmount),
+                  valueColor: AppColors.ok,
+                ),
+                DetailRow(
+                  label: 'Balance',
+                  value: Fmt.money(balance),
+                  valueColor: balance > 0.5 ? AppColors.warn : AppColors.ok,
+                  bold: true,
+                ),
+                DetailRow(label: 'Method', value: load.paymentMethod.label),
+              ],
+            ),
+          ),
+          SizedBox(height: (Dimensions.height10 * 1.6)),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ChallanPage(loadId: loadId),
+                    ),
+                  ),
+                  icon: Icon(Icons.receipt_long, size: (Dimensions.radius15 * 1.2)),
+                  label: const Text('Challan'),
+                ),
+              ),
+              if (balance > 0.5) ...[
+                SizedBox(width: (Dimensions.width10 * 1.2)),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => PaymentFormPage(
+                          customerId: load.customerId,
+                          loadId: loadId,
+                          suggestedAmount: balance,
+                        ),
+                      ),
+                    ),
+                    icon: Icon(Icons.payments_outlined, size: (Dimensions.radius15 * 1.2)),
+                    label: const Text('Collect'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

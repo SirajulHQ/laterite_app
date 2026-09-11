@@ -1,0 +1,144 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/apptheme/apptheme.dart';
+import '../../../core/enums/enums.dart';
+import '../../../core/utils/dimensions.dart';
+import '../model/product.dart';
+import '../../loading/controller/repository_provider.dart';
+
+/// Add or edit a product / quality with a configurable measurement unit.
+class ProductFormPage extends StatefulWidget {
+  const ProductFormPage({super.key, this.product});
+
+  final Product? product;
+
+  @override
+  State<ProductFormPage> createState() => _ProductFormPageState();
+}
+
+class _ProductFormPageState extends State<ProductFormPage> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _rate;
+  late MeasurementUnit _unit;
+  late bool _active;
+
+  bool get _isEdit => widget.product != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.product;
+    _name = TextEditingController(text: p?.name ?? '');
+    _rate = TextEditingController(
+      text: p != null ? p.defaultRate.toStringAsFixed(0) : '',
+    );
+    _unit = p?.unit ?? MeasurementUnit.truckLoad;
+    _active = p?.active ?? true;
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _rate.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    final repo = RepositoryScope.read(context);
+    final product =
+        (widget.product ??
+                Product(
+                  id: repo.newId(),
+                  name: '',
+                  unit: _unit,
+                  defaultRate: 0,
+                  createdAt: DateTime.now(),
+                ))
+            .copyWith(
+              name: _name.text.trim(),
+              unit: _unit,
+              defaultRate: double.tryParse(_rate.text.trim()) ?? 0,
+              active: _active,
+            );
+    await repo.saveProduct(product);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(_isEdit ? 'Edit Product' : 'New Product')),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
+          children: [
+            TextFormField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Product / Quality name',
+                hintText: 'e.g. 1st Quality Laterite Stone',
+              ),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Enter a name' : null,
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
+            Text(
+              'Measurement unit',
+              style: TextStyle(
+                color: context.colors.textSecondary,
+                fontSize: (Dimensions.font16 * 0.8125),
+              ),
+            ),
+            SizedBox(height: (Dimensions.height10 * 0.8)),
+            Wrap(
+              spacing: (Dimensions.width10 * 0.8),
+              runSpacing: (Dimensions.height10 * 0.8),
+              children: MeasurementUnit.values.map((u) {
+                final selected = u == _unit;
+                return ChoiceChip(
+                  label: Text(u.label),
+                  selected: selected,
+                  onSelected: (_) => setState(() => _unit = u),
+                );
+              }).toList(),
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
+            TextFormField(
+              controller: _rate,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: 'Default rate',
+                prefixText: '₹ ',
+                suffixText: 'per ${_unit.shortLabel}',
+              ),
+              validator: (v) {
+                final n = double.tryParse((v ?? '').trim());
+                if (n == null || n < 0) return 'Enter a valid rate';
+                return null;
+              },
+            ),
+            SizedBox(height: (Dimensions.height10 * 0.8)),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Active'),
+              subtitle: const Text('Available for new loads'),
+              value: _active,
+              onChanged: (v) => setState(() => _active = v),
+            ),
+            SizedBox(height: (Dimensions.height10 * 2.4)),
+            ElevatedButton(
+              onPressed: _save,
+              child: Text(_isEdit ? 'Save Changes' : 'Add Product'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

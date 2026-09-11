@@ -3,13 +3,13 @@ import 'package:flutter/material.dart';
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
-import '../../customers/views/customers_page.dart';
-import '../../dashboard/views/dashboard_page.dart';
-import '../../payments/views/payments_page.dart';
-import '../../products/views/products_page.dart';
-import '../../reports/views/reports_page.dart';
-import '../../sales/views/sales_history_page.dart';
-import '../../trucks/views/trucks_page.dart';
+import '../../customers/view/customers_page.dart';
+import '../../dashboard/view/dashboard_page.dart';
+import '../../payments/view/payments_page.dart';
+import '../../products/view/products_page.dart';
+import '../../reports/view/reports_page.dart';
+import '../../sales/view/sales_history_page.dart';
+import '../../trucks/view/trucks_page.dart';
 import 'floating_nav_bar.dart';
 
 /// Root navigation shell with a bottom bar for the primary modules and a

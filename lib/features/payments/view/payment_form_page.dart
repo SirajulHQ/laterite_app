@@ -1,0 +1,180 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/apptheme/apptheme.dart';
+import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/formatters.dart';
+import '../../../core/enums/enums.dart';
+import '../model/payment.dart';
+import '../../loading/controller/repository_provider.dart';
+
+/// Record a payment received from a customer (optionally against a load).
+class PaymentFormPage extends StatefulWidget {
+  const PaymentFormPage({
+    super.key,
+    required this.customerId,
+    this.loadId = '',
+    this.suggestedAmount,
+  });
+
+  final String customerId;
+  final String loadId;
+  final double? suggestedAmount;
+
+  @override
+  State<PaymentFormPage> createState() => _PaymentFormPageState();
+}
+
+class _PaymentFormPageState extends State<PaymentFormPage> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _amount;
+  final _reference = TextEditingController();
+  final _notes = TextEditingController();
+  PaymentMethod _method = PaymentMethod.cash;
+  final DateTime _paidAt = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _amount = TextEditingController(
+      text: widget.suggestedAmount != null && widget.suggestedAmount! > 0
+          ? widget.suggestedAmount!.toStringAsFixed(0)
+          : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _reference.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    final repo = RepositoryScope.read(context);
+    await repo.recordPayment(
+      Payment(
+        id: repo.newId(),
+        customerId: widget.customerId,
+        loadId: widget.loadId,
+        amount: double.tryParse(_amount.text.trim()) ?? 0,
+        method: _method,
+        reference: _reference.text.trim(),
+        notes: _notes.text.trim(),
+        paidAt: _paidAt,
+      ),
+    );
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = RepositoryScope.of(context);
+    final customer = repo.customerById(widget.customerId);
+    final outstanding = repo.outstandingBalance(widget.customerId);
+    final colors = context.colors;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Record Payment')),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
+          children: [
+            if (customer != null)
+              Container(
+                padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
+                decoration: BoxDecoration(
+                  color: colors.surfaceLight,
+                  borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
+                  border: Border.all(color: colors.border),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            customer.name,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            'Outstanding: ${Fmt.money(outstanding)}',
+                            style: TextStyle(
+                              color: outstanding > 0.5
+                                  ? AppColors.warn
+                                  : AppColors.ok,
+                              fontSize: (Dimensions.font16 * 0.8125),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
+            TextFormField(
+              controller: _amount,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Amount received *',
+                prefixText: '₹ ',
+              ),
+              validator: (v) {
+                final n = double.tryParse((v ?? '').trim());
+                if (n == null || n <= 0) return 'Enter an amount';
+                return null;
+              },
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
+            Text(
+              'Method',
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: (Dimensions.font16 * 0.8125),
+              ),
+            ),
+            SizedBox(height: (Dimensions.height10 * 0.8)),
+            Wrap(
+              spacing: (Dimensions.width10 * 0.8),
+              children: PaymentMethod.values
+                  .where((m) => m != PaymentMethod.credit)
+                  .map((m) {
+                    return ChoiceChip(
+                      label: Text(m.label),
+                      selected: _method == m,
+                      onSelected: (_) => setState(() => _method = m),
+                    );
+                  })
+                  .toList(),
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
+            TextFormField(
+              controller: _reference,
+              decoration: const InputDecoration(
+                labelText: 'Reference (cheque/UPI/bank ref)',
+              ),
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
+            TextFormField(
+              controller: _notes,
+              decoration: const InputDecoration(labelText: 'Notes (optional)'),
+              maxLines: 2,
+            ),
+            SizedBox(height: (Dimensions.height10 * 2.4)),
+            ElevatedButton(onPressed: _save, child: const Text('Save Payment')),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,117 @@
+import '../network/api_client.dart';
+import 'quarry_data_source.dart';
+
+/// REST-backed [QuarryDataSource]. Wired but INACTIVE until the backend is
+/// ready and `ApiConfig.useRemoteApi` is flipped to `true`.
+///
+/// ── How to activate when the API exists ──────────────────────────────────
+///   1. Confirm the endpoint paths below match the real backend routes.
+///   2. Adjust [_extractList] if the server wraps lists (e.g. `{ "data": [] }`).
+///   3. Set `ApiConfig.useRemoteApi = true` and point `ApiConfig.baseUrl` at
+///      the server.
+///
+/// The repository serializes/deserializes with the models' `toJson` /
+/// `fromJson`, so this layer only moves JSON in and out — it does not need to
+/// know the model classes.
+class RemoteDataSource implements QuarryDataSource {
+  RemoteDataSource(this._api);
+
+  final ApiClient _api;
+
+  // Endpoint paths — adjust to match the real backend when available.
+  static const _products = '/products';
+  static const _customers = '/customers';
+  static const _trucks = '/trucks';
+  static const _loads = '/loads';
+  static const _payments = '/payments';
+
+  @override
+  Future<void> initialize() async {}
+
+  /// Normalizes a list response. Supports both a bare JSON array and the common
+  /// `{ "status": "success", "data": [ ... ] }` envelope. Adjust the wrapper
+  /// key here if the backend uses a different one.
+  List<Map<String, dynamic>> _extractList(dynamic decoded) {
+    final raw = decoded is Map<String, dynamic>
+        ? (decoded['data'] ?? decoded['items'] ?? const [])
+        : decoded;
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  Future<List<Map<String, dynamic>>> _readCollection(String path) async {
+    final decoded = await _api.get(path);
+    return _extractList(decoded);
+  }
+
+  /// Replaces the whole collection on the server.
+  ///
+  /// NOTE: A real REST API usually mutates single resources (POST/PUT/DELETE by
+  /// id) rather than accepting a full-collection overwrite. When the endpoints
+  /// are finalized, prefer per-item calls and remove these bulk writes.
+  Future<void> _writeCollection(String path, List<Map<String, dynamic>> value) {
+    return _api.put(path, body: value);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readProducts() => _readCollection(_products);
+
+  @override
+  Future<List<Map<String, dynamic>>> readCustomers() => _readCollection(_customers);
+
+  @override
+  Future<List<Map<String, dynamic>>> readTrucks() => _readCollection(_trucks);
+
+  @override
+  Future<List<Map<String, dynamic>>> readLoads() => _readCollection(_loads);
+
+  @override
+  Future<List<Map<String, dynamic>>> readPayments() => _readCollection(_payments);
+
+  @override
+  Future<void> writeProducts(List<Map<String, dynamic>> value) =>
+      _writeCollection(_products, value);
+
+  @override
+  Future<void> writeCustomers(List<Map<String, dynamic>> value) =>
+      _writeCollection(_customers, value);
+
+  @override
+  Future<void> writeTrucks(List<Map<String, dynamic>> value) =>
+      _writeCollection(_trucks, value);
+
+  @override
+  Future<void> writeLoads(List<Map<String, dynamic>> value) =>
+      _writeCollection(_loads, value);
+
+  @override
+  Future<void> writePayments(List<Map<String, dynamic>> value) =>
+      _writeCollection(_payments, value);
+
+  // ── Scalar values ────────────────────────────────────────────────────────
+  // With a real backend, first-run seeding and challan numbering are server
+  // concerns. Report "already seeded" so the client never re-seeds demo data
+  // over live records, and let the server own the challan sequence.
+
+  @override
+  Future<bool> getSeeded() async => true;
+
+  @override
+  Future<void> setSeeded(bool value) async {
+    // No-op: seeding is owned by the backend when running against the API.
+  }
+
+  @override
+  Future<int> getChallanSeq() async {
+    // TODO: fetch the current sequence from the server if it exposes one.
+    return 0;
+  }
+
+  @override
+  Future<void> setChallanSeq(int value) async {
+    // No-op: the server assigns challan numbers when running against the API.
+  }
+}

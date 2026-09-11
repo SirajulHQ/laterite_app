@@ -2,16 +2,32 @@ import 'package:flutter/material.dart';
 
 import 'core/apptheme/apptheme.dart';
 import 'core/constants/app_constants.dart';
+import 'core/data/local_data_source.dart';
+import 'core/data/quarry_data_source.dart';
+import 'core/data/remote_data_source.dart';
+import 'core/network/api_client.dart';
+import 'core/network/api_config.dart';
 import 'core/utils/dimensions.dart';
-import 'features/loading/controllers/local_store.dart';
-import 'features/loading/controllers/quarry_repository.dart';
-import 'features/loading/controllers/repository_provider.dart';
+import 'core/data/local_store.dart';
+import 'features/loading/controller/quarry_controller.dart';
+import 'features/loading/controller/repository_provider.dart';
 import 'features/main_navigation/view/main_navigation_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final store = await LocalStore.create();
-  final repository = QuarryRepository(store);
+
+  // Select the data source from a single flag. Today the app runs on local
+  // storage; when the backend is ready, flip `ApiConfig.useRemoteApi` to true
+  // (see lib/core/network/api_config.dart) and nothing else needs to change.
+  final QuarryDataSource dataSource;
+  if (ApiConfig.useRemoteApi) {
+    dataSource = RemoteDataSource(ApiClient());
+  } else {
+    final store = await LocalStore.create();
+    dataSource = LocalDataSource(store);
+  }
+
+  final repository = QuarryRepository(dataSource);
   await repository.init();
   runApp(LateriteApp(repository: repository));
 }

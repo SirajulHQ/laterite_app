@@ -1,7 +1,7 @@
 import '../core/enums/enums.dart';
-import '../features/customers/models/customer.dart';
-import '../features/products/models/product.dart';
-import '../features/trucks/models/truck.dart';
+import '../features/customers/model/customer.dart';
+import '../features/products/model/product.dart';
+import '../features/trucks/model/truck.dart';
 
 /// A single sample load definition, resolved against seeded entities by index.
 class SeedLoad {

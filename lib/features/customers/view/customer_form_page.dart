@@ -1,0 +1,139 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/utils/dimensions.dart';
+import '../model/customer.dart';
+import '../../loading/controller/repository_provider.dart';
+
+/// Add or edit a customer.
+class CustomerFormPage extends StatefulWidget {
+  const CustomerFormPage({super.key, this.customer});
+
+  final Customer? customer;
+
+  @override
+  State<CustomerFormPage> createState() => _CustomerFormPageState();
+}
+
+class _CustomerFormPageState extends State<CustomerFormPage> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _phone;
+  late final TextEditingController _address;
+  late final TextEditingController _company;
+  late final TextEditingController _gst;
+  late final TextEditingController _opening;
+
+  bool get _isEdit => widget.customer != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = widget.customer;
+    _name = TextEditingController(text: c?.name ?? '');
+    _phone = TextEditingController(text: c?.phone ?? '');
+    _address = TextEditingController(text: c?.address ?? '');
+    _company = TextEditingController(text: c?.company ?? '');
+    _gst = TextEditingController(text: c?.gstNumber ?? '');
+    _opening = TextEditingController(
+      text: (c != null && c.openingBalance != 0)
+          ? c.openingBalance.toStringAsFixed(0)
+          : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _address.dispose();
+    _company.dispose();
+    _gst.dispose();
+    _opening.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    final repo = RepositoryScope.read(context);
+    final customer =
+        (widget.customer ??
+                Customer(id: repo.newId(), name: '', createdAt: DateTime.now()))
+            .copyWith(
+              name: _name.text.trim(),
+              phone: _phone.text.trim(),
+              address: _address.text.trim(),
+              company: _company.text.trim(),
+              gstNumber: _gst.text.trim(),
+              openingBalance: double.tryParse(_opening.text.trim()) ?? 0,
+            );
+    await repo.saveCustomer(customer);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(_isEdit ? 'Edit Customer' : 'New Customer')),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
+          children: [
+            TextFormField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Customer name *'),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Enter a name' : null,
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
+            TextFormField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Phone'),
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
+            TextFormField(
+              controller: _company,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Company (optional)',
+              ),
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
+            TextFormField(
+              controller: _address,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Address'),
+              maxLines: 2,
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
+            TextFormField(
+              controller: _gst,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'GST number (optional)',
+              ),
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
+            TextFormField(
+              controller: _opening,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Opening balance (owed by customer)',
+                prefixText: '₹ ',
+              ),
+            ),
+            SizedBox(height: (Dimensions.height10 * 2.4)),
+            ElevatedButton(
+              onPressed: _save,
+              child: Text(_isEdit ? 'Save Changes' : 'Add Customer'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
