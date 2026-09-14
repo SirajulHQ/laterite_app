@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'core/apptheme/apptheme.dart';
+import 'core/apptheme/theme_controller.dart';
 import 'core/constants/app_constants.dart';
 import 'core/data/local_data_source.dart';
 import 'core/data/quarry_data_source.dart';
@@ -29,6 +30,10 @@ Future<void> main() async {
 
   final repository = QuarryRepository(dataSource);
   await repository.init();
+
+  // Restore the saved theme preference (defaults to "follow system").
+  await ThemeController.instance.load();
+
   runApp(LateriteApp(repository: repository));
 }
 
@@ -41,19 +46,25 @@ class LateriteApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return RepositoryScope(
       repository: repository,
-      child: MaterialApp(
-        title: AppInfo.appName,
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light,
-        darkTheme: AppTheme.dark,
-        themeMode: ThemeMode.system,
-        builder: (context, child) {
-          // Initialise responsive tokens once MediaQuery is available, and
-          // keep them fresh on rotation / window resize.
-          Dimensions.init(context);
-          return child ?? const SizedBox.shrink();
+      // Rebuild MaterialApp whenever the user changes the theme preference.
+      child: ValueListenableBuilder<ThemeMode>(
+        valueListenable: ThemeController.instance.mode,
+        builder: (context, themeMode, _) {
+          return MaterialApp(
+            title: AppInfo.appName,
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: themeMode,
+            builder: (context, child) {
+              // Initialise responsive tokens once MediaQuery is available, and
+              // keep them fresh on rotation / window resize.
+              Dimensions.init(context);
+              return child ?? const SizedBox.shrink();
+            },
+            home: const MainNavigationPage(),
+          );
         },
-        home: const MainNavigationPage(),
       ),
     );
   }

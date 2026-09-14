@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
+import '../../../core/apptheme/theme_controller.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../customers/view/customers_page.dart';
@@ -35,10 +36,6 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
 
     return Scaffold(
       body: IndexedStack(index: _index, children: pages),
-      // Each tab page owns its own contextual FAB (e.g. "Add load" on the
-      // dashboard, "Add customer" on the customers tab). The shell does not
-      // add a global FAB, which previously collided with the page FABs and
-      // produced a duplicate button + Hero-tag animation error.
       bottomNavigationBar: FloatingNavBar(
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),
@@ -123,11 +120,15 @@ class _MorePage extends StatelessWidget {
             ),
           ),
           SizedBox(height: (Dimensions.height10 * 1.6)),
+          const _AppearanceCard(),
+          SizedBox(height: (Dimensions.height10 * 1.6)),
           ...items.map(
             (item) => Padding(
               padding: EdgeInsets.only(bottom: Dimensions.height10),
               child: InkWell(
-                borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+                borderRadius: BorderRadius.circular(
+                  (Dimensions.radius15 * 0.933333),
+                ),
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => item.builder()),
@@ -136,7 +137,9 @@ class _MorePage extends StatelessWidget {
                   padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
                   decoration: BoxDecoration(
                     color: colors.card,
-                    borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+                    borderRadius: BorderRadius.circular(
+                      (Dimensions.radius15 * 0.933333),
+                    ),
                     border: Border.all(color: colors.border),
                   ),
                   child: Row(
@@ -147,7 +150,9 @@ class _MorePage extends StatelessWidget {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: AppColors.primary.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
+                          borderRadius: BorderRadius.circular(
+                            (Dimensions.radius15 * 0.8),
+                          ),
                         ),
                         child: Icon(item.icon, color: AppColors.primary),
                       ),
@@ -179,6 +184,84 @@ class _MorePage extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Appearance control in the More tab: choose System / Light / Dark.
+class _AppearanceCard extends StatelessWidget {
+  const _AppearanceCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+        border: Border.all(color: colors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.brightness_6_outlined, color: AppColors.primary),
+              SizedBox(width: (Dimensions.width10 * 1.2)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Appearance',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      'Choose light or dark',
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: (Dimensions.font16 * 0.78125),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: (Dimensions.height10 * 1.2)),
+          ValueListenableBuilder<ThemeMode>(
+            valueListenable: ThemeController.instance.mode,
+            builder: (context, mode, _) {
+              return SegmentedButton<ThemeMode>(
+                segments: const [
+                  ButtonSegment(
+                    value: ThemeMode.light,
+                    label: Text('Light'),
+                    icon: Icon(Icons.light_mode_outlined),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.dark,
+                    label: Text('Dark'),
+                    icon: Icon(Icons.dark_mode_outlined),
+                  ),
+                ],
+                // Any non-dark preference (including system default) shows as
+                // Light in this two-way selector.
+                selected: {
+                  mode == ThemeMode.dark ? ThemeMode.dark : ThemeMode.light,
+                },
+                showSelectedIcon: false,
+                onSelectionChanged: (selection) => ThemeController.instance
+                    .setDark(selection.first == ThemeMode.dark),
+              );
+            },
           ),
         ],
       ),
