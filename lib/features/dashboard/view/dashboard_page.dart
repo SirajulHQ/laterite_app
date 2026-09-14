@@ -230,6 +230,9 @@ class DashboardPage extends StatelessWidget {
                   child: Text(
                     Fmt.money(amount),
                     textAlign: TextAlign.right,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.visible,
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       color: colors.textPrimary,
