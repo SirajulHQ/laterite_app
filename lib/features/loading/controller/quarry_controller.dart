@@ -6,6 +6,7 @@ import '../../../dummy_data/seed_data.dart';
 import '../../customers/model/customer.dart';
 import '../../../core/enums/enums.dart';
 import '../model/load_entry.dart';
+import '../../expenses/model/expense.dart';
 import '../../payments/model/payment.dart';
 import '../../products/model/product.dart';
 import '../../trucks/model/truck.dart';
@@ -29,6 +30,7 @@ class QuarryRepository extends ChangeNotifier {
   final List<Truck> _trucks = [];
   final List<LoadEntry> _loads = [];
   final List<Payment> _payments = [];
+  final List<Expense> _expenses = [];
 
   List<Product> get products => List.unmodifiable(_products);
   List<Product> get activeProducts => _products.where((p) => p.active).toList();
@@ -36,6 +38,7 @@ class QuarryRepository extends ChangeNotifier {
   List<Truck> get trucks => List.unmodifiable(_trucks);
   List<LoadEntry> get loads => List.unmodifiable(_loads);
   List<Payment> get payments => List.unmodifiable(_payments);
+  List<Expense> get expenses => List.unmodifiable(_expenses);
 
   String newId() => _uuid.v4();
 
@@ -54,6 +57,7 @@ class QuarryRepository extends ChangeNotifier {
     final trucks = await _dataSource.readTrucks();
     final loads = await _dataSource.readLoads();
     final payments = await _dataSource.readPayments();
+    final expenses = await _dataSource.readExpenses();
 
     _products
       ..clear()
@@ -71,6 +75,10 @@ class QuarryRepository extends ChangeNotifier {
     _payments
       ..clear()
       ..addAll(payments.map(Payment.fromJson));
+    _expenses
+      ..clear()
+      ..addAll(expenses.map(Expense.fromJson));
+    _expenses.sort((a, b) => b.spentAt.compareTo(a.spentAt));
     notifyListeners();
   }
 
@@ -253,6 +261,45 @@ class QuarryRepository extends ChangeNotifier {
   List<Payment> paymentsForCustomer(String customerId) =>
       _payments.where((p) => p.customerId == customerId).toList()
         ..sort((a, b) => b.paidAt.compareTo(a.paidAt));
+
+  // ── Expenses ─────────────────────────────────────────────────────────────
+  Expense? expenseById(String id) =>
+      _expenses.where((e) => e.id == id).firstOrNull;
+
+  Future<void> saveExpense(Expense expense) async {
+    final i = _expenses.indexWhere((e) => e.id == expense.id);
+    if (i >= 0) {
+      _expenses[i] = expense;
+    } else {
+      _expenses.add(expense);
+    }
+    _expenses.sort((a, b) => b.spentAt.compareTo(a.spentAt));
+    await _persistExpenses();
+    notifyListeners();
+  }
+
+  Future<void> deleteExpense(String id) async {
+    _expenses.removeWhere((e) => e.id == id);
+    await _persistExpenses();
+    notifyListeners();
+  }
+
+  Future<void> _persistExpenses() =>
+      _dataSource.writeExpenses(_expenses.map((e) => e.toJson()).toList());
+
+  /// Expenses recorded on a given day.
+  List<Expense> expensesOn(DateTime day) => _expenses.where((e) {
+    return e.spentAt.year == day.year &&
+        e.spentAt.month == day.month &&
+        e.spentAt.day == day.day;
+  }).toList();
+
+  /// Total expenses on a given day.
+  double totalExpensesOn(DateTime day) =>
+      expensesOn(day).fold(0.0, (sum, e) => sum + e.amount);
+
+  /// Grand total of all recorded expenses.
+  double get totalExpenses => _expenses.fold(0.0, (sum, e) => sum + e.amount);
 
   // ── Derived values ───────────────────────────────────────────────────────
 

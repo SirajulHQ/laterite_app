@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:toastification/toastification.dart';
 
 import 'core/apptheme/apptheme.dart';
 import 'core/apptheme/theme_controller.dart';
@@ -12,7 +13,7 @@ import 'core/utils/dimensions.dart';
 import 'core/data/local_store.dart';
 import 'features/loading/controller/quarry_controller.dart';
 import 'features/loading/controller/repository_provider.dart';
-import 'features/main_navigation/view/main_navigation_page.dart';
+import 'features/splash/view/splash_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -50,19 +51,21 @@ class LateriteApp extends StatelessWidget {
       child: ValueListenableBuilder<ThemeMode>(
         valueListenable: ThemeController.instance.mode,
         builder: (context, themeMode, _) {
-          return MaterialApp(
-            title: AppInfo.appName,
-            debugShowCheckedModeBanner: false,
-            theme: AppTheme.light,
-            darkTheme: AppTheme.dark,
-            themeMode: themeMode,
-            builder: (context, child) {
-              // Initialise responsive tokens once MediaQuery is available, and
-              // keep them fresh on rotation / window resize.
-              Dimensions.init(context);
-              return child ?? const SizedBox.shrink();
-            },
-            home: const MainNavigationPage(),
+          return ToastificationWrapper(
+            child: MaterialApp(
+              title: AppInfo.appName,
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.light,
+              darkTheme: AppTheme.dark,
+              themeMode: themeMode,
+              builder: (context, child) {
+                // Initialise responsive tokens once MediaQuery is available,
+                // and keep them fresh on rotation / window resize.
+                Dimensions.init(context);
+                return child ?? const SizedBox.shrink();
+              },
+              home: const SplashPage(),
+            ),
           );
         },
       ),

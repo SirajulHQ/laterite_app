@@ -24,6 +24,7 @@ class RemoteDataSource implements QuarryDataSource {
   static const _trucks = '/trucks';
   static const _loads = '/loads';
   static const _payments = '/payments';
+  static const _expenses = '/expenses';
 
   @override
   Future<void> initialize() async {}
@@ -57,10 +58,12 @@ class RemoteDataSource implements QuarryDataSource {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> readProducts() => _readCollection(_products);
+  Future<List<Map<String, dynamic>>> readProducts() =>
+      _readCollection(_products);
 
   @override
-  Future<List<Map<String, dynamic>>> readCustomers() => _readCollection(_customers);
+  Future<List<Map<String, dynamic>>> readCustomers() =>
+      _readCollection(_customers);
 
   @override
   Future<List<Map<String, dynamic>>> readTrucks() => _readCollection(_trucks);
@@ -69,7 +72,12 @@ class RemoteDataSource implements QuarryDataSource {
   Future<List<Map<String, dynamic>>> readLoads() => _readCollection(_loads);
 
   @override
-  Future<List<Map<String, dynamic>>> readPayments() => _readCollection(_payments);
+  Future<List<Map<String, dynamic>>> readPayments() =>
+      _readCollection(_payments);
+
+  @override
+  Future<List<Map<String, dynamic>>> readExpenses() =>
+      _readCollection(_expenses);
 
   @override
   Future<void> writeProducts(List<Map<String, dynamic>> value) =>
@@ -90,6 +98,10 @@ class RemoteDataSource implements QuarryDataSource {
   @override
   Future<void> writePayments(List<Map<String, dynamic>> value) =>
       _writeCollection(_payments, value);
+
+  @override
+  Future<void> writeExpenses(List<Map<String, dynamic>> value) =>
+      _writeCollection(_expenses, value);
 
   // ── Scalar values ────────────────────────────────────────────────────────
   // With a real backend, first-run seeding and challan numbering are server
