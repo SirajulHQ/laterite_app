@@ -7,6 +7,7 @@ import '../../customers/model/customer.dart';
 import '../../../core/enums/enums.dart';
 import '../model/load_entry.dart';
 import '../../expenses/model/expense.dart';
+import '../../labour/model/labour.dart';
 import '../../payments/model/payment.dart';
 import '../../products/model/product.dart';
 import '../../trucks/model/truck.dart';
@@ -31,6 +32,7 @@ class QuarryRepository extends ChangeNotifier {
   final List<LoadEntry> _loads = [];
   final List<Payment> _payments = [];
   final List<Expense> _expenses = [];
+  final List<Labour> _labour = [];
 
   List<Product> get products => List.unmodifiable(_products);
   List<Product> get activeProducts => _products.where((p) => p.active).toList();
@@ -39,6 +41,7 @@ class QuarryRepository extends ChangeNotifier {
   List<LoadEntry> get loads => List.unmodifiable(_loads);
   List<Payment> get payments => List.unmodifiable(_payments);
   List<Expense> get expenses => List.unmodifiable(_expenses);
+  List<Labour> get labour => List.unmodifiable(_labour);
 
   String newId() => _uuid.v4();
 
@@ -58,6 +61,7 @@ class QuarryRepository extends ChangeNotifier {
     final loads = await _dataSource.readLoads();
     final payments = await _dataSource.readPayments();
     final expenses = await _dataSource.readExpenses();
+    final labour = await _dataSource.readLabour();
 
     _products
       ..clear()
@@ -79,6 +83,12 @@ class QuarryRepository extends ChangeNotifier {
       ..clear()
       ..addAll(expenses.map(Expense.fromJson));
     _expenses.sort((a, b) => b.spentAt.compareTo(a.spentAt));
+    _labour
+      ..clear()
+      ..addAll(labour.map(Labour.fromJson));
+    _labour.sort(
+      (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+    );
     notifyListeners();
   }
 
@@ -301,6 +311,35 @@ class QuarryRepository extends ChangeNotifier {
   /// Grand total of all recorded expenses.
   double get totalExpenses => _expenses.fold(0.0, (sum, e) => sum + e.amount);
 
+  // ── Labour ───────────────────────────────────────────────────────────────
+  Labour? labourById(String id) => _labour.where((l) => l.id == id).firstOrNull;
+
+  Future<void> saveLabour(Labour labour) async {
+    final i = _labour.indexWhere((l) => l.id == labour.id);
+    if (i >= 0) {
+      _labour[i] = labour;
+    } else {
+      _labour.add(labour);
+    }
+    _labour.sort(
+      (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+    );
+    await _persistLabour();
+    notifyListeners();
+  }
+
+  Future<void> deleteLabour(String id) async {
+    _labour.removeWhere((l) => l.id == id);
+    await _persistLabour();
+    notifyListeners();
+  }
+
+  Future<void> _persistLabour() =>
+      _dataSource.writeLabour(_labour.map((e) => e.toJson()).toList());
+
+  /// Combined salary + overtime payout across all labour.
+  double get totalLabourPay => _labour.fold(0.0, (sum, l) => sum + l.totalPay);
+
   // ── Derived values ───────────────────────────────────────────────────────
 
   /// Total billed to a customer across all loads.
@@ -378,6 +417,7 @@ class QuarryRepository extends ChangeNotifier {
       day: day,
       totalLoads: dayLoads.length,
       totalSales: totalSales,
+      totalExpenses: totalExpensesOn(day),
       byProduct: byProduct,
       cashCollected: cash,
       upiCollected: upi,
@@ -459,6 +499,7 @@ class DailySummary {
     required this.day,
     required this.totalLoads,
     required this.totalSales,
+    required this.totalExpenses,
     required this.byProduct,
     required this.cashCollected,
     required this.upiCollected,
@@ -470,6 +511,7 @@ class DailySummary {
   final DateTime day;
   final int totalLoads;
   final double totalSales;
+  final double totalExpenses;
   final Map<String, ProductBreakdown> byProduct;
   final double cashCollected;
   final double upiCollected;
@@ -479,4 +521,7 @@ class DailySummary {
 
   double get totalCollected =>
       cashCollected + upiCollected + bankCollected + chequeCollected;
+
+  /// Sales minus expenses for the day. Can be negative on a loss day.
+  double get netProfit => totalSales - totalExpenses;
 }

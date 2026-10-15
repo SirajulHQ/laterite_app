@@ -42,6 +42,10 @@ class LocalDataSource implements QuarryDataSource {
       _store.readList(QuarryCollection.expenses.key);
 
   @override
+  Future<List<Map<String, dynamic>>> readLabour() async =>
+      _store.readList(QuarryCollection.labour.key);
+
+  @override
   Future<void> writeProducts(List<Map<String, dynamic>> value) =>
       _store.writeList(QuarryCollection.products.key, value);
 
@@ -64,6 +68,10 @@ class LocalDataSource implements QuarryDataSource {
   @override
   Future<void> writeExpenses(List<Map<String, dynamic>> value) =>
       _store.writeList(QuarryCollection.expenses.key, value);
+
+  @override
+  Future<void> writeLabour(List<Map<String, dynamic>> value) =>
+      _store.writeList(QuarryCollection.labour.key, value);
 
   @override
   Future<bool> getSeeded() async => _store.getBool(_kSeeded);

@@ -23,6 +23,7 @@ abstract class QuarryDataSource {
   Future<List<Map<String, dynamic>>> readLoads();
   Future<List<Map<String, dynamic>>> readPayments();
   Future<List<Map<String, dynamic>>> readExpenses();
+  Future<List<Map<String, dynamic>>> readLabour();
 
   // ── Collection writes ───────────────────────────────────────────────────
   Future<void> writeProducts(List<Map<String, dynamic>> value);
@@ -31,6 +32,7 @@ abstract class QuarryDataSource {
   Future<void> writeLoads(List<Map<String, dynamic>> value);
   Future<void> writePayments(List<Map<String, dynamic>> value);
   Future<void> writeExpenses(List<Map<String, dynamic>> value);
+  Future<void> writeLabour(List<Map<String, dynamic>> value);
 
   // ── Scalar key/value ─────────────────────────────────────────────────────
   Future<bool> getSeeded();
@@ -48,7 +50,8 @@ enum QuarryCollection {
   trucks('trucks'),
   loads('loads'),
   payments('payments'),
-  expenses('expenses');
+  expenses('expenses'),
+  labour('labour');
 
   const QuarryCollection(this.key);
 

@@ -83,6 +83,30 @@ class _ReportsPageState extends State<ReportsPage> {
             ],
           ),
           SizedBox(height: (Dimensions.height10 * 1.2)),
+          Row(
+            children: [
+              Expanded(
+                child: _stat(
+                  context,
+                  'Expenses',
+                  Fmt.money(summary.totalExpenses),
+                  valueColor: summary.totalExpenses > 0 ? AppColors.warn : null,
+                ),
+              ),
+              SizedBox(width: (Dimensions.width10 * 1.2)),
+              Expanded(
+                child: _stat(
+                  context,
+                  'Net profit',
+                  Fmt.money(summary.netProfit),
+                  valueColor: summary.netProfit < 0
+                      ? AppColors.warn
+                      : AppColors.ok,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: (Dimensions.height10 * 1.2)),
           SectionCard(
             title: 'Product report',
             child: summary.byProduct.isEmpty
@@ -104,31 +128,36 @@ class _ReportsPageState extends State<ReportsPage> {
                         child: Row(
                           children: [
                             Expanded(
-                              child: Text(
-                                product?.name ?? 'Product',
-                                style: TextStyle(
-                                  color: colors.textPrimary,
-                                  fontSize: (Dimensions.font16 * 0.84375),
-                                ),
-                              ),
-                            ),
-                            Text(
-                              '${b.loads} loads · ${Fmt.qty(b.quantity)} ${product?.unit.shortLabel ?? ''}',
-                              style: TextStyle(
-                                color: colors.textSecondary,
-                                fontSize: (Dimensions.font16 * 0.75),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    product?.name ?? 'Product',
+                                    style: TextStyle(
+                                      color: colors.textPrimary,
+                                      fontSize: (Dimensions.font16 * 0.84375),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${b.loads} loads · ${Fmt.qty(b.quantity)} ${product?.unit.shortLabel ?? ''}',
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                      fontSize: (Dimensions.font16 * 0.75),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                             SizedBox(width: Dimensions.width10),
-                            SizedBox(
-                              width: (Dimensions.width10 * 8),
-                              child: Text(
-                                Fmt.money(b.amount),
-                                textAlign: TextAlign.right,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: colors.textPrimary,
-                                ),
+                            Text(
+                              Fmt.money(b.amount),
+                              textAlign: TextAlign.right,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.visible,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: colors.textPrimary,
                               ),
                             ),
                           ],
@@ -167,7 +196,12 @@ class _ReportsPageState extends State<ReportsPage> {
     );
   }
 
-  Widget _stat(BuildContext context, String label, String value) {
+  Widget _stat(
+    BuildContext context,
+    String label,
+    String value, {
+    Color? valueColor,
+  }) {
     final colors = context.colors;
     return SectionCard(
       padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
@@ -187,7 +221,7 @@ class _ReportsPageState extends State<ReportsPage> {
             style: TextStyle(
               fontWeight: FontWeight.w800,
               fontSize: (Dimensions.font16 * 1.125),
-              color: colors.textPrimary,
+              color: valueColor ?? colors.textPrimary,
             ),
           ),
         ],

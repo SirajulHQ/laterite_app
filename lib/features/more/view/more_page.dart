@@ -5,6 +5,7 @@ import '../../../core/apptheme/theme_controller.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../expenses/view/expenses_page.dart';
+import '../../labour/view/labour_page.dart';
 import '../../payments/view/payments_page.dart';
 import '../../products/view/products_page.dart';
 import '../../reports/view/reports_page.dart';
@@ -42,6 +43,12 @@ class MorePage extends StatelessWidget {
         'Fuel, spares, tipper, JCB & more',
         Icons.account_balance_wallet_outlined,
         () => const ExpensesPage(),
+      ),
+      _MoreItem(
+        'Labour',
+        'Workers, salary & overtime',
+        Icons.engineering_outlined,
+        () => const LabourPage(),
       ),
       _MoreItem(
         'Daily Report',
