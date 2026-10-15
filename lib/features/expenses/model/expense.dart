@@ -51,20 +51,22 @@ extension ExpenseCategoryUi on ExpenseCategory {
     }
   }
 
+  /// Distinct per-category hues so categories stay visually separable in the
+  /// list and charts instead of collapsing onto the same brand blue.
   Color get color {
     switch (this) {
       case ExpenseCategory.fuel:
-        return AppColors.warning;
+        return AppColors.warning; // amber
       case ExpenseCategory.spare:
-        return AppColors.info;
+        return AppColors.info; // blue
       case ExpenseCategory.food:
-        return AppColors.success;
+        return AppColors.success; // green
       case ExpenseCategory.tipper:
-        return AppColors.primary;
+        return const Color(0xFF00897B); // deep teal
       case ExpenseCategory.jcb:
-        return AppColors.accent;
+        return AppColors.accent; // light blue
       case ExpenseCategory.others:
-        return AppColors.statusDraft;
+        return AppColors.statusDraft; // neutral grey
     }
   }
 }

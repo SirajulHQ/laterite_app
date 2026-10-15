@@ -31,17 +31,47 @@ class FloatingNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return NavigationBar(
-      selectedIndex: selectedIndex,
-      onDestinationSelected: onDestinationSelected,
-      destinations: [
-        for (final item in items)
-          NavigationDestination(
-            icon: Icon(item.icon),
-            selectedIcon: Icon(item.selectedIcon),
-            label: item.label,
+    final theme = Theme.of(context);
+    final barColor =
+        theme.navigationBarTheme.backgroundColor ?? theme.colorScheme.surface;
+    final isLight = theme.brightness == Brightness.light;
+
+    // Floating, rounded, detached bar matching the finance kit. The inner
+    // NavigationBar inherits the app's navigationBarTheme (green active pill).
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        decoration: BoxDecoration(
+          color: barColor,
+          borderRadius: BorderRadius.circular(32),
+          boxShadow: isLight
+              ? [
+                  BoxShadow(
+                    color: const Color(0xFF00D09E).withValues(alpha: 0.18),
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
+                  ),
+                ]
+              : null,
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(32),
+          child: NavigationBar(
+            selectedIndex: selectedIndex,
+            onDestinationSelected: onDestinationSelected,
+            backgroundColor: Colors.transparent,
+            destinations: [
+              for (final item in items)
+                NavigationDestination(
+                  icon: Icon(item.icon),
+                  selectedIcon: Icon(item.selectedIcon),
+                  label: item.label,
+                ),
+            ],
           ),
-      ],
+        ),
+      ),
     );
   }
 }

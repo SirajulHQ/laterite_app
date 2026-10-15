@@ -62,9 +62,7 @@ class ExpensesPage extends StatelessWidget {
                     gradient: const LinearGradient(
                       colors: [AppColors.primary, AppColors.primaryLight],
                     ),
-                    borderRadius: BorderRadius.circular(
-                      (Dimensions.radius15 * 0.933333),
-                    ),
+                    borderRadius: BorderRadius.circular(Dimensions.radius20),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -82,7 +80,7 @@ class ExpensesPage extends StatelessWidget {
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: (Dimensions.font26 * 0.95),
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                       Text(
