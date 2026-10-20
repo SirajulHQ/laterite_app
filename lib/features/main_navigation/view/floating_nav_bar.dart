@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/apptheme/apptheme.dart';
 
 /// A single destination shown in the [FloatingNavBar].
 class FloatingNavItem {
@@ -37,7 +38,7 @@ class FloatingNavBar extends StatelessWidget {
     final isLight = theme.brightness == Brightness.light;
 
     // Floating, rounded, detached bar matching the finance kit. The inner
-    // NavigationBar inherits the app's navigationBarTheme (green active pill).
+    // NavigationBar inherits the app's navigationBarTheme (blue active pill).
     return SafeArea(
       top: false,
       child: Container(
@@ -48,7 +49,7 @@ class FloatingNavBar extends StatelessWidget {
           boxShadow: isLight
               ? [
                   BoxShadow(
-                    color: const Color(0xFF00D09E).withValues(alpha: 0.18),
+                    color: AppColors.primary.withValues(alpha: 0.18),
                     blurRadius: 24,
                     offset: const Offset(0, 10),
                   ),
