@@ -8,6 +8,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/image_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../labour/model/labour.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/expense.dart';
 
@@ -34,12 +35,16 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
   late final TextEditingController _rate;
   late final TextEditingController _notes;
 
+  late final TextEditingController _otHours;
+
   late ExpenseCategory _category;
   late DateTime _spentAt;
   String _billImagePath = '';
+  String _labourId = '';
 
   bool get _isEdit => widget.expense != null;
   bool get _isHourly => _category.hourlyRated;
+  bool get _isSalary => _category == ExpenseCategory.salary;
 
   @override
   void initState() {
@@ -63,6 +68,10 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
           : '',
     );
     _notes = TextEditingController(text: e?.notes ?? '');
+    _otHours = TextEditingController(
+      text: (e != null && e.otHours != 0) ? Fmt.qty(e.otHours) : '',
+    );
+    _labourId = e?.labourId ?? '';
   }
 
   @override
@@ -72,15 +81,30 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
     _hours.dispose();
     _rate.dispose();
     _notes.dispose();
+    _otHours.dispose();
     super.dispose();
   }
 
-  double get _computedAmount => Expense.computeAmount(
-    category: _category,
-    amount: double.tryParse(_amount.text.trim()) ?? 0,
-    hours: double.tryParse(_hours.text.trim()) ?? 0,
-    hourlyRate: double.tryParse(_rate.text.trim()) ?? 0,
-  );
+  /// The labour selected for a salary expense, or null if none / not salary.
+  Labour? get _selectedLabour {
+    if (!_isSalary || _labourId.isEmpty) return null;
+    return RepositoryScope.read(context).labourById(_labourId);
+  }
+
+  double get _computedAmount {
+    if (_isSalary) {
+      final labour = _selectedLabour;
+      if (labour == null) return 0;
+      final ot = (double.tryParse(_otHours.text.trim()) ?? 0) * labour.otRate;
+      return labour.salary + ot;
+    }
+    return Expense.computeAmount(
+      category: _category,
+      amount: double.tryParse(_amount.text.trim()) ?? 0,
+      hours: double.tryParse(_hours.text.trim()) ?? 0,
+      hourlyRate: double.tryParse(_rate.text.trim()) ?? 0,
+    );
+  }
 
   Future<void> _pickImage() async {
     final source = await showModalBottomSheet<ImageSource>(
@@ -140,6 +164,11 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
+    if (_isSalary && _selectedLabour == null) {
+      ToastificationHelper.showWarning(context, 'Select a labour first.');
+      return;
+    }
+
     final amount = _computedAmount;
     if (amount <= 0) {
       ToastificationHelper.showWarning(
@@ -150,6 +179,9 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
     }
 
     final repo = RepositoryScope.read(context);
+    final labour = _selectedLabour;
+    final otHours = double.tryParse(_otHours.text.trim()) ?? 0;
+
     final expense =
         (widget.expense ??
                 Expense(
@@ -160,20 +192,24 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
                 ))
             .copyWith(
               category: _category,
-              title: _title.text.trim(),
-              amount: _isHourly
+              title: _isSalary ? (labour?.name ?? '') : _title.text.trim(),
+              amount: (_isHourly || _isSalary)
                   ? 0
                   : (double.tryParse(_amount.text.trim()) ?? 0),
               hours: _isHourly ? (double.tryParse(_hours.text.trim()) ?? 0) : 0,
+              // For salary, stash the labour's OT rate so the detail view can
+              // show the OT breakdown without re-reading the labour record.
               hourlyRate: _isHourly
                   ? (double.tryParse(_rate.text.trim()) ?? 0)
-                  : 0,
+                  : (_isSalary ? (labour?.otRate ?? 0) : 0),
               notes: _notes.text.trim(),
               billImagePath: _billImagePath,
               spentAt: _spentAt,
+              labourId: _isSalary ? _labourId : '',
+              otHours: _isSalary ? otHours : 0,
             );
 
-    // Persist the resolved total so hourly entries store their computed value.
+    // Persist the resolved total so hourly/salary entries store their value.
     final resolved = expense.copyWith(amount: amount);
     await repo.saveExpense(resolved);
     if (mounted) {
@@ -195,6 +231,84 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
     final repo = RepositoryScope.read(context);
     await repo.deleteExpense(widget.expense!.id);
     if (mounted) Navigator.pop(context);
+  }
+
+  /// Salary-category inputs: pick a labour (salary auto-fills) and enter any
+  /// overtime hours, which are costed at the labour's saved OT rate.
+  Widget _buildSalaryFields(
+    BuildContext context,
+    List<TextInputFormatter> onlyDigits,
+  ) {
+    final colors = context.colors;
+    final labourList = RepositoryScope.of(context).labour;
+    final labour = _selectedLabour;
+
+    if (labourList.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
+        decoration: BoxDecoration(
+          color: colors.surfaceLight,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: colors.border),
+        ),
+        child: Text(
+          'No labour records yet. Add a labour first, then record their '
+          'salary here.',
+          style: TextStyle(color: colors.textSecondary),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DropdownButtonFormField<String>(
+          initialValue: _labourId.isEmpty ? null : _labourId,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Labour *',
+            prefixIcon: Icon(Icons.person_outline),
+          ),
+          items: [
+            for (final l in labourList)
+              DropdownMenuItem(value: l.id, child: Text(l.name)),
+          ],
+          validator: (v) => (v == null || v.isEmpty) ? 'Select a labour' : null,
+          onChanged: (v) => setState(() => _labourId = v ?? ''),
+        ),
+        SizedBox(height: (Dimensions.height10 * 1.4)),
+
+        // Auto-filled, read-only salary for the selected labour.
+        InputDecorator(
+          decoration: const InputDecoration(
+            labelText: 'Salary',
+            prefixText: '₹ ',
+          ),
+          child: Text(
+            labour != null ? labour.salary.toStringAsFixed(0) : '—',
+            style: TextStyle(
+              color: labour != null ? colors.textPrimary : colors.textTertiary,
+            ),
+          ),
+        ),
+        SizedBox(height: (Dimensions.height10 * 1.4)),
+
+        TextFormField(
+          controller: _otHours,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: onlyDigits,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            labelText: 'OT hours (optional)',
+            suffixText: 'hr',
+            helperText: labour != null && labour.otRate > 0
+                ? 'OT rate ₹${labour.otRate.toStringAsFixed(0)}/hr'
+                : null,
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -242,17 +356,23 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
             ),
             SizedBox(height: (Dimensions.height10 * 1.6)),
 
-            TextFormField(
-              controller: _title,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Description (optional)',
-                hintText: 'e.g. Diesel 40L / Hydraulic hose',
+            if (!_isSalary) ...[
+              TextFormField(
+                controller: _title,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Description (optional)',
+                  hintText: 'e.g. Diesel 40L / Hydraulic hose',
+                ),
               ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
+              SizedBox(height: (Dimensions.height10 * 1.4)),
+            ],
 
-            if (_isHourly) ...[
+            if (_isSalary) ...[
+              _buildSalaryFields(context, onlyDigits),
+              SizedBox(height: (Dimensions.height10 * 1.2)),
+              _TotalPreview(amount: _computedAmount),
+            ] else if (_isHourly) ...[
               Row(
                 children: [
                   Expanded(

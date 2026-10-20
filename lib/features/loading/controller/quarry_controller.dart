@@ -285,13 +285,69 @@ class QuarryRepository extends ChangeNotifier {
     }
     _expenses.sort((a, b) => b.spentAt.compareTo(a.spentAt));
     await _persistExpenses();
+    // Keep the linked labour salary-history entry in sync with this expense.
+    await _syncSalaryPaymentForExpense(expense);
     notifyListeners();
   }
 
   Future<void> deleteExpense(String id) async {
     _expenses.removeWhere((e) => e.id == id);
     await _persistExpenses();
+    // Remove any labour salary-history entry that mirrored this expense.
+    final removed = _removeSalaryPaymentById(id);
+    if (removed) await _persistLabour();
     notifyListeners();
+  }
+
+  /// Mirrors a salary expense into the target labour's salary history.
+  ///
+  /// The salary payment shares the expense's id, giving a 1:1 link: saving a
+  /// salary expense upserts the matching payment, and switching an expense
+  /// away from the salary category (or to a different labour) drops the stale
+  /// one. Non-salary expenses simply clear any previously linked payment.
+  Future<void> _syncSalaryPaymentForExpense(Expense expense) async {
+    // Drop any existing mirror first so edits don't leave duplicates or
+    // strand a payment on the wrong labour.
+    final hadExisting = _removeSalaryPaymentById(expense.id);
+
+    final isSalary = expense.category == ExpenseCategory.salary;
+    final targetIndex = expense.labourId.isEmpty
+        ? -1
+        : _labour.indexWhere((l) => l.id == expense.labourId);
+
+    if (isSalary && targetIndex >= 0) {
+      final payment = SalaryPayment(
+        id: expense.id,
+        amount: expense.amount,
+        paidAt: expense.spentAt,
+        note: expense.otHours > 0
+            ? 'Salary expense (incl. OT)'
+            : 'Salary expense',
+      );
+      final updated = [payment, ..._labour[targetIndex].payments]
+        ..sort((a, b) => b.paidAt.compareTo(a.paidAt));
+      _labour[targetIndex] = _labour[targetIndex].copyWith(payments: updated);
+      await _persistLabour();
+    } else if (hadExisting) {
+      await _persistLabour();
+    }
+  }
+
+  /// Removes a salary payment with [paymentId] from whichever labour holds it.
+  /// Returns true if a payment was actually removed (in-memory only; caller
+  /// persists).
+  bool _removeSalaryPaymentById(String paymentId) {
+    var removed = false;
+    for (var j = 0; j < _labour.length; j++) {
+      final payments = _labour[j].payments;
+      if (payments.any((p) => p.id == paymentId)) {
+        _labour[j] = _labour[j].copyWith(
+          payments: payments.where((p) => p.id != paymentId).toList(),
+        );
+        removed = true;
+      }
+    }
+    return removed;
   }
 
   Future<void> _persistExpenses() =>
@@ -330,6 +386,33 @@ class QuarryRepository extends ChangeNotifier {
 
   Future<void> deleteLabour(String id) async {
     _labour.removeWhere((l) => l.id == id);
+    await _persistLabour();
+    notifyListeners();
+  }
+
+  /// Append a salary payment to a labour's history (kept newest-first) and
+  /// persist. No-op if the labour no longer exists.
+  Future<void> recordLabourPayment(
+    String labourId,
+    SalaryPayment payment,
+  ) async {
+    final i = _labour.indexWhere((l) => l.id == labourId);
+    if (i < 0) return;
+    final updated = [payment, ..._labour[i].payments]
+      ..sort((a, b) => b.paidAt.compareTo(a.paidAt));
+    _labour[i] = _labour[i].copyWith(payments: updated);
+    await _persistLabour();
+    notifyListeners();
+  }
+
+  /// Remove a single salary payment from a labour's history and persist.
+  Future<void> deleteLabourPayment(String labourId, String paymentId) async {
+    final i = _labour.indexWhere((l) => l.id == labourId);
+    if (i < 0) return;
+    final updated = _labour[i].payments
+        .where((p) => p.id != paymentId)
+        .toList();
+    _labour[i] = _labour[i].copyWith(payments: updated);
     await _persistLabour();
     notifyListeners();
   }

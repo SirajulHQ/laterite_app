@@ -19,12 +19,16 @@ class ProductsPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Products / Quality')),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_add_product',
-        onPressed: () => _openForm(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Product'),
-      ),
+      // Hide the bottom-right FAB on the empty list so the centered
+      // EmptyState button is the only call to action.
+      floatingActionButton: products.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'fab_add_product',
+              onPressed: () => _openForm(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Product'),
+            ),
       body: products.isEmpty
           ? EmptyState(
               icon: Icons.category_outlined,
@@ -80,7 +84,9 @@ class _ProductTile extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
+                borderRadius: BorderRadius.circular(
+                  (Dimensions.radius15 * 0.8),
+                ),
               ),
               child: const Icon(Icons.landscape, color: AppColors.primary),
             ),

@@ -13,6 +13,7 @@ enum ExpenseCategory {
   food('Food', false),
   tipper('Tipper', true),
   jcb('JCB', true),
+  salary('Salary', false),
   others('Others', false);
 
   const ExpenseCategory(this.label, this.hourlyRated);
@@ -46,6 +47,8 @@ extension ExpenseCategoryUi on ExpenseCategory {
         return Icons.local_shipping_outlined;
       case ExpenseCategory.jcb:
         return Icons.agriculture_outlined;
+      case ExpenseCategory.salary:
+        return Icons.badge_outlined;
       case ExpenseCategory.others:
         return Icons.more_horiz;
     }
@@ -65,6 +68,8 @@ extension ExpenseCategoryUi on ExpenseCategory {
         return const Color(0xFF00897B); // deep teal
       case ExpenseCategory.jcb:
         return AppColors.accent; // light blue
+      case ExpenseCategory.salary:
+        return const Color(0xFF6A1B9A); // purple
       case ExpenseCategory.others:
         return AppColors.statusDraft; // neutral grey
     }
@@ -91,6 +96,13 @@ class Expense {
   final DateTime spentAt;
   final DateTime createdAt;
 
+  /// Salary category only: the labour this salary expense was paid to.
+  final String labourId;
+
+  /// Salary category only: overtime hours worked, costed at the labour's OT
+  /// rate. The resolved [amount] already includes this OT pay.
+  final double otHours;
+
   const Expense({
     required this.id,
     required this.category,
@@ -102,9 +114,13 @@ class Expense {
     this.billImagePath = '',
     required this.spentAt,
     required this.createdAt,
+    this.labourId = '',
+    this.otHours = 0,
   });
 
   bool get hasBillImage => billImagePath.isNotEmpty;
+
+  bool get isSalary => category == ExpenseCategory.salary;
 
   /// Computes the amount for hourly categories, otherwise returns [amount].
   static double computeAmount({
@@ -125,6 +141,8 @@ class Expense {
     String? notes,
     String? billImagePath,
     DateTime? spentAt,
+    String? labourId,
+    double? otHours,
   }) {
     return Expense(
       id: id,
@@ -137,6 +155,8 @@ class Expense {
       billImagePath: billImagePath ?? this.billImagePath,
       spentAt: spentAt ?? this.spentAt,
       createdAt: createdAt,
+      labourId: labourId ?? this.labourId,
+      otHours: otHours ?? this.otHours,
     );
   }
 
@@ -151,6 +171,8 @@ class Expense {
     'billImagePath': billImagePath,
     'spentAt': spentAt.toIso8601String(),
     'createdAt': createdAt.toIso8601String(),
+    'labourId': labourId,
+    'otHours': otHours,
   };
 
   factory Expense.fromJson(Map<String, dynamic> json) => Expense(
@@ -166,5 +188,7 @@ class Expense {
         DateTime.tryParse(json['spentAt'] as String? ?? '') ?? DateTime.now(),
     createdAt:
         DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
+    labourId: json['labourId'] as String? ?? '',
+    otHours: (json['otHours'] as num?)?.toDouble() ?? 0,
   );
 }

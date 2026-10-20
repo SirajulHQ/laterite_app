@@ -31,15 +31,20 @@ class _TrucksPageState extends State<TrucksPage> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Trucks & Drivers')),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_add_truck',
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const TruckFormPage()),
-        ),
-        icon: const Icon(Icons.add),
-        label: const Text('Truck'),
-      ),
+      // Hide the bottom-right FAB only when there are no trucks at all, so the
+      // centered EmptyState button is the single call to action. Gated on the
+      // unfiltered list so a no-match search still shows the FAB.
+      floatingActionButton: repo.trucks.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'fab_add_truck',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const TruckFormPage()),
+              ),
+              icon: const Icon(Icons.add),
+              label: const Text('Truck'),
+            ),
       body: Column(
         children: [
           Padding(
@@ -124,7 +129,9 @@ class _TruckTile extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
+                borderRadius: BorderRadius.circular(
+                  (Dimensions.radius15 * 0.8),
+                ),
               ),
               child: const Icon(Icons.local_shipping, color: AppColors.primary),
             ),

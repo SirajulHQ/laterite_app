@@ -36,15 +36,20 @@ class _CustomersPageState extends State<CustomersPage> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Customers')),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_add_customer',
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const CustomerFormPage()),
-        ),
-        icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Customer'),
-      ),
+      // Hide the bottom-right FAB only when there are no customers at all, so
+      // the centered EmptyState button is the single call to action. Gated on
+      // the unfiltered list so a no-match search still shows the FAB.
+      floatingActionButton: repo.customers.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'fab_add_customer',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const CustomerFormPage()),
+              ),
+              icon: const Icon(Icons.person_add_alt_1),
+              label: const Text('Customer'),
+            ),
       body: Column(
         children: [
           Padding(

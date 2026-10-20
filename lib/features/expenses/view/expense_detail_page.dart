@@ -5,6 +5,7 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/image_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../loading/controller/quarry_controller.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/expense.dart';
 import 'expense_form_page.dart';
@@ -131,6 +132,27 @@ class ExpenseDetailPage extends StatelessWidget {
                     value: Fmt.money(expense.hourlyRate),
                   ),
                 ],
+                if (expense.isSalary) ...[
+                  DetailRow(label: 'Labour', value: _labourName(repo, expense)),
+                  DetailRow(
+                    label: 'Base salary',
+                    value: Fmt.money(expense.amount - _otPay(expense)),
+                  ),
+                  if (expense.otHours > 0) ...[
+                    DetailRow(
+                      label: 'OT hours',
+                      value: '${Fmt.qty(expense.otHours)} hr',
+                    ),
+                    DetailRow(
+                      label: 'OT rate / hr',
+                      value: Fmt.money(expense.hourlyRate),
+                    ),
+                    DetailRow(
+                      label: 'OT pay',
+                      value: Fmt.money(_otPay(expense)),
+                    ),
+                  ],
+                ],
                 DetailRow(
                   label: 'Amount',
                   value: Fmt.money(expense.amount),
@@ -182,6 +204,19 @@ class ExpenseDetailPage extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// Overtime pay stored on a salary expense (OT hours × stored OT rate).
+  double _otPay(Expense expense) => expense.otHours * expense.hourlyRate;
+
+  /// Resolves the labour's current name, falling back to the name captured on
+  /// the expense (its title) if the labour was later deleted.
+  String _labourName(QuarryRepository repo, Expense expense) {
+    final labour = expense.labourId.isEmpty
+        ? null
+        : repo.labourById(expense.labourId);
+    return labour?.name ??
+        (expense.title.isNotEmpty ? expense.title : 'Unknown');
   }
 
   void _openFullImage(BuildContext context, String path) {

@@ -23,15 +23,20 @@ class ExpensesPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Expenses')),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_add_expense',
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const ExpenseFormPage()),
-        ),
-        icon: const Icon(Icons.add),
-        label: const Text('Expense'),
-      ),
+      // Only show the bottom-right FAB once there are expenses to add more to;
+      // when the list is empty the centered EmptyState button is the single
+      // call to action.
+      floatingActionButton: expenses.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'fab_add_expense',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ExpenseFormPage()),
+              ),
+              icon: const Icon(Icons.add),
+              label: const Text('Expense'),
+            ),
       body: expenses.isEmpty
           ? EmptyState(
               icon: Icons.account_balance_wallet_outlined,

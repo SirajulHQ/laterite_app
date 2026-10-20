@@ -6,6 +6,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/labour.dart';
+import 'labour_detail_page.dart';
 import 'labour_form_page.dart';
 
 /// Labour / workers list with a pay total and search, grouped under "More".
@@ -32,15 +33,20 @@ class _LabourPageState extends State<LabourPage> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Labour')),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_add_labour',
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const LabourFormPage()),
-        ),
-        icon: const Icon(Icons.add),
-        label: const Text('Labour'),
-      ),
+      // Only show the bottom-right FAB once there are labours to add more to;
+      // when the list is empty the centered EmptyState button is the single
+      // call to action.
+      floatingActionButton: repo.labour.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'fab_add_labour',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const LabourFormPage()),
+              ),
+              icon: const Icon(Icons.add),
+              label: const Text('Labour'),
+            ),
       body: repo.labour.isEmpty
           ? EmptyState(
               icon: Icons.engineering_outlined,
@@ -167,7 +173,9 @@ class _LabourTile extends StatelessWidget {
       borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
       onTap: () => Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => LabourFormPage(labour: labour)),
+        MaterialPageRoute(
+          builder: (_) => LabourDetailPage(labourId: labour.id),
+        ),
       ),
       child: SectionCard(
         padding: EdgeInsets.symmetric(

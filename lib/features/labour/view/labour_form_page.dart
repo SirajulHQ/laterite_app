@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
-import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/labour.dart';
@@ -23,7 +21,6 @@ class _LabourFormPageState extends State<LabourFormPage> {
   late final TextEditingController _name;
   late final TextEditingController _phone;
   late final TextEditingController _salary;
-  late final TextEditingController _otHours;
   late final TextEditingController _otRate;
 
   bool get _isEdit => widget.labour != null;
@@ -37,9 +34,6 @@ class _LabourFormPageState extends State<LabourFormPage> {
     _salary = TextEditingController(
       text: (l != null && l.salary != 0) ? l.salary.toStringAsFixed(0) : '',
     );
-    _otHours = TextEditingController(
-      text: (l != null && l.otHours != 0) ? Fmt.qty(l.otHours) : '',
-    );
     _otRate = TextEditingController(
       text: (l != null && l.otRate != 0) ? l.otRate.toStringAsFixed(0) : '',
     );
@@ -50,16 +44,9 @@ class _LabourFormPageState extends State<LabourFormPage> {
     _name.dispose();
     _phone.dispose();
     _salary.dispose();
-    _otHours.dispose();
     _otRate.dispose();
     super.dispose();
   }
-
-  double get _overtime =>
-      (double.tryParse(_otHours.text.trim()) ?? 0) *
-      (double.tryParse(_otRate.text.trim()) ?? 0);
-
-  double get _total => (double.tryParse(_salary.text.trim()) ?? 0) + _overtime;
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
@@ -71,7 +58,7 @@ class _LabourFormPageState extends State<LabourFormPage> {
               name: _name.text.trim(),
               phone: _phone.text.trim(),
               salary: double.tryParse(_salary.text.trim()) ?? 0,
-              otHours: double.tryParse(_otHours.text.trim()) ?? 0,
+              otHours: (double.tryParse(_otRate.text.trim()) ?? 0) > 0 ? 1 : 0,
               otRate: double.tryParse(_otRate.text.trim()) ?? 0,
             );
     await repo.saveLabour(labour);
@@ -137,141 +124,35 @@ class _LabourFormPageState extends State<LabourFormPage> {
                 decimal: true,
               ),
               inputFormatters: onlyDigits,
-              onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
                 labelText: 'Salary',
                 prefixText: '₹ ',
               ),
             ),
             SizedBox(height: (Dimensions.height10 * 1.4)),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _otHours,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    inputFormatters: onlyDigits,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'OT hours',
-                      suffixText: 'hr',
-                    ),
-                  ),
-                ),
-                SizedBox(width: (Dimensions.width10 * 1.2)),
-                Expanded(
-                  child: TextFormField(
-                    controller: _otRate,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    inputFormatters: onlyDigits,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'OT rate / hr',
-                      prefixText: '₹ ',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.2)),
-            _OvertimePreview(amount: _overtime),
-            SizedBox(height: (Dimensions.height10 * 1.2)),
-            _TotalPreview(amount: _total),
-            SizedBox(height: (Dimensions.height10 * 2.4)),
-            ElevatedButton(
-              onPressed: _save,
-              child: Text(_isEdit ? 'Save Changes' : 'Add Labour'),
+            TextFormField(
+              controller: _otRate,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              inputFormatters: onlyDigits,
+              decoration: const InputDecoration(
+                labelText: 'OT rate / hr',
+                prefixText: '₹ ',
+              ),
             ),
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Live total (salary + OT) shown under the pay fields.
-class _TotalPreview extends StatelessWidget {
-  const _TotalPreview({required this.amount});
-
-  final double amount;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: (Dimensions.width10 * 1.4),
-        vertical: (Dimensions.height10 * 1.1),
-      ),
-      decoration: BoxDecoration(
-        color: AppColors.primary.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.payments_outlined, color: AppColors.primary),
-          SizedBox(width: (Dimensions.width10 * 1.0)),
-          Text(
-            'Total pay',
-            style: TextStyle(
-              color: colors.textSecondary,
-              fontSize: (Dimensions.font16 * 0.85),
-            ),
-          ),
-          const Spacer(),
-          Text(
-            Fmt.money(amount),
-            style: TextStyle(
-              color: AppColors.primary,
-              fontWeight: FontWeight.w700,
-              fontSize: (Dimensions.font20 * 0.95),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Live overtime amount (OT hours × rate) shown under the OT fields.
-class _OvertimePreview extends StatelessWidget {
-  const _OvertimePreview({required this.amount});
-
-  final double amount;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Row(
-      children: [
-        Icon(
-          Icons.schedule_outlined,
-          size: (Dimensions.iconSize16 * 1.1),
-          color: colors.textTertiary,
-        ),
-        SizedBox(width: (Dimensions.width10 * 0.8)),
-        Text(
-          'Overtime pay',
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: (Dimensions.font16 * 0.82),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
+          child: ElevatedButton(
+            onPressed: _save,
+            child: Text(_isEdit ? 'Save Changes' : 'Add Labour'),
           ),
         ),
-        const Spacer(),
-        Text(
-          Fmt.money(amount),
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w600,
-            fontSize: (Dimensions.font16 * 0.9),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
