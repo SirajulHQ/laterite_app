@@ -12,6 +12,7 @@ class LocalDataSource implements QuarryDataSource {
 
   // Keys must match the original QuarryRepository constants.
   static const _kSeeded = 'seeded_v1';
+  static const _kDemoPurged = 'demo_purged_v1';
   static const _kChallanSeq = 'challan_seq';
 
   @override
@@ -78,6 +79,12 @@ class LocalDataSource implements QuarryDataSource {
 
   @override
   Future<void> setSeeded(bool value) => _store.setBool(_kSeeded, value);
+
+  @override
+  Future<bool> getDemoPurged() async => _store.getBool(_kDemoPurged);
+
+  @override
+  Future<void> setDemoPurged(bool value) => _store.setBool(_kDemoPurged, value);
 
   @override
   Future<int> getChallanSeq() async => _store.getInt(_kChallanSeq);

@@ -38,6 +38,12 @@ abstract class QuarryDataSource {
   Future<bool> getSeeded();
   Future<void> setSeeded(bool value);
 
+  /// True once the legacy demo/seed data has been cleared from this install.
+  /// Lets the app purge stale sample records exactly once without touching any
+  /// real data the user enters afterward.
+  Future<bool> getDemoPurged();
+  Future<void> setDemoPurged(bool value);
+
   Future<int> getChallanSeq();
   Future<void> setChallanSeq(int value);
 }

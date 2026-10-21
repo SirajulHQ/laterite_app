@@ -125,6 +125,14 @@ class RemoteDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<bool> getDemoPurged() async => true; // nothing to purge on a backend
+
+  @override
+  Future<void> setDemoPurged(bool value) async {
+    // No-op: the backend never holds local demo data to purge.
+  }
+
+  @override
   Future<int> getChallanSeq() async {
     // TODO: fetch the current sequence from the server if it exposes one.
     return 0;

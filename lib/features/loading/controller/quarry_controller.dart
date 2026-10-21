@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/data/quarry_data_source.dart';
-import '../../../dummy_data/seed_data.dart';
 import '../../customers/model/customer.dart';
 import '../../../core/enums/enums.dart';
 import '../model/load_entry.dart';
@@ -47,9 +46,15 @@ class QuarryRepository extends ChangeNotifier {
 
   Future<void> init() async {
     await _dataSource.initialize();
-    if (!await _dataSource.getSeeded()) {
-      await _seed();
+    // The app no longer ships demo/seed data. Installs created by an earlier
+    // version may still have sample records persisted, so clear them exactly
+    // once. Mark the install as seeded too, so nothing ever tries to re-seed.
+    if (!await _dataSource.getDemoPurged()) {
+      if (await _dataSource.getSeeded()) {
+        await _purgeDemoData();
+      }
       await _dataSource.setSeeded(true);
+      await _dataSource.setDemoPurged(true);
     }
     await _load();
   }
@@ -526,44 +531,18 @@ class QuarryRepository extends ChangeNotifier {
     return result;
   }
 
-  // ── Seed data ────────────────────────────────────────────────────────────
-  /// Populates first-run demo data from [SeedData] (see lib/dummy_data).
-  Future<void> _seed() async {
-    final now = DateTime.now();
-
-    final products = SeedData.products(newId, now);
-    final customers = SeedData.customers(newId, now);
-    final trucks = SeedData.trucks(newId, now);
-
-    _products.addAll(products);
-    _customers.addAll(customers);
-    _trucks.addAll(trucks);
-
-    await _persistProducts();
-    await _persistCustomers();
-    await _persistTrucks();
-
-    for (final seed in SeedData.loads) {
-      final product = products[seed.productIndex];
-      final customer = customers[seed.customerIndex];
-      final truck = trucks[seed.truckIndex];
-      final total = seed.quantity * product.defaultRate;
-      await createLoad(
-        customerId: customer.id,
-        truckId: truck.id,
-        productId: product.id,
-        driverName: truck.driverName,
-        driverPhone: truck.driverPhone,
-        quantity: seed.quantity,
-        unit: product.unit.name,
-        rate: product.defaultRate,
-        totalAmount: total,
-        paymentStatus: seed.paymentStatus,
-        paymentMethod: seed.paymentMethod,
-        paidAmount: seed.paidFull ? total : 0,
-        loadedAt: now,
-      );
-    }
+  // ── Legacy demo cleanup ────────────────────────────────────────────────
+  /// Clears sample records persisted by an earlier version that shipped demo
+  /// data. Runs at most once (gated by the demo-purged flag in [init]) and
+  /// leaves every collection empty for a clean first-run experience.
+  Future<void> _purgeDemoData() async {
+    await _dataSource.writeProducts(const []);
+    await _dataSource.writeCustomers(const []);
+    await _dataSource.writeTrucks(const []);
+    await _dataSource.writeLoads(const []);
+    await _dataSource.writePayments(const []);
+    await _dataSource.writeExpenses(const []);
+    await _dataSource.writeLabour(const []);
   }
 }
 
