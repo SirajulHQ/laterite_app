@@ -19,16 +19,30 @@ import '../../challan/view/challan_page.dart';
 /// The core, fast Truck Loading transaction. Everything else (sales, balances,
 /// reports, challans) is derived from what is saved here.
 class LoadFormPage extends StatefulWidget {
-  const LoadFormPage({super.key, this.initialCustomerId}) : editing = null;
+  const LoadFormPage({super.key, this.initialCustomerId})
+    : editing = null,
+      prefill = null;
 
   /// Opens the form to edit an existing load. The challan number and id are
   /// preserved; everything else can be changed.
-  const LoadFormPage.edit(this.editing, {super.key}) : initialCustomerId = null;
+  const LoadFormPage.edit(this.editing, {super.key})
+    : initialCustomerId = null,
+      prefill = null;
+
+  /// Opens the form to create a NEW load, prefilled with the details of an
+  /// existing one. No id or challan number is carried over — saving creates a
+  /// fresh record.
+  const LoadFormPage.duplicate(this.prefill, {super.key})
+    : initialCustomerId = null,
+      editing = null;
 
   final String? initialCustomerId;
 
   /// The load being edited, or `null` when creating a new one.
   final LoadEntry? editing;
+
+  /// An existing load whose values are used to prefill a new load.
+  final LoadEntry? prefill;
 
   @override
   State<LoadFormPage> createState() => _LoadFormPageState();
@@ -62,7 +76,8 @@ class _LoadFormPageState extends State<LoadFormPage> {
   @override
   void initState() {
     super.initState();
-    final load = widget.editing;
+    // Both editing and duplicating start from an existing load's values.
+    final load = widget.editing ?? widget.prefill;
     if (load != null) {
       _customerId = load.customerId;
       _truckId = load.truckId;
@@ -78,7 +93,8 @@ class _LoadFormPageState extends State<LoadFormPage> {
       _unit = load.unit;
       _status = load.paymentStatus;
       _method = load.paymentMethod;
-      _loadedAt = load.loadedAt;
+      // A duplicate is a new trip, so default its date to now.
+      _loadedAt = _isEdit ? load.loadedAt : DateTime.now();
       // Treat the stored total as manual so qty/rate changes don't overwrite an
       // intentionally-set load price on first edit.
       _manualTotal = (load.quantity * load.rate) != load.totalAmount;

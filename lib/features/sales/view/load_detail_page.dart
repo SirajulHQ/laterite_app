@@ -181,6 +181,21 @@ class LoadDetailPage extends StatelessWidget {
               ],
             ],
           ),
+          SizedBox(height: (Dimensions.height10 * 1.2)),
+          // Quickly record another trip with this load's details prefilled.
+          ElevatedButton.icon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => LoadFormPage.duplicate(load)),
+            ),
+            icon: Icon(Icons.add, size: (Dimensions.radius15 * 1.2)),
+            label: const Text('New Load'),
+            style: ElevatedButton.styleFrom(
+              padding: EdgeInsets.symmetric(
+                vertical: (Dimensions.height10 * 1.4),
+              ),
+            ),
+          ),
         ],
       ),
     );
