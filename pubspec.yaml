@@ -43,6 +43,14 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # Bundled so the delivery-challan PDF can render the rupee sign (₹) offline.
+  # The default PDF font (Helvetica) lacks that glyph, and downloading a font
+  # at runtime fails without a network connection. The PDF library subsets the
+  # font on save, so only the glyphs actually used are embedded in each file.
+  assets:
+    - assets/fonts/NotoSans-Regular.ttf
+    - assets/fonts/NotoSans-Bold.ttf
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg
