@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/formatters.dart';
@@ -21,10 +22,20 @@ class ChallanPdf {
     Truck? truck,
     Product? product,
   }) async {
-    final doc = pw.Document();
     final unit = MeasurementUnit.fromName(load.unit);
     final balance = load.totalAmount - load.paidAmount;
     final accent = PdfColor.fromInt(0xFF0D47A1);
+
+    // The default PDF font (Helvetica) has no glyph for the rupee sign (₹),
+    // so it renders as a blank box. Noto Sans includes it — load it and use it
+    // as the document theme so the currency symbol prints correctly.
+    final base = await PdfGoogleFonts.notoSansRegular();
+    final bold = await PdfGoogleFonts.notoSansBold();
+    final italic = await PdfGoogleFonts.notoSansItalic();
+
+    final doc = pw.Document(
+      theme: pw.ThemeData.withFont(base: base, bold: bold, italic: italic),
+    );
 
     doc.addPage(
       pw.Page(

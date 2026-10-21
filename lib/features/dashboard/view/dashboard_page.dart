@@ -211,6 +211,8 @@ class DashboardPage extends StatelessWidget {
                 Expanded(
                   child: Text(
                     p.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontSize: (Dimensions.font16 * 0.84375),
@@ -225,18 +227,13 @@ class DashboardPage extends StatelessWidget {
                   ),
                 ),
                 SizedBox(width: (Dimensions.width10 * 1.2)),
-                SizedBox(
-                  width: (Dimensions.width10 * 8.4),
-                  child: Text(
-                    Fmt.money(amount),
-                    textAlign: TextAlign.right,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.visible,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: colors.textPrimary,
-                    ),
+                Text(
+                  Fmt.money(amount),
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
                   ),
                 ),
               ],
