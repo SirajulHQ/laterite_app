@@ -261,13 +261,72 @@ class QuarryRepository extends ChangeNotifier {
   Future<void> recordPayment(Payment payment) async {
     _payments.add(payment);
     await _persistPayments();
+    // When a payment is collected against a specific load, keep that load's
+    // paid amount and status in sync so the load reflects as Paid/Partial.
+    await _syncLoadPaymentState(payment.loadId);
     notifyListeners();
   }
 
   Future<void> deletePayment(String id) async {
+    final removed = _payments.where((p) => p.id == id).firstOrNull;
     _payments.removeWhere((p) => p.id == id);
     await _persistPayments();
+    // Recompute the linked load's status after removing money against it.
+    if (removed != null) await _syncLoadPaymentState(removed.loadId);
     notifyListeners();
+  }
+
+  /// Recomputes a load's [LoadEntry.paidAmount] and [LoadEntry.paymentStatus]
+  /// from the payments linked to it, then persists if anything changed.
+  ///
+  /// This keeps the load's stored snapshot consistent with the money actually
+  /// collected against it: collecting the full balance flips it to Paid, a
+  /// part payment to Partial, and nothing collected back to Credit. No-op for
+  /// payments that aren't tied to a specific load.
+  Future<void> _syncLoadPaymentState(String loadId) async {
+    if (loadId.isEmpty) return;
+    final i = _loads.indexWhere((l) => l.id == loadId);
+    if (i < 0) return;
+
+    final load = _loads[i];
+    final paid = _payments
+        .where((p) => p.loadId == loadId)
+        .fold(0.0, (sum, p) => sum + p.amount);
+
+    final PaymentStatus status;
+    if (paid >= load.totalAmount - 0.5) {
+      status = PaymentStatus.paid;
+    } else if (paid > 0.5) {
+      status = PaymentStatus.partial;
+    } else {
+      status = PaymentStatus.credit;
+    }
+
+    // When fully paid, prefer the method of the payment that settled it over a
+    // lingering "Credit" method so the record reads sensibly.
+    final method =
+        status == PaymentStatus.paid &&
+            load.paymentMethod == PaymentMethod.credit
+        ? (_payments
+                  .where((p) => p.loadId == loadId)
+                  .toList()
+                  .lastOrNull
+                  ?.method ??
+              load.paymentMethod)
+        : load.paymentMethod;
+
+    if (load.paidAmount == paid &&
+        load.paymentStatus == status &&
+        load.paymentMethod == method) {
+      return; // Nothing to change.
+    }
+
+    _loads[i] = load.copyWith(
+      paidAmount: paid,
+      paymentStatus: status,
+      paymentMethod: method,
+    );
+    await _persistLoads();
   }
 
   Future<void> _persistPayments() =>
