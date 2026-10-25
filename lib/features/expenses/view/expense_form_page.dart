@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/image_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
@@ -41,6 +42,7 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
   late DateTime _spentAt;
   String _billImagePath = '';
   String _labourId = '';
+  bool _submitting = false;
 
   bool get _isEdit => widget.expense != null;
   bool get _isHourly => _category.hourlyRated;
@@ -162,7 +164,7 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate() || _submitting) return;
 
     if (_isSalary && _selectedLabour == null) {
       ToastificationHelper.showWarning(context, 'Select a labour first.');
@@ -177,6 +179,8 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
       );
       return;
     }
+
+    setState(() => _submitting = true);
 
     final repo = RepositoryScope.read(context);
     final labour = _selectedLabour;
@@ -211,13 +215,18 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
 
     // Persist the resolved total so hourly/salary entries store their value.
     final resolved = expense.copyWith(amount: amount);
-    await repo.saveExpense(resolved);
-    if (mounted) {
+    try {
+      await repo.saveExpense(resolved);
+      if (!mounted) return;
+      Navigator.pop(context);
       ToastificationHelper.showSuccess(
         context,
         _isEdit ? 'Expense updated' : 'Expense added',
       );
-      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ToastificationHelper.showError(context, friendlyErrorMessage(error));
     }
   }
 
@@ -227,10 +236,18 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
       title: 'Delete expense?',
       message: 'This expense entry will be removed permanently.',
     );
-    if (!ok || !mounted) return;
+    if (!ok || !mounted || _submitting) return;
+    setState(() => _submitting = true);
     final repo = RepositoryScope.read(context);
-    await repo.deleteExpense(widget.expense!.id);
-    if (mounted) Navigator.pop(context);
+    try {
+      await repo.deleteExpense(widget.expense!.id);
+      if (!mounted) return;
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ToastificationHelper.showError(context, friendlyErrorMessage(error));
+    }
   }
 
   /// Salary-category inputs: pick a labour (salary auto-fills) and enter any
@@ -316,163 +333,179 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
     final colors = context.colors;
     final onlyDigits = [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))];
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_isEdit ? 'Edit Expense' : 'New Expense'),
-        actions: [
-          if (_isEdit)
-            IconButton(
-              tooltip: 'Delete',
-              onPressed: _delete,
-              icon: const Icon(Icons.delete_outline),
-            ),
-        ],
-      ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
-          children: [
-            Text(
-              'Category',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: colors.textPrimary,
-                fontSize: (Dimensions.font16 * 0.9),
+    return PopScope(
+      canPop: !_submitting,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_isEdit ? 'Edit Expense' : 'New Expense'),
+          actions: [
+            if (_isEdit)
+              IconButton(
+                tooltip: 'Delete',
+                onPressed: _submitting ? null : _delete,
+                icon: const Icon(Icons.delete_outline),
               ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 0.8)),
-            Wrap(
-              spacing: (Dimensions.width10 * 0.8),
-              runSpacing: (Dimensions.height10 * 0.6),
-              children: ExpenseCategory.values.map((c) {
-                final selected = c == _category;
-                return ChoiceChip(
-                  label: Text(c.label),
-                  selected: selected,
-                  onSelected: (_) => setState(() => _category = c),
-                );
-              }).toList(),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.6)),
+          ],
+        ),
+        body: Form(
+          key: _formKey,
+          child: ListView(
+            padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
+            children: [
+              Text(
+                'Category',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: colors.textPrimary,
+                  fontSize: (Dimensions.font16 * 0.9),
+                ),
+              ),
+              SizedBox(height: (Dimensions.height10 * 0.8)),
+              Wrap(
+                spacing: (Dimensions.width10 * 0.8),
+                runSpacing: (Dimensions.height10 * 0.6),
+                children: ExpenseCategory.values.map((c) {
+                  final selected = c == _category;
+                  return ChoiceChip(
+                    label: Text(c.label),
+                    selected: selected,
+                    onSelected: (_) => setState(() => _category = c),
+                  );
+                }).toList(),
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.6)),
 
-            if (!_isSalary) ...[
-              TextFormField(
-                controller: _title,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Description (optional)',
-                  hintText: 'e.g. Diesel 40L / Hydraulic hose',
+              if (!_isSalary) ...[
+                TextFormField(
+                  controller: _title,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Description (optional)',
+                    hintText: 'e.g. Diesel 40L / Hydraulic hose',
+                  ),
+                ),
+                SizedBox(height: (Dimensions.height10 * 1.4)),
+              ],
+
+              if (_isSalary) ...[
+                _buildSalaryFields(context, onlyDigits),
+                SizedBox(height: (Dimensions.height10 * 1.2)),
+                _TotalPreview(amount: _computedAmount),
+              ] else if (_isHourly) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _hours,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: onlyDigits,
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Hours *',
+                          suffixText: 'hr',
+                        ),
+                        validator: (v) {
+                          final n = double.tryParse((v ?? '').trim());
+                          if (n == null || n <= 0) return 'Enter hours';
+                          return null;
+                        },
+                      ),
+                    ),
+                    SizedBox(width: (Dimensions.width10 * 1.2)),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _rate,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: onlyDigits,
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Rate / hr *',
+                          prefixText: '₹ ',
+                        ),
+                        validator: (v) {
+                          final n = double.tryParse((v ?? '').trim());
+                          if (n == null || n <= 0) return 'Enter rate';
+                          return null;
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: (Dimensions.height10 * 1.2)),
+                _TotalPreview(amount: _computedAmount),
+              ] else ...[
+                TextFormField(
+                  controller: _amount,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: onlyDigits,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Amount *',
+                    prefixText: '₹ ',
+                  ),
+                  validator: (v) {
+                    final n = double.tryParse((v ?? '').trim());
+                    if (n == null || n <= 0) return 'Enter an amount';
+                    return null;
+                  },
+                ),
+              ],
+              SizedBox(height: (Dimensions.height10 * 1.4)),
+
+              // Date
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: _pickDate,
+                child: InputDecorator(
+                  decoration: const InputDecoration(
+                    labelText: 'Date',
+                    prefixIcon: Icon(Icons.calendar_today_outlined),
+                  ),
+                  child: Text(Fmt.date(_spentAt)),
                 ),
               ),
               SizedBox(height: (Dimensions.height10 * 1.4)),
-            ],
 
-            if (_isSalary) ...[
-              _buildSalaryFields(context, onlyDigits),
-              SizedBox(height: (Dimensions.height10 * 1.2)),
-              _TotalPreview(amount: _computedAmount),
-            ] else if (_isHourly) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _hours,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      inputFormatters: onlyDigits,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'Hours *',
-                        suffixText: 'hr',
-                      ),
-                      validator: (v) {
-                        final n = double.tryParse((v ?? '').trim());
-                        if (n == null || n <= 0) return 'Enter hours';
-                        return null;
-                      },
-                    ),
-                  ),
-                  SizedBox(width: (Dimensions.width10 * 1.2)),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _rate,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      inputFormatters: onlyDigits,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'Rate / hr *',
-                        prefixText: '₹ ',
-                      ),
-                      validator: (v) {
-                        final n = double.tryParse((v ?? '').trim());
-                        if (n == null || n <= 0) return 'Enter rate';
-                        return null;
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: (Dimensions.height10 * 1.2)),
-              _TotalPreview(amount: _computedAmount),
-            ] else ...[
               TextFormField(
-                controller: _amount,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: onlyDigits,
-                onChanged: (_) => setState(() {}),
+                controller: _notes,
+                maxLines: 2,
+                textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(
-                  labelText: 'Amount *',
-                  prefixText: '₹ ',
+                  labelText: 'Notes (optional)',
                 ),
-                validator: (v) {
-                  final n = double.tryParse((v ?? '').trim());
-                  if (n == null || n <= 0) return 'Enter an amount';
-                  return null;
-                },
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.6)),
+
+              _BillImagePicker(
+                imagePath: _billImagePath,
+                onPick: _pickImage,
+                onRemove: () => setState(() => _billImagePath = ''),
+              ),
+              SizedBox(height: (Dimensions.height10 * 2.4)),
+
+              ElevatedButton(
+                onPressed: _submitting ? null : _save,
+                child: _submitting
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            Colors.white,
+                          ),
+                        ),
+                      )
+                    : Text(_isEdit ? 'Save Changes' : 'Add Expense'),
               ),
             ],
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-
-            // Date
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: _pickDate,
-              child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'Date',
-                  prefixIcon: Icon(Icons.calendar_today_outlined),
-                ),
-                child: Text(Fmt.date(_spentAt)),
-              ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-
-            TextFormField(
-              controller: _notes,
-              maxLines: 2,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(labelText: 'Notes (optional)'),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.6)),
-
-            _BillImagePicker(
-              imagePath: _billImagePath,
-              onPick: _pickImage,
-              onRemove: () => setState(() => _billImagePath = ''),
-            ),
-            SizedBox(height: (Dimensions.height10 * 2.4)),
-
-            ElevatedButton(
-              onPressed: _save,
-              child: Text(_isEdit ? 'Save Changes' : 'Add Expense'),
-            ),
-          ],
+          ),
         ),
       ),
     );

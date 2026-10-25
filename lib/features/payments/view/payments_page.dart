@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../../customers/view/customer_detail_page.dart';
@@ -171,8 +173,27 @@ class PaymentsPage extends StatelessWidget {
                               '${customer?.name ?? 'this customer'}. Their '
                               'outstanding balance will increase accordingly.',
                         ),
-                        onDismissed: (_) =>
-                            RepositoryScope.read(context).deletePayment(p.id),
+                        onDismissed: (_) async {
+                          // Dismissible has already animated the row away by
+                          // the time this runs. If the delete is refused
+                          // (server rejects it, or a network drop), nothing
+                          // removed the row from `repo.payments` — the next
+                          // rebuild brings it back rather than silently
+                          // losing data — but the owner still needs to be
+                          // told why the swipe didn't actually do anything.
+                          try {
+                            await RepositoryScope.read(
+                              context,
+                            ).deletePayment(p.id);
+                          } catch (error) {
+                            if (context.mounted) {
+                              ToastificationHelper.showError(
+                                context,
+                                friendlyErrorMessage(error),
+                              );
+                            }
+                          }
+                        },
                         background: Container(
                           alignment: Alignment.centerRight,
                           padding: EdgeInsets.only(

@@ -8,9 +8,16 @@
 /// shape the models already produce via `toJson()` / consume via `fromJson()`.
 /// This keeps the seam thin and avoids leaking transport concerns upward.
 ///
-/// Two categories of operation:
+/// Three categories of operation:
 ///   * Collection read/write — products, customers, trucks, loads, payments.
 ///   * Small scalar values — the first-run seed flag and the challan counter.
+///   * Server-authoritative operations — creating a load, recording a
+///     payment, soft-deleting a row. These exist because a bulk `writeX` call
+///     (the whole in-memory collection, every time) cannot express "this one
+///     row needs a server-assigned challan number" or "this row disappeared
+///     because it was deleted, not because it never existed." A remote
+///     implementation has to treat those as distinct operations; an
+///     implementation with no server simply mirrors today's local behaviour.
 abstract class QuarryDataSource {
   /// Called once at startup. Lets a remote source open connections or a local
   /// source warm its cache. Safe to be a no-op.
@@ -26,6 +33,14 @@ abstract class QuarryDataSource {
   Future<List<Map<String, dynamic>>> readLabour();
 
   // ── Collection writes ───────────────────────────────────────────────────
+  //
+  // Each call carries the *entire* current in-memory collection. A source
+  // backed by a real database must not upsert it wholesale — see
+  // `SupabaseDataSource`, which diffs against what it last saw and sends only
+  // the rows that actually changed, never implying a delete from a row's
+  // absence (deletes go through [softDelete] explicitly; see its doc comment
+  // for why inferring one from a shorter list is unsafe for cascading
+  // entities).
   Future<void> writeProducts(List<Map<String, dynamic>> value);
   Future<void> writeCustomers(List<Map<String, dynamic>> value);
   Future<void> writeTrucks(List<Map<String, dynamic>> value);
@@ -46,6 +61,57 @@ abstract class QuarryDataSource {
 
   Future<int> getChallanSeq();
   Future<void> setChallanSeq(int value);
+
+  // ── Server-authoritative write operations ──────────────────────────────
+
+  /// Creates a load. A local source mints the id and challan number itself
+  /// (today's behaviour, unchanged); a remote source calls the atomic
+  /// `create_load` RPC, which allocates the challan number, freezes rate and
+  /// unit, and records money collected at loading — the caller must never
+  /// send `challanNumber` in [input]. Returns the created row exactly as the
+  /// source of truth has it (local storage or the server).
+  Future<Map<String, dynamic>> createLoad(Map<String, dynamic> input);
+
+  /// Records a payment. Returns the created row. The caller must re-read the
+  /// affected load afterwards (see [fetchLoad]) rather than compute its
+  /// payment status locally — a remote source has already synced that
+  /// server-side inside the `record_payment` RPC.
+  Future<Map<String, dynamic>> recordPayment(Map<String, dynamic> input);
+
+  /// Re-reads a single load by id, reflecting whatever the source of truth
+  /// currently holds for it (including a just-synced payment status for a
+  /// remote source). Null if it no longer exists or is not visible to the
+  /// caller.
+  Future<Map<String, dynamic>?> fetchLoad(String id);
+
+  /// Adds a salary-history entry directly against a labour (not mirrored from
+  /// an expense). Returns the created row.
+  Future<Map<String, dynamic>> recordLabourPayment(Map<String, dynamic> input);
+
+  /// Removes one salary-history entry. Must fail loudly — never silently do
+  /// nothing — if the entry is mirrored from a salary expense; the caller
+  /// should be told to delete the expense instead.
+  Future<void> deleteLabourPayment(String labourId, String paymentId);
+
+  /// Soft-deletes a single row from [collection].
+  ///
+  /// This is a dedicated operation rather than something inferred from a
+  /// shrinking `writeX` list on purpose. Several entities cascade on delete
+  /// (a load's linked payments, a labour's salary history, a salary expense's
+  /// mirrored payment) — a remote source handles every cascade in one atomic
+  /// RPC call, server-side. If deletion were instead inferred by comparing
+  /// list lengths, the repository's own in-memory cascade cleanup (it already
+  /// removes a deleted load's payments from `_payments`) would make those
+  /// rows "disappear" from the next bulk write too, and the data source would
+  /// try to soft-delete them a second time — which the server correctly
+  /// refuses (an already-deleted row), surfacing as a confusing error for what
+  /// should have been one successful delete.
+  ///
+  /// Must never be a silent no-op: an implementation with no soft-delete
+  /// concept of its own (there is none today) must either perform the
+  /// equivalent real removal or throw a clear, caught exception — never
+  /// pretend to succeed while leaving the row untouched.
+  Future<void> softDelete(QuarryCollection collection, String id);
 }
 
 /// Identifies each collection for sources that key on a name (e.g. local
@@ -61,6 +127,6 @@ enum QuarryCollection {
 
   const QuarryCollection(this.key);
 
-  /// Storage key (local) / resource path segment (remote).
+  /// Storage key (local) / table name (remote).
   final String key;
 }

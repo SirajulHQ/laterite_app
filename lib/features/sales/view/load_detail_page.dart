@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/enums/enums.dart';
 import '../../loading/controller/repository_provider.dart';
@@ -53,9 +55,17 @@ class LoadDetailPage extends StatelessWidget {
                 message:
                     'This removes the load and any payment collected at loading.',
               );
-              if (ok && context.mounted) {
+              if (!ok || !context.mounted) return;
+              try {
                 await RepositoryScope.read(context).deleteLoad(loadId);
                 if (context.mounted) Navigator.pop(context);
+              } catch (error) {
+                if (context.mounted) {
+                  ToastificationHelper.showError(
+                    context,
+                    friendlyErrorMessage(error),
+                  );
+                }
               }
             },
           ),

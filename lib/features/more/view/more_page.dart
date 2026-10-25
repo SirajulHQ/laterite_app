@@ -4,6 +4,10 @@ import '../../../core/apptheme/apptheme.dart';
 import '../../../core/apptheme/theme_controller.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/widgets/app_widgets.dart';
+import '../../auth/controller/auth_scope.dart';
+import '../../auth/model/auth_session.dart';
+import '../../auth/view/login_page.dart';
 import '../../expenses/view/expenses_page.dart';
 import '../../labour/view/labour_page.dart';
 import '../../payments/view/payments_page.dart';
@@ -79,6 +83,8 @@ class MorePage extends StatelessWidget {
             ),
           ),
           SizedBox(height: (Dimensions.height10 * 1.6)),
+          const _ProfileCard(),
+          SizedBox(height: (Dimensions.height10 * 1.6)),
           const _AppearanceCard(),
           SizedBox(height: (Dimensions.height10 * 1.6)),
           ...items.map(
@@ -144,7 +150,163 @@ class MorePage extends StatelessWidget {
               ),
             ),
           ),
+          SizedBox(height: (Dimensions.height10 * 1.6)),
+          _LogoutRow(onTap: () => _confirmLogout(context)),
         ],
+      ),
+    );
+  }
+
+  Future<void> _confirmLogout(BuildContext context) async {
+    final confirmed = await confirmDialog(
+      context,
+      title: 'Log out',
+      message: 'You will need your phone number and password to sign in again.',
+      confirmLabel: 'Log out',
+      destructive: false,
+    );
+    if (!confirmed) return;
+    if (!context.mounted) return;
+
+    // RepositoryGate (above this page's Navigator) reacts to the session
+    // going to null and disposes the current QuarryRepository on its own —
+    // nothing here needs to manage that.
+    await AuthScope.read(context).logout();
+    if (!context.mounted) return;
+
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginPage()),
+      (route) => false,
+    );
+  }
+}
+
+/// Name, role badge and quarry name for the signed-in session.
+class _ProfileCard extends StatelessWidget {
+  const _ProfileCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final session = AuthScope.of(context).session;
+    if (session == null) return const SizedBox.shrink();
+
+    final (badgeLabel, badgeColor) = switch (session.role) {
+      AppRole.admin => ('Admin', AppColors.info),
+      AppRole.superuser => ('Superuser', AppColors.ok),
+      AppRole.user => ('Read-only', AppColors.statusDraft),
+    };
+
+    return Container(
+      padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+        border: Border.all(color: colors.border),
+      ),
+      child: Row(
+        children: [
+          InitialsAvatar(name: session.name),
+          SizedBox(width: (Dimensions.width10 * 1.4)),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        session.name.isEmpty ? session.phone : session.name,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: colors.textPrimary,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: (Dimensions.width10 * 0.7),
+                        vertical: (Dimensions.height10 * 0.25),
+                      ),
+                      decoration: BoxDecoration(
+                        color: badgeColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(
+                          Dimensions.radius20,
+                        ),
+                      ),
+                      child: Text(
+                        badgeLabel,
+                        style: TextStyle(
+                          color: badgeColor,
+                          fontSize: (Dimensions.font16 * 0.65),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (session.quarryName != null) ...[
+                  SizedBox(height: (Dimensions.height10 * 0.2)),
+                  Text(
+                    session.quarryName!,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: (Dimensions.font16 * 0.78125),
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LogoutRow extends StatelessWidget {
+  const _LogoutRow({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return InkWell(
+      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+      onTap: onTap,
+      child: Container(
+        padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
+        decoration: BoxDecoration(
+          color: colors.card,
+          borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+          border: Border.all(color: colors.border),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: (Dimensions.radius15 * 2.933333),
+              height: (Dimensions.radius15 * 2.933333),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.warn.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(
+                  (Dimensions.radius15 * 0.8),
+                ),
+              ),
+              child: const Icon(Icons.logout, color: AppColors.warn),
+            ),
+            SizedBox(width: (Dimensions.width10 * 1.4)),
+            Text(
+              'Log out',
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: AppColors.warn,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

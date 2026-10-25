@@ -142,4 +142,49 @@ class RemoteDataSource implements QuarryDataSource {
   Future<void> setChallanSeq(int value) async {
     // No-op: the server assigns challan numbers when running against the API.
   }
+
+  // ── Server-authoritative operations ─────────────────────────────────────
+  // This REST stub predates phase 1's Supabase backend and has never been
+  // activated (`ApiConfig.useRemoteApi` stays false — see the class doc
+  // comment). `SupabaseDataSource` is the real implementation of these.
+  // Stubbed here only so this file keeps satisfying `QuarryDataSource`;
+  // reaching any of them would mean `useRemoteApi` was switched on without
+  // actually finishing this class, which should fail loudly rather than
+  // silently do nothing.
+
+  @override
+  Future<Map<String, dynamic>> createLoad(Map<String, dynamic> input) {
+    throw UnimplementedError('RemoteDataSource.createLoad is not implemented.');
+  }
+
+  @override
+  Future<Map<String, dynamic>> recordPayment(Map<String, dynamic> input) {
+    throw UnimplementedError(
+      'RemoteDataSource.recordPayment is not implemented.',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fetchLoad(String id) {
+    throw UnimplementedError('RemoteDataSource.fetchLoad is not implemented.');
+  }
+
+  @override
+  Future<Map<String, dynamic>> recordLabourPayment(Map<String, dynamic> input) {
+    throw UnimplementedError(
+      'RemoteDataSource.recordLabourPayment is not implemented.',
+    );
+  }
+
+  @override
+  Future<void> deleteLabourPayment(String labourId, String paymentId) {
+    throw UnimplementedError(
+      'RemoteDataSource.deleteLabourPayment is not implemented.',
+    );
+  }
+
+  @override
+  Future<void> softDelete(QuarryCollection collection, String id) {
+    throw UnimplementedError('RemoteDataSource.softDelete is not implemented.');
+  }
 }

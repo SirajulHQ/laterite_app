@@ -3,10 +3,20 @@ import 'package:flutter/material.dart';
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../admin/view/admin_shell_page.dart';
+import '../../auth/controller/auth_scope.dart';
+import '../../auth/model/auth_session.dart';
 import '../../auth/view/login_page.dart';
+import '../../main_navigation/view/main_navigation_page.dart';
 
-/// Branded splash screen shown on launch. After a short delay it routes to the
-/// login page — the app has no persisted session, so every launch starts here.
+/// Branded splash screen shown on launch. After a short cosmetic delay it
+/// routes based on the session `main.dart` already restored and verified
+/// (`AuthController.restoreSession`, awaited before `runApp`):
+///   no session       -> LoginPage
+///   AppRole.admin     -> AdminShellPage
+///   superuser / user  -> MainNavigationPage (its QuarryRepository is
+///                        already provided by RepositoryGate, above this
+///                        page's Navigator — see that class's doc comment)
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
 
@@ -38,12 +48,23 @@ class _SplashPageState extends State<SplashPage>
 
   Future<void> _bootstrap() async {
     // Keep the splash visible briefly so the branding registers.
-    await Future<void>.delayed(const Duration(milliseconds: 1800));
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
     if (!mounted) return;
+
+    final session = AuthScope.read(context).session;
+
+    final Widget destination;
+    if (session == null) {
+      destination = const LoginPage();
+    } else if (session.role == AppRole.admin) {
+      destination = const AdminShellPage();
+    } else {
+      destination = const MainNavigationPage();
+    }
 
     Navigator.of(
       context,
-    ).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
+    ).pushReplacement(MaterialPageRoute(builder: (_) => destination));
   }
 
   @override

@@ -1086,17 +1086,21 @@ exiting.
 
 ### 7. Point the app at production
 
-Once phase 2 lands:
+As of phase 2:
 
 ```powershell
 flutter build apk --release `
   --dart-define=SUPABASE_URL=https://txzlonfykslnpafzxomh.supabase.co `
-  --dart-define=SUPABASE_ANON_KEY=<publishable key> `
-  --dart-define=DATA_SOURCE=supabase
+  --dart-define=SUPABASE_PUBLISHABLE_KEY=<publishable key>
 ```
 
-Only the publishable/anon key goes into the build. It is designed to ship: on
-its own it opens nothing, as group 2 of the smoke test demonstrates.
+Only the publishable key goes into the build — the parameter name in
+`Supabase.initialize()` itself is `publishableKey`, and that is also the
+`--dart-define` name `SupabaseConfig` reads (`lib/core/network/supabase_config.dart`).
+It is designed to ship: on its own it opens nothing, as group 2 of the smoke
+test demonstrates. `DATA_SOURCE` is omitted here on purpose — Supabase is the
+default; pass `--dart-define=DATA_SOURCE=local` only for local/demo data
+(sign-in is still real either way).
 
 ### Rollback
 

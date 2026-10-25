@@ -1,4 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required for every Supabase call (auth, Postgrest, RPCs). Debug
+         builds get this automatically from Flutter's tooling, which is why
+         its absence goes unnoticed until a release build — a release APK
+         without this line can install and launch fine, then fail every
+         network request with no obvious cause. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Capturing bill photos with the device camera (expense entry). -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>

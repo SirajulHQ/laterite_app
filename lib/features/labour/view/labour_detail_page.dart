@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/labour.dart';
@@ -47,9 +49,7 @@ class LabourDetailPage extends StatelessWidget {
             tooltip: 'Edit',
             onPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(
-                builder: (_) => LabourFormPage(labour: labour),
-              ),
+              MaterialPageRoute(builder: (_) => LabourFormPage(labour: labour)),
             ),
             icon: const Icon(Icons.edit_outlined),
           ),
@@ -105,10 +105,7 @@ class LabourDetailPage extends StatelessWidget {
                   label: 'OT rate / hr',
                   value: Fmt.money(labour.otRate),
                 ),
-                DetailRow(
-                  label: 'Overtime',
-                  value: Fmt.money(labour.overtime),
-                ),
+                DetailRow(label: 'Overtime', value: Fmt.money(labour.overtime)),
                 const Divider(height: 1),
                 DetailRow(
                   label: 'Total pay',
@@ -169,15 +166,24 @@ class LabourDetailPage extends StatelessWidget {
       builder: (_) => _RecordPaymentDialog(suggested: labour.totalPay),
     );
     if (result == null) return;
-    await repo.recordLabourPayment(
-      labour.id,
-      SalaryPayment(
-        id: repo.newId(),
-        amount: result.amount,
-        paidAt: result.paidAt,
-        note: result.note,
-      ),
-    );
+    try {
+      await repo.recordLabourPayment(
+        labour.id,
+        SalaryPayment(
+          id: repo.newId(),
+          amount: result.amount,
+          paidAt: result.paidAt,
+          note: result.note,
+        ),
+      );
+      if (context.mounted) {
+        ToastificationHelper.showSuccess(context, 'Payment recorded');
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ToastificationHelper.showError(context, friendlyErrorMessage(error));
+      }
+    }
   }
 }
 
@@ -199,10 +205,23 @@ class _PaymentRow extends StatelessWidget {
           message:
               'Remove the ${Fmt.money(payment.amount)} payment from history.',
         );
-        if (ok && context.mounted) {
+        if (!ok || !context.mounted) return;
+        try {
           await RepositoryScope.read(
             context,
           ).deleteLabourPayment(labourId, payment.id);
+        } catch (error) {
+          // A mirrored (expense-derived) salary payment is refused here by
+          // design — the server's message tells the owner to delete the
+          // expense instead, and this is the only place that message can
+          // reach them, since this delete has no form to keep open on
+          // failure.
+          if (context.mounted) {
+            ToastificationHelper.showError(
+              context,
+              friendlyErrorMessage(error),
+            );
+          }
         }
       },
       child: Padding(
@@ -363,9 +382,7 @@ class _RecordPaymentDialogState extends State<_RecordPaymentDialog> {
             TextFormField(
               controller: _note,
               textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Note (optional)',
-              ),
+              decoration: const InputDecoration(labelText: 'Note (optional)'),
             ),
           ],
         ),

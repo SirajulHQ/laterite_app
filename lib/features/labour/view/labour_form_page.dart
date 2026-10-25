@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/labour.dart';
@@ -22,6 +24,8 @@ class _LabourFormPageState extends State<LabourFormPage> {
   late final TextEditingController _phone;
   late final TextEditingController _salary;
   late final TextEditingController _otRate;
+
+  bool _submitting = false;
 
   bool get _isEdit => widget.labour != null;
 
@@ -49,7 +53,9 @@ class _LabourFormPageState extends State<LabourFormPage> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate() || _submitting) return;
+    setState(() => _submitting = true);
+
     final repo = RepositoryScope.read(context);
     final labour =
         (widget.labour ??
@@ -61,8 +67,15 @@ class _LabourFormPageState extends State<LabourFormPage> {
               otHours: (double.tryParse(_otRate.text.trim()) ?? 0) > 0 ? 1 : 0,
               otRate: double.tryParse(_otRate.text.trim()) ?? 0,
             );
-    await repo.saveLabour(labour);
-    if (mounted) Navigator.pop(context);
+    try {
+      await repo.saveLabour(labour);
+      if (!mounted) return;
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ToastificationHelper.showError(context, friendlyErrorMessage(error));
+    }
   }
 
   Future<void> _delete() async {
@@ -71,85 +84,106 @@ class _LabourFormPageState extends State<LabourFormPage> {
       title: 'Delete labour?',
       message: 'This removes "${widget.labour!.name}".',
     );
-    if (!ok || !mounted) return;
+    if (!ok || !mounted || _submitting) return;
+    setState(() => _submitting = true);
     final repo = RepositoryScope.read(context);
-    await repo.deleteLabour(widget.labour!.id);
-    if (mounted) Navigator.pop(context);
+    try {
+      await repo.deleteLabour(widget.labour!.id);
+      if (!mounted) return;
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ToastificationHelper.showError(context, friendlyErrorMessage(error));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final onlyDigits = [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))];
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_isEdit ? 'Edit Labour' : 'New Labour'),
-        actions: [
-          if (_isEdit)
-            IconButton(
-              tooltip: 'Delete',
-              onPressed: _delete,
-              icon: const Icon(Icons.delete_outline),
-            ),
-        ],
-      ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
-          children: [
-            TextFormField(
-              controller: _name,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Labour name *',
-                prefixIcon: Icon(Icons.person_outline),
+    return PopScope(
+      canPop: !_submitting,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_isEdit ? 'Edit Labour' : 'New Labour'),
+          actions: [
+            if (_isEdit)
+              IconButton(
+                tooltip: 'Delete',
+                onPressed: _submitting ? null : _delete,
+                icon: const Icon(Icons.delete_outline),
               ),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Enter labour name' : null,
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-            TextFormField(
-              controller: _phone,
-              keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(
-                labelText: 'Phone number',
-                prefixIcon: Icon(Icons.phone_outlined),
-              ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-            TextFormField(
-              controller: _salary,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              inputFormatters: onlyDigits,
-              decoration: const InputDecoration(
-                labelText: 'Salary',
-                prefixText: '₹ ',
-              ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-            TextFormField(
-              controller: _otRate,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              inputFormatters: onlyDigits,
-              decoration: const InputDecoration(
-                labelText: 'OT rate / hr',
-                prefixText: '₹ ',
-              ),
-            ),
           ],
         ),
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
-          child: ElevatedButton(
-            onPressed: _save,
-            child: Text(_isEdit ? 'Save Changes' : 'Add Labour'),
+        body: Form(
+          key: _formKey,
+          child: ListView(
+            padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
+            children: [
+              TextFormField(
+                controller: _name,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Labour name *',
+                  prefixIcon: Icon(Icons.person_outline),
+                ),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Enter labour name'
+                    : null,
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.4)),
+              TextFormField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Phone number',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.4)),
+              TextFormField(
+                controller: _salary,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: onlyDigits,
+                decoration: const InputDecoration(
+                  labelText: 'Salary',
+                  prefixText: '₹ ',
+                ),
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.4)),
+              TextFormField(
+                controller: _otRate,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: onlyDigits,
+                decoration: const InputDecoration(
+                  labelText: 'OT rate / hr',
+                  prefixText: '₹ ',
+                ),
+              ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
+            child: ElevatedButton(
+              onPressed: _submitting ? null : _save,
+              child: _submitting
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.4,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  : Text(_isEdit ? 'Save Changes' : 'Add Labour'),
+            ),
           ),
         ),
       ),

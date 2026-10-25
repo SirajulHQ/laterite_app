@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../model/customer.dart';
 import '../../loading/controller/repository_provider.dart';
 
@@ -22,6 +24,8 @@ class _CustomerFormPageState extends State<CustomerFormPage> {
   late final TextEditingController _company;
   late final TextEditingController _gst;
   late final TextEditingController _opening;
+
+  bool _submitting = false;
 
   bool get _isEdit => widget.customer != null;
 
@@ -53,7 +57,9 @@ class _CustomerFormPageState extends State<CustomerFormPage> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate() || _submitting) return;
+    setState(() => _submitting = true);
+
     final repo = RepositoryScope.read(context);
     final customer =
         (widget.customer ??
@@ -66,72 +72,93 @@ class _CustomerFormPageState extends State<CustomerFormPage> {
               gstNumber: _gst.text.trim(),
               openingBalance: double.tryParse(_opening.text.trim()) ?? 0,
             );
-    await repo.saveCustomer(customer);
-    if (mounted) Navigator.pop(context);
+    try {
+      await repo.saveCustomer(customer);
+      if (!mounted) return;
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ToastificationHelper.showError(context, friendlyErrorMessage(error));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(_isEdit ? 'Edit Customer' : 'New Customer')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
-          children: [
-            TextFormField(
-              controller: _name,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Customer name *'),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Enter a name' : null,
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-            TextFormField(
-              controller: _phone,
-              keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'Phone'),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-            TextFormField(
-              controller: _company,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Company (optional)',
+    return PopScope(
+      canPop: !_submitting,
+      child: Scaffold(
+        appBar: AppBar(title: Text(_isEdit ? 'Edit Customer' : 'New Customer')),
+        body: Form(
+          key: _formKey,
+          child: ListView(
+            padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
+            children: [
+              TextFormField(
+                controller: _name,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Customer name *'),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Enter a name' : null,
               ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-            TextFormField(
-              controller: _address,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Address'),
-              maxLines: 2,
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-            TextFormField(
-              controller: _gst,
-              textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(
-                labelText: 'GST number (optional)',
+              SizedBox(height: (Dimensions.height10 * 1.4)),
+              TextFormField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(labelText: 'Phone'),
               ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-            TextFormField(
-              controller: _opening,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+              SizedBox(height: (Dimensions.height10 * 1.4)),
+              TextFormField(
+                controller: _company,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Company (optional)',
+                ),
               ),
-              decoration: const InputDecoration(
-                labelText: 'Opening balance (owed by customer)',
-                prefixText: '₹ ',
+              SizedBox(height: (Dimensions.height10 * 1.4)),
+              TextFormField(
+                controller: _address,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Address'),
+                maxLines: 2,
               ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 2.4)),
-            ElevatedButton(
-              onPressed: _save,
-              child: Text(_isEdit ? 'Save Changes' : 'Add Customer'),
-            ),
-          ],
+              SizedBox(height: (Dimensions.height10 * 1.4)),
+              TextFormField(
+                controller: _gst,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'GST number (optional)',
+                ),
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.4)),
+              TextFormField(
+                controller: _opening,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Opening balance (owed by customer)',
+                  prefixText: '₹ ',
+                ),
+              ),
+              SizedBox(height: (Dimensions.height10 * 2.4)),
+              ElevatedButton(
+                onPressed: _submitting ? null : _save,
+                child: _submitting
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            Colors.white,
+                          ),
+                        ),
+                      )
+                    : Text(_isEdit ? 'Save Changes' : 'Add Customer'),
+              ),
+            ],
+          ),
         ),
       ),
     );

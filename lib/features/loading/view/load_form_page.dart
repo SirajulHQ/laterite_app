@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../customers/model/customer.dart';
 import '../../../core/enums/enums.dart';
@@ -70,6 +72,7 @@ class _LoadFormPageState extends State<LoadFormPage> {
 
   /// When true the user typed a manual total (load price) instead of qty×rate.
   bool _manualTotal = false;
+  bool _submitting = false;
 
   bool get _isEdit => widget.editing != null;
 
@@ -187,13 +190,15 @@ class _LoadFormPageState extends State<LoadFormPage> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate() || _submitting) return;
     if (_customerId == null || _truckId == null || _productId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Select customer, truck and product')),
       );
       return;
     }
+
+    setState(() => _submitting = true);
 
     final repo = RepositoryScope.read(context);
     final total = _totalValue;
@@ -227,35 +232,48 @@ class _LoadFormPageState extends State<LoadFormPage> {
         notes: _notes.text.trim(),
         loadedAt: _loadedAt,
       );
-      await repo.updateLoad(updated);
-      if (mounted) Navigator.pop(context);
+      try {
+        await repo.updateLoad(updated);
+        if (!mounted) return;
+        Navigator.pop(context);
+      } catch (error) {
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        ToastificationHelper.showError(context, friendlyErrorMessage(error));
+      }
       return;
     }
 
-    final load = await repo.createLoad(
-      customerId: _customerId!,
-      truckId: _truckId!,
-      productId: _productId!,
-      driverName: _driverName.text.trim(),
-      driverPhone: _driverPhone.text.trim(),
-      quantity: quantity,
-      unit: _unit,
-      rate: rate,
-      totalAmount: total,
-      paymentStatus: _status,
-      paymentMethod: _method,
-      paidAmount: paid,
-      notes: _notes.text.trim(),
-      loadedAt: _loadedAt,
-    );
+    try {
+      final load = await repo.createLoad(
+        customerId: _customerId!,
+        truckId: _truckId!,
+        productId: _productId!,
+        driverName: _driverName.text.trim(),
+        driverPhone: _driverPhone.text.trim(),
+        quantity: quantity,
+        unit: _unit,
+        rate: rate,
+        totalAmount: total,
+        paymentStatus: _status,
+        paymentMethod: _method,
+        paidAmount: paid,
+        notes: _notes.text.trim(),
+        loadedAt: _loadedAt,
+      );
 
-    if (!mounted) return;
-    Navigator.pop(context);
-    // Offer the delivery challan immediately after saving.
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => ChallanPage(loadId: load.id)),
-    );
+      if (!mounted) return;
+      Navigator.pop(context);
+      // Offer the delivery challan immediately after saving.
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => ChallanPage(loadId: load.id)),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ToastificationHelper.showError(context, friendlyErrorMessage(error));
+    }
   }
 
   @override
@@ -264,290 +282,310 @@ class _LoadFormPageState extends State<LoadFormPage> {
     final colors = context.colors;
     final unitShort = MeasurementUnit.fromName(_unit).shortLabel;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(_isEdit ? 'Edit Load' : 'New Load')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(
-            Dimensions.width15,
-            Dimensions.height15,
-            (Dimensions.width10 * 1.6),
-            (Dimensions.height10 * 3.2),
-          ),
-          children: [
-            // ── Customer ────────────────────────────────────────────────
-            _PickerField<Customer>(
-              label: 'Customer *',
-              icon: Icons.person_outline,
-              value: repo.customerById(_customerId ?? ''),
-              display: (c) => c.name,
-              items: repo.customers,
-              onSelected: (c) => setState(() => _customerId = c.id),
-              onAddNew: () async {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const CustomerFormPage()),
-                );
-              },
-              addLabel: 'Add customer',
+    return PopScope(
+      canPop: !_submitting,
+      child: Scaffold(
+        appBar: AppBar(title: Text(_isEdit ? 'Edit Load' : 'New Load')),
+        body: Form(
+          key: _formKey,
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              Dimensions.width15,
+              Dimensions.height15,
+              (Dimensions.width10 * 1.6),
+              (Dimensions.height10 * 3.2),
             ),
-            SizedBox(height: (Dimensions.height10 * 1.2)),
-            // ── Truck ───────────────────────────────────────────────────
-            _PickerField<Truck>(
-              label: 'Truck *',
-              icon: Icons.local_shipping_outlined,
-              value: repo.truckById(_truckId ?? ''),
-              display: (t) => t.number,
-              items: repo.trucks,
-              onSelected: (t) {
-                setState(() {
-                  _truckId = t.id;
-                  if (_driverName.text.trim().isEmpty) {
-                    _driverName.text = t.driverName;
-                    _driverPhone.text = t.driverPhone;
-                  }
-                });
-              },
-              onAddNew: () async {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const TruckFormPage()),
-                );
-              },
-              addLabel: 'Add truck',
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.2)),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _driverName,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(labelText: 'Driver'),
-                  ),
-                ),
-                SizedBox(width: (Dimensions.width10 * 1.2)),
-                Expanded(
-                  child: TextFormField(
-                    controller: _driverPhone,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(labelText: 'Phone'),
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.2)),
-            // ── Product / material ──────────────────────────────────────
-            _PickerField<Product>(
-              label: 'Material / quality *',
-              icon: Icons.category_outlined,
-              value: repo.productById(_productId ?? ''),
-              display: (p) =>
-                  '${p.name}  ·  ${Fmt.money(p.defaultRate)}/${p.unit.shortLabel}',
-              items: repo.activeProducts,
-              onSelected: (p) => _onProductChanged(p.id, repo),
-              onAddNew: () async {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ProductFormPage()),
-                );
-              },
-              addLabel: 'Add product',
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.2)),
-            // ── Quantity + rate ─────────────────────────────────────────
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _quantity,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: 'Quantity *',
-                      suffixText: unitShort,
-                    ),
-                    validator: (v) {
-                      final n = double.tryParse((v ?? '').trim());
-                      if (n == null || n <= 0) return 'Enter qty';
-                      return null;
-                    },
-                  ),
-                ),
-                SizedBox(width: (Dimensions.width10 * 1.2)),
-                Expanded(
-                  child: TextFormField(
-                    controller: _rate,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Rate *',
-                      prefixText: '₹ ',
-                    ),
-                    validator: (v) {
-                      final n = double.tryParse((v ?? '').trim());
-                      if (n == null || n < 0) return 'Enter rate';
-                      return null;
-                    },
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.2)),
-            // ── Total ───────────────────────────────────────────────────
-            TextFormField(
-              controller: _total,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+            children: [
+              // ── Customer ────────────────────────────────────────────────
+              _PickerField<Customer>(
+                label: 'Customer *',
+                icon: Icons.person_outline,
+                value: repo.customerById(_customerId ?? ''),
+                display: (c) => c.name,
+                items: repo.customers,
+                onSelected: (c) => setState(() => _customerId = c.id),
+                onAddNew: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const CustomerFormPage()),
+                  );
+                },
+                addLabel: 'Add customer',
               ),
-              decoration: InputDecoration(
-                labelText: 'Total amount',
-                prefixText: '₹ ',
-                helperText: _manualTotal
-                    ? 'Manual load price'
-                    : 'Auto: quantity × rate — edit to set a load price',
-                suffixIcon: _manualTotal
-                    ? IconButton(
-                        tooltip: 'Back to auto',
-                        icon: const Icon(Icons.calculate_outlined),
-                        onPressed: () {
-                          setState(() => _manualTotal = false);
-                          _recalcTotal();
-                        },
-                      )
-                    : null,
-              ),
-              onChanged: (_) {
-                _manualTotal = true;
-                if (_status == PaymentStatus.paid) _paid.text = _total.text;
-                setState(() {});
-              },
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.6)),
-            // ── Payment status ──────────────────────────────────────────
-            Text(
-              'Payment',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: colors.textPrimary,
-              ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 0.8)),
-            Wrap(
-              spacing: (Dimensions.width10 * 0.8),
-              children: PaymentStatus.values.map((s) {
-                return ChoiceChip(
-                  label: Text(s.label),
-                  selected: _status == s,
-                  onSelected: (_) => _onStatusChanged(s),
-                );
-              }).toList(),
-            ),
-            if (_status == PaymentStatus.partial) ...[
               SizedBox(height: (Dimensions.height10 * 1.2)),
+              // ── Truck ───────────────────────────────────────────────────
+              _PickerField<Truck>(
+                label: 'Truck *',
+                icon: Icons.local_shipping_outlined,
+                value: repo.truckById(_truckId ?? ''),
+                display: (t) => t.number,
+                items: repo.trucks,
+                onSelected: (t) {
+                  setState(() {
+                    _truckId = t.id;
+                    if (_driverName.text.trim().isEmpty) {
+                      _driverName.text = t.driverName;
+                      _driverPhone.text = t.driverPhone;
+                    }
+                  });
+                },
+                onAddNew: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const TruckFormPage()),
+                  );
+                },
+                addLabel: 'Add truck',
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.2)),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _driverName,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(labelText: 'Driver'),
+                    ),
+                  ),
+                  SizedBox(width: (Dimensions.width10 * 1.2)),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _driverPhone,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(labelText: 'Phone'),
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.2)),
+              // ── Product / material ──────────────────────────────────────
+              _PickerField<Product>(
+                label: 'Material / quality *',
+                icon: Icons.category_outlined,
+                value: repo.productById(_productId ?? ''),
+                display: (p) =>
+                    '${p.name}  ·  ${Fmt.money(p.defaultRate)}/${p.unit.shortLabel}',
+                items: repo.activeProducts,
+                onSelected: (p) => _onProductChanged(p.id, repo),
+                onAddNew: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ProductFormPage()),
+                  );
+                },
+                addLabel: 'Add product',
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.2)),
+              // ── Quantity + rate ─────────────────────────────────────────
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _quantity,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: 'Quantity *',
+                        suffixText: unitShort,
+                      ),
+                      validator: (v) {
+                        final n = double.tryParse((v ?? '').trim());
+                        if (n == null || n <= 0) return 'Enter qty';
+                        return null;
+                      },
+                    ),
+                  ),
+                  SizedBox(width: (Dimensions.width10 * 1.2)),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _rate,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Rate *',
+                        prefixText: '₹ ',
+                      ),
+                      validator: (v) {
+                        final n = double.tryParse((v ?? '').trim());
+                        if (n == null || n < 0) return 'Enter rate';
+                        return null;
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.2)),
+              // ── Total ───────────────────────────────────────────────────
               TextFormField(
-                controller: _paid,
+                controller: _total,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                decoration: const InputDecoration(
-                  labelText: 'Amount paid now',
+                decoration: InputDecoration(
+                  labelText: 'Total amount',
                   prefixText: '₹ ',
+                  helperText: _manualTotal
+                      ? 'Manual load price'
+                      : 'Auto: quantity × rate — edit to set a load price',
+                  suffixIcon: _manualTotal
+                      ? IconButton(
+                          tooltip: 'Back to auto',
+                          icon: const Icon(Icons.calculate_outlined),
+                          onPressed: () {
+                            setState(() => _manualTotal = false);
+                            _recalcTotal();
+                          },
+                        )
+                      : null,
                 ),
+                onChanged: (_) {
+                  _manualTotal = true;
+                  if (_status == PaymentStatus.paid) _paid.text = _total.text;
+                  setState(() {});
+                },
               ),
-            ],
-            if (_status != PaymentStatus.credit) ...[
-              SizedBox(height: (Dimensions.height10 * 1.2)),
+              SizedBox(height: (Dimensions.height10 * 1.6)),
+              // ── Payment status ──────────────────────────────────────────
               Text(
-                'Method',
+                'Payment',
                 style: TextStyle(
-                  color: colors.textSecondary,
-                  fontSize: (Dimensions.font16 * 0.8125),
+                  fontWeight: FontWeight.w600,
+                  color: colors.textPrimary,
                 ),
               ),
               SizedBox(height: (Dimensions.height10 * 0.8)),
               Wrap(
                 spacing: (Dimensions.width10 * 0.8),
-                children: PaymentMethod.values
-                    .where((m) => m != PaymentMethod.credit)
-                    .map((m) {
-                      return ChoiceChip(
-                        label: Text(m.label),
-                        selected: _method == m,
-                        onSelected: (_) => setState(() => _method = m),
-                      );
-                    })
-                    .toList(),
+                children: PaymentStatus.values.map((s) {
+                  return ChoiceChip(
+                    label: Text(s.label),
+                    selected: _status == s,
+                    onSelected: (_) => _onStatusChanged(s),
+                  );
+                }).toList(),
+              ),
+              if (_status == PaymentStatus.partial) ...[
+                SizedBox(height: (Dimensions.height10 * 1.2)),
+                TextFormField(
+                  controller: _paid,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Amount paid now',
+                    prefixText: '₹ ',
+                  ),
+                ),
+              ],
+              if (_status != PaymentStatus.credit) ...[
+                SizedBox(height: (Dimensions.height10 * 1.2)),
+                Text(
+                  'Method',
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: (Dimensions.font16 * 0.8125),
+                  ),
+                ),
+                SizedBox(height: (Dimensions.height10 * 0.8)),
+                Wrap(
+                  spacing: (Dimensions.width10 * 0.8),
+                  children: PaymentMethod.values
+                      .where((m) => m != PaymentMethod.credit)
+                      .map((m) {
+                        return ChoiceChip(
+                          label: Text(m.label),
+                          selected: _method == m,
+                          onSelected: (_) => setState(() => _method = m),
+                        );
+                      })
+                      .toList(),
+                ),
+              ],
+              SizedBox(height: (Dimensions.height10 * 1.6)),
+              // ── Date + notes ────────────────────────────────────────────
+              InkWell(
+                borderRadius: BorderRadius.circular(
+                  (Dimensions.radius15 * 0.666667),
+                ),
+                onTap: _pickDate,
+                child: InputDecorator(
+                  decoration: const InputDecoration(
+                    labelText: 'Load date',
+                    prefixIcon: Icon(Icons.event),
+                  ),
+                  child: Text(Fmt.date(_loadedAt)),
+                ),
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.2)),
+              TextFormField(
+                controller: _notes,
+                decoration: const InputDecoration(
+                  labelText: 'Notes (optional)',
+                ),
+                maxLines: 2,
+              ),
+              SizedBox(height: Dimensions.height20),
+              // ── Summary + save ──────────────────────────────────────────
+              SectionCard(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Total',
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: (Dimensions.font16 * 0.8125),
+                            ),
+                          ),
+                          Text(
+                            Fmt.money(_totalValue),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: (Dimensions.font16 * 1.375),
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    PaymentStatusChip(status: _status),
+                  ],
+                ),
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.6)),
+              ElevatedButton.icon(
+                onPressed: _submitting ? null : _save,
+                icon: _submitting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            Colors.white,
+                          ),
+                        ),
+                      )
+                    : const Icon(Icons.check),
+                label: Text(
+                  _submitting
+                      ? 'Saving…'
+                      : (_isEdit ? 'Save Changes' : 'Record Load'),
+                ),
+                style: ElevatedButton.styleFrom(
+                  padding: EdgeInsets.symmetric(
+                    vertical: (Dimensions.height10 * 1.6),
+                  ),
+                ),
               ),
             ],
-            SizedBox(height: (Dimensions.height10 * 1.6)),
-            // ── Date + notes ────────────────────────────────────────────
-            InkWell(
-              borderRadius: BorderRadius.circular(
-                (Dimensions.radius15 * 0.666667),
-              ),
-              onTap: _pickDate,
-              child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'Load date',
-                  prefixIcon: Icon(Icons.event),
-                ),
-                child: Text(Fmt.date(_loadedAt)),
-              ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.2)),
-            TextFormField(
-              controller: _notes,
-              decoration: const InputDecoration(labelText: 'Notes (optional)'),
-              maxLines: 2,
-            ),
-            SizedBox(height: Dimensions.height20),
-            // ── Summary + save ──────────────────────────────────────────
-            SectionCard(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Total',
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: (Dimensions.font16 * 0.8125),
-                          ),
-                        ),
-                        Text(
-                          Fmt.money(_totalValue),
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: (Dimensions.font16 * 1.375),
-                            color: colors.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  PaymentStatusChip(status: _status),
-                ],
-              ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.6)),
-            ElevatedButton.icon(
-              onPressed: _save,
-              icon: const Icon(Icons.check),
-              label: Text(_isEdit ? 'Save Changes' : 'Record Load'),
-              style: ElevatedButton.styleFrom(
-                padding: EdgeInsets.symmetric(
-                  vertical: (Dimensions.height10 * 1.6),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

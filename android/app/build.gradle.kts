@@ -24,7 +24,10 @@ android {
         applicationId = "com.example.laterite_app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // flutter_secure_storage 10+ requires API 23 (Android 6.0) for its
+        // default RSA-OAEP + AES-GCM ciphers; Flutter's own default
+        // (flutter.minSdkVersion) can resolve lower than that.
+        minSdk = maxOf(23, flutter.minSdkVersion)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../../sales/view/load_detail_page.dart';
@@ -51,9 +53,17 @@ class TruckDetailPage extends StatelessWidget {
                           'load(s) will remain in records but show no truck.'
                     : 'This removes "${truck.number}".',
               );
-              if (ok && context.mounted) {
+              if (!ok || !context.mounted) return;
+              try {
                 await RepositoryScope.read(context).deleteTruck(truckId);
                 if (context.mounted) Navigator.pop(context);
+              } catch (error) {
+                if (context.mounted) {
+                  ToastificationHelper.showError(
+                    context,
+                    friendlyErrorMessage(error),
+                  );
+                }
               }
             },
           ),

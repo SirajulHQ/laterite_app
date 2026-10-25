@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../model/customer.dart';
 import '../../loading/controller/repository_provider.dart';
@@ -83,9 +85,17 @@ class CustomerDetailPage extends StatelessWidget {
                           'in records but show no customer.'
                     : 'This removes "${customer.name}".',
               );
-              if (ok && context.mounted) {
+              if (!ok || !context.mounted) return;
+              try {
                 await RepositoryScope.read(context).deleteCustomer(customerId);
                 if (context.mounted) Navigator.pop(context);
+              } catch (error) {
+                if (context.mounted) {
+                  ToastificationHelper.showError(
+                    context,
+                    friendlyErrorMessage(error),
+                  );
+                }
               }
             },
           ),

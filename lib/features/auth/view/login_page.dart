@@ -3,9 +3,25 @@ import 'package:flutter/material.dart';
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/form_validators.dart';
 import '../../../core/utils/toastification_helper.dart';
+import '../../admin/view/admin_shell_page.dart';
 import '../../main_navigation/view/main_navigation_page.dart';
+import '../controller/auth_controller.dart';
+import '../controller/auth_scope.dart';
+import '../model/auth_session.dart';
 
+/// Real sign-in: phone + password against Supabase Auth. There is
+/// deliberately no sign-up link anywhere on this screen — accounts exist only
+/// because an admin created one (docs/backend.md §2) — and "Forgot password"
+/// points at the admin rather than a self-service reset, because the login
+/// identifier maps to a synthetic email that receives no mail.
+///
+/// On success this navigates straight to `AdminShellPage` or
+/// `MainNavigationPage` — it does not need to know anything about building a
+/// `QuarryRepository`. `RepositoryGate`, above this page's `Navigator`,
+/// already reacted to the same `AuthController.login()` call and has the
+/// right `RepositoryScope` ready by the time `MainNavigationPage` mounts.
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -15,7 +31,7 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
 
   bool _obscurePassword = true;
@@ -23,27 +39,62 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _phoneController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
+  String? _validatePassword(String? value) {
+    // Deliberately not FormValidators.validatePassword: that enforces
+    // strength rules appropriate for *choosing* a password, not for a login
+    // field, where the only thing worth checking client-side is that
+    // something was typed at all — the server decides if it's correct.
+    if (value == null || value.isEmpty) return 'Password is required';
+    return null;
+  }
+
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
+    if (!_formKey.currentState!.validate()) return;
 
-    // Input validation is intentionally disabled during the development phase,
-    // so any (or no) credentials sign in. Re-enable validators on the fields
-    // below and gate on `_formKey.currentState!.validate()` once auth is live.
     setState(() => _submitting = true);
 
-    // Simulate the latency of a sign-in request. Replace this block with the
-    // real auth API call once the backend is ready.
-    await Future<void>.delayed(const Duration(milliseconds: 600));
+    try {
+      await AuthScope.read(
+        context,
+      ).login(_phoneController.text, _passwordController.text);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ToastificationHelper.showError(
+        context,
+        error is AuthFailure
+            ? error.message
+            : 'Something went wrong. Please try again.',
+      );
+      return;
+    }
 
     if (!mounted) return;
-    ToastificationHelper.showSuccess(context, 'Welcome back!');
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const MainNavigationPage()),
+    setState(() => _submitting = false);
+
+    final session = AuthScope.read(context).session;
+    if (session == null) return; // login() throws before leaving a null session
+
+    final Widget destination = session.role == AppRole.admin
+        ? const AdminShellPage()
+        : const MainNavigationPage();
+
+    Navigator.of(
+      context,
+    ).pushReplacement(MaterialPageRoute(builder: (_) => destination));
+  }
+
+  void _contactAdmin() {
+    ToastificationHelper.showInfo(
+      context,
+      'Passwords are reset by your admin — there is no self-service reset. '
+      'Contact them directly.',
     );
   }
 
@@ -78,7 +129,7 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                     SizedBox(height: (Dimensions.height10 * 0.4)),
                     Text(
-                      'Enter your credentials to continue',
+                      'Enter your phone number and password to continue',
                       style: TextStyle(
                         color: colors.textSecondary,
                         fontSize: (Dimensions.font16 * 0.85),
@@ -86,14 +137,16 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                     SizedBox(height: (Dimensions.height20 * 1.1)),
                     TextFormField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
+                      controller: _phoneController,
+                      keyboardType: TextInputType.phone,
                       textInputAction: TextInputAction.next,
-                      autofillHints: const [AutofillHints.email],
+                      enabled: !_submitting,
+                      autofillHints: const [AutofillHints.telephoneNumber],
+                      validator: FormValidators.validatePhone,
                       decoration: const InputDecoration(
-                        labelText: 'Email',
-                        hintText: 'you@example.com',
-                        prefixIcon: Icon(Icons.email_outlined),
+                        labelText: 'Phone number',
+                        hintText: '98470 00000',
+                        prefixIcon: Icon(Icons.phone_outlined),
                       ),
                     ),
                     SizedBox(height: (Dimensions.height15)),
@@ -101,7 +154,9 @@ class _LoginPageState extends State<LoginPage> {
                       controller: _passwordController,
                       obscureText: _obscurePassword,
                       textInputAction: TextInputAction.done,
+                      enabled: !_submitting,
                       autofillHints: const [AutofillHints.password],
+                      validator: _validatePassword,
                       onFieldSubmitted: (_) => _submit(),
                       decoration: InputDecoration(
                         labelText: 'Password',
@@ -122,13 +177,10 @@ class _LoginPageState extends State<LoginPage> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
-                        onPressed: _submitting
-                            ? null
-                            : () => ToastificationHelper.showInfo(
-                                context,
-                                'Please contact your administrator to reset your password.',
-                              ),
-                        child: const Text('Forgot password?'),
+                        onPressed: _submitting ? null : _contactAdmin,
+                        child: const Text(
+                          'Forgot password? Contact your admin',
+                        ),
                       ),
                     ),
                     SizedBox(height: (Dimensions.height10 * 0.6)),
