@@ -5,6 +5,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_controller.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../../loading/view/load_form_page.dart';
@@ -24,6 +25,7 @@ class DashboardPage extends StatelessWidget {
     final summary = repo.summaryFor(today);
     final colors = context.colors;
     final recent = repo.loads.take(6).toList();
+    final canWrite = Permissions.of(context).canWrite;
 
     return Scaffold(
       appBar: AppBar(
@@ -48,15 +50,17 @@ class DashboardPage extends StatelessWidget {
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_new_load',
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const LoadFormPage()),
-        ),
-        icon: const Icon(Icons.add),
-        label: const Text('New Load'),
-      ),
+      floatingActionButton: canWrite
+          ? FloatingActionButton.extended(
+              heroTag: 'fab_new_load',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const LoadFormPage()),
+              ),
+              icon: const Icon(Icons.add),
+              label: const Text('New Load'),
+            )
+          : null,
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           (Dimensions.width10 * 1.6),
@@ -126,7 +130,9 @@ class DashboardPage extends StatelessWidget {
           if (recent.isEmpty)
             SectionCard(
               child: Text(
-                'No loads recorded yet. Tap "New Load" to begin.',
+                canWrite
+                    ? 'No loads recorded yet. Tap "New Load" to begin.'
+                    : 'No loads recorded yet.',
                 style: TextStyle(color: colors.textSecondary),
               ),
             )

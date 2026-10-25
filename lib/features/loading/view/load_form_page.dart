@@ -17,6 +17,7 @@ import '../../customers/view/customer_form_page.dart';
 import '../../products/view/product_form_page.dart';
 import '../../trucks/view/truck_form_page.dart';
 import '../../challan/view/challan_page.dart';
+import '../../auth/model/permissions.dart';
 
 /// The core, fast Truck Loading transaction. Everything else (sales, balances,
 /// reports, challans) is derived from what is saved here.
@@ -50,7 +51,8 @@ class LoadFormPage extends StatefulWidget {
   State<LoadFormPage> createState() => _LoadFormPageState();
 }
 
-class _LoadFormPageState extends State<LoadFormPage> {
+class _LoadFormPageState extends State<LoadFormPage>
+    with ReadOnlyFormGuard<LoadFormPage> {
   final _formKey = GlobalKey<FormState>();
 
   String? _customerId;

@@ -4,6 +4,7 @@ import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/expense.dart';
 import 'expense_detail_page.dart';
@@ -17,6 +18,7 @@ class ExpensesPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
+    final canWrite = Permissions.of(context).canWrite;
     final expenses = repo.expenses;
     final total = repo.totalExpenses;
     final colors = context.colors;
@@ -26,7 +28,7 @@ class ExpensesPage extends StatelessWidget {
       // Only show the bottom-right FAB once there are expenses to add more to;
       // when the list is empty the centered EmptyState button is the single
       // call to action.
-      floatingActionButton: expenses.isEmpty
+      floatingActionButton: (!canWrite || expenses.isEmpty)
           ? null
           : FloatingActionButton.extended(
               heroTag: 'fab_add_expense',
@@ -41,16 +43,21 @@ class ExpensesPage extends StatelessWidget {
           ? EmptyState(
               icon: Icons.account_balance_wallet_outlined,
               title: 'No expenses yet',
-              message:
-                  'Record fuel, spares, food, tipper, JCB and other costs here.',
-              action: ElevatedButton.icon(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ExpenseFormPage()),
-                ),
-                icon: const Icon(Icons.add),
-                label: const Text('Add Expense'),
-              ),
+              message: canWrite
+                  ? 'Record fuel, spares, food, tipper, JCB and other costs here.'
+                  : null,
+              action: canWrite
+                  ? ElevatedButton.icon(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ExpenseFormPage(),
+                        ),
+                      ),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add Expense'),
+                    )
+                  : null,
             )
           : Column(
               children: [

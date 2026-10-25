@@ -5,6 +5,7 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/labour.dart';
 
@@ -18,7 +19,8 @@ class LabourFormPage extends StatefulWidget {
   State<LabourFormPage> createState() => _LabourFormPageState();
 }
 
-class _LabourFormPageState extends State<LabourFormPage> {
+class _LabourFormPageState extends State<LabourFormPage>
+    with ReadOnlyFormGuard<LabourFormPage> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _name;
   late final TextEditingController _phone;

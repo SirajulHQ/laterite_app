@@ -52,6 +52,7 @@ class RepositoryGate extends StatefulWidget {
 class _RepositoryGateState extends State<RepositoryGate> {
   QuarryRepository? _repository;
   String? _activeUserId;
+  bool _activeCanWrite = false;
 
   @override
   void initState() {
@@ -68,15 +69,26 @@ class _RepositoryGateState extends State<RepositoryGate> {
       return;
     }
 
-    // Already serving this exact session — e.g. some other listener's
-    // notifyListeners() fired without the session itself changing.
-    if (_activeUserId == session.userId) return;
+    // Already serving this exact session with the same write permission —
+    // e.g. some other listener's notifyListeners() fired without the
+    // session itself changing. A role change on the *same* user id (a
+    // refresh or re-login after an admin promotes/demotes them) must still
+    // rebuild: a stale `canWrite` baked into the old repository would
+    // otherwise linger for the rest of that session.
+    if (_activeUserId == session.userId &&
+        _activeCanWrite == session.canWrite) {
+      return;
+    }
 
     final previous = _repository;
-    final repository = QuarryRepository(widget.dataSourceBuilder(session));
+    final repository = QuarryRepository(
+      widget.dataSourceBuilder(session),
+      canWrite: session.canWrite,
+    );
     setState(() {
       _repository = repository;
       _activeUserId = session.userId;
+      _activeCanWrite = session.canWrite;
     });
     // Not awaited: MainNavigationPage mounts immediately with empty lists
     // until this resolves, which every list screen already renders as an
@@ -91,6 +103,7 @@ class _RepositoryGateState extends State<RepositoryGate> {
     setState(() {
       _repository = null;
       _activeUserId = null;
+      _activeCanWrite = false;
     });
     previous.dispose();
   }

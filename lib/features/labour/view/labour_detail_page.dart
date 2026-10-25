@@ -7,6 +7,7 @@ import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/labour.dart';
 import 'labour_form_page.dart';
@@ -23,6 +24,7 @@ class LabourDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
+    final canWrite = Permissions.of(context).canWrite;
     final labour = repo.labourById(labourId);
 
     // The labour may have been deleted (e.g. from the edit page). Pop back
@@ -44,16 +46,20 @@ class LabourDetailPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Labour Details'),
-        actions: [
-          IconButton(
-            tooltip: 'Edit',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => LabourFormPage(labour: labour)),
-            ),
-            icon: const Icon(Icons.edit_outlined),
-          ),
-        ],
+        actions: canWrite
+            ? [
+                IconButton(
+                  tooltip: 'Edit',
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => LabourFormPage(labour: labour),
+                    ),
+                  ),
+                  icon: const Icon(Icons.edit_outlined),
+                ),
+              ]
+            : null,
       ),
       body: ListView(
         padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
@@ -144,18 +150,24 @@ class LabourDetailPage extends StatelessWidget {
                 : Column(
                     children: [
                       for (final p in payments)
-                        _PaymentRow(labourId: labour.id, payment: p),
+                        _PaymentRow(
+                          labourId: labour.id,
+                          payment: p,
+                          canWrite: canWrite,
+                        ),
                     ],
                   ),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_record_salary',
-        onPressed: () => _recordPayment(context, labour),
-        icon: const Icon(Icons.add),
-        label: const Text('Record payment'),
-      ),
+      floatingActionButton: canWrite
+          ? FloatingActionButton.extended(
+              heroTag: 'fab_record_salary',
+              onPressed: () => _recordPayment(context, labour),
+              icon: const Icon(Icons.add),
+              label: const Text('Record payment'),
+            )
+          : null,
     );
   }
 
@@ -189,41 +201,49 @@ class LabourDetailPage extends StatelessWidget {
 
 /// A single salary payment entry with a swipe/long-press delete.
 class _PaymentRow extends StatelessWidget {
-  const _PaymentRow({required this.labourId, required this.payment});
+  const _PaymentRow({
+    required this.labourId,
+    required this.payment,
+    required this.canWrite,
+  });
 
   final String labourId;
   final SalaryPayment payment;
+  final bool canWrite;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     return InkWell(
-      onLongPress: () async {
-        final ok = await confirmDialog(
-          context,
-          title: 'Delete payment?',
-          message:
-              'Remove the ${Fmt.money(payment.amount)} payment from history.',
-        );
-        if (!ok || !context.mounted) return;
-        try {
-          await RepositoryScope.read(
-            context,
-          ).deleteLabourPayment(labourId, payment.id);
-        } catch (error) {
-          // A mirrored (expense-derived) salary payment is refused here by
-          // design — the server's message tells the owner to delete the
-          // expense instead, and this is the only place that message can
-          // reach them, since this delete has no form to keep open on
-          // failure.
-          if (context.mounted) {
-            ToastificationHelper.showError(
-              context,
-              friendlyErrorMessage(error),
-            );
-          }
-        }
-      },
+      onLongPress: !canWrite
+          ? null
+          : () async {
+              final ok = await confirmDialog(
+                context,
+                title: 'Delete payment?',
+                message:
+                    'Remove the ${Fmt.money(payment.amount)} payment from '
+                    'history.',
+              );
+              if (!ok || !context.mounted) return;
+              try {
+                await RepositoryScope.read(
+                  context,
+                ).deleteLabourPayment(labourId, payment.id);
+              } catch (error) {
+                // A mirrored (expense-derived) salary payment is refused
+                // here by design — the server's message tells the owner to
+                // delete the expense instead, and this is the only place
+                // that message can reach them, since this delete has no
+                // form to keep open on failure.
+                if (context.mounted) {
+                  ToastificationHelper.showError(
+                    context,
+                    friendlyErrorMessage(error),
+                  );
+                }
+              }
+            },
       child: Padding(
         padding: EdgeInsets.symmetric(vertical: (Dimensions.height10 * 0.8)),
         child: Row(

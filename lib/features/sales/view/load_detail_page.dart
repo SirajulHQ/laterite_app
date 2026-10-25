@@ -7,6 +7,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/enums/enums.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../../loading/view/load_form_page.dart';
 import '../../challan/view/challan_page.dart';
@@ -21,6 +22,7 @@ class LoadDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
+    final canWrite = Permissions.of(context).canWrite;
     final load = repo.loadById(loadId);
     if (load == null) {
       return const Scaffold(body: Center(child: Text('Load not found')));
@@ -36,40 +38,43 @@ class LoadDetailPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Load Details'),
-        actions: [
-          IconButton(
-            tooltip: 'Edit',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => LoadFormPage.edit(load)),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Delete',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () async {
-              final ok = await confirmDialog(
-                context,
-                title: 'Delete load?',
-                message:
-                    'This removes the load and any payment collected at loading.',
-              );
-              if (!ok || !context.mounted) return;
-              try {
-                await RepositoryScope.read(context).deleteLoad(loadId);
-                if (context.mounted) Navigator.pop(context);
-              } catch (error) {
-                if (context.mounted) {
-                  ToastificationHelper.showError(
+        actions: canWrite
+            ? [
+                IconButton(
+                  tooltip: 'Edit',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => Navigator.push(
                     context,
-                    friendlyErrorMessage(error),
-                  );
-                }
-              }
-            },
-          ),
-        ],
+                    MaterialPageRoute(builder: (_) => LoadFormPage.edit(load)),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Delete',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () async {
+                    final ok = await confirmDialog(
+                      context,
+                      title: 'Delete load?',
+                      message:
+                          'This removes the load and any payment collected '
+                          'at loading.',
+                    );
+                    if (!ok || !context.mounted) return;
+                    try {
+                      await RepositoryScope.read(context).deleteLoad(loadId);
+                      if (context.mounted) Navigator.pop(context);
+                    } catch (error) {
+                      if (context.mounted) {
+                        ToastificationHelper.showError(
+                          context,
+                          friendlyErrorMessage(error),
+                        );
+                      }
+                    }
+                  },
+                ),
+              ]
+            : null,
       ),
       body: ListView(
         padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
@@ -167,7 +172,7 @@ class LoadDetailPage extends StatelessWidget {
                   label: const Text('Challan'),
                 ),
               ),
-              if (balance > 0.5) ...[
+              if (canWrite && balance > 0.5) ...[
                 SizedBox(width: (Dimensions.width10 * 1.2)),
                 Expanded(
                   child: ElevatedButton.icon(
@@ -191,21 +196,23 @@ class LoadDetailPage extends StatelessWidget {
               ],
             ],
           ),
-          SizedBox(height: (Dimensions.height10 * 1.2)),
-          // Quickly record another trip with this load's details prefilled.
-          ElevatedButton.icon(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => LoadFormPage.duplicate(load)),
-            ),
-            icon: Icon(Icons.add, size: (Dimensions.radius15 * 1.2)),
-            label: const Text('New Load'),
-            style: ElevatedButton.styleFrom(
-              padding: EdgeInsets.symmetric(
-                vertical: (Dimensions.height10 * 1.4),
+          if (canWrite) ...[
+            SizedBox(height: (Dimensions.height10 * 1.2)),
+            // Quickly record another trip with this load's details prefilled.
+            ElevatedButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => LoadFormPage.duplicate(load)),
+              ),
+              icon: Icon(Icons.add, size: (Dimensions.radius15 * 1.2)),
+              label: const Text('New Load'),
+              style: ElevatedButton.styleFrom(
+                padding: EdgeInsets.symmetric(
+                  vertical: (Dimensions.height10 * 1.4),
+                ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );

@@ -4,6 +4,7 @@ import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../model/truck.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import 'truck_detail_page.dart';
 import 'truck_form_page.dart';
@@ -22,6 +23,7 @@ class _TrucksPageState extends State<TrucksPage> {
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
+    final canWrite = Permissions.of(context).canWrite;
     final q = _query.trim().toLowerCase();
     final trucks = repo.trucks.where((t) {
       if (q.isEmpty) return true;
@@ -34,7 +36,7 @@ class _TrucksPageState extends State<TrucksPage> {
       // Hide the bottom-right FAB only when there are no trucks at all, so the
       // centered EmptyState button is the single call to action. Gated on the
       // unfiltered list so a no-match search still shows the FAB.
-      floatingActionButton: repo.trucks.isEmpty
+      floatingActionButton: (!canWrite || repo.trucks.isEmpty)
           ? null
           : FloatingActionButton.extended(
               heroTag: 'fab_add_truck',
@@ -67,17 +69,21 @@ class _TrucksPageState extends State<TrucksPage> {
                 ? EmptyState(
                     icon: Icons.local_shipping_outlined,
                     title: 'No trucks yet',
-                    message: 'Save trucks once to reuse them on every load.',
-                    action: ElevatedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const TruckFormPage(),
-                        ),
-                      ),
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add Truck'),
-                    ),
+                    message: canWrite
+                        ? 'Save trucks once to reuse them on every load.'
+                        : null,
+                    action: canWrite
+                        ? ElevatedButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const TruckFormPage(),
+                              ),
+                            ),
+                            icon: const Icon(Icons.add),
+                            label: const Text('Add Truck'),
+                          )
+                        : null,
                   )
                 : ListView.separated(
                     padding: EdgeInsets.fromLTRB(

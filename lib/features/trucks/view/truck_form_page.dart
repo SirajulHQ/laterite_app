@@ -4,6 +4,7 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../model/truck.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 
 /// Add or edit a reusable truck record (with its regular driver).
@@ -16,7 +17,8 @@ class TruckFormPage extends StatefulWidget {
   State<TruckFormPage> createState() => _TruckFormPageState();
 }
 
-class _TruckFormPageState extends State<TruckFormPage> {
+class _TruckFormPageState extends State<TruckFormPage>
+    with ReadOnlyFormGuard<TruckFormPage> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _number;
   late final TextEditingController _owner;

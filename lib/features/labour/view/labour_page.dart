@@ -4,6 +4,7 @@ import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/labour.dart';
 import 'labour_detail_page.dart';
@@ -23,6 +24,7 @@ class _LabourPageState extends State<LabourPage> {
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
+    final canWrite = Permissions.of(context).canWrite;
     final q = _query.trim().toLowerCase();
     final labour = repo.labour.where((l) {
       if (q.isEmpty) return true;
@@ -36,7 +38,7 @@ class _LabourPageState extends State<LabourPage> {
       // Only show the bottom-right FAB once there are labours to add more to;
       // when the list is empty the centered EmptyState button is the single
       // call to action.
-      floatingActionButton: repo.labour.isEmpty
+      floatingActionButton: (!canWrite || repo.labour.isEmpty)
           ? null
           : FloatingActionButton.extended(
               heroTag: 'fab_add_labour',
@@ -51,15 +53,21 @@ class _LabourPageState extends State<LabourPage> {
           ? EmptyState(
               icon: Icons.engineering_outlined,
               title: 'No labour yet',
-              message: 'Add workers with their salary and overtime details.',
-              action: ElevatedButton.icon(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const LabourFormPage()),
-                ),
-                icon: const Icon(Icons.add),
-                label: const Text('Add Labour'),
-              ),
+              message: canWrite
+                  ? 'Add workers with their salary and overtime details.'
+                  : null,
+              action: canWrite
+                  ? ElevatedButton.icon(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const LabourFormPage(),
+                        ),
+                      ),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add Labour'),
+                    )
+                  : null,
             )
           : Column(
               children: [

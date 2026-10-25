@@ -1,7 +1,12 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../features/auth/model/permissions.dart';
+
 /// Turns a caught error into a short, user-facing sentence for a toast.
 ///
+/// `PermissionDenied` is the repository's own second-line-of-defence guard
+/// (lib/features/auth/model/permissions.dart) — reaching it means a UI gating
+/// check was missed somewhere, so it is checked first.
 /// `StateError` covers the data layer's own clear-text failures — an RPC's
 /// `raise exception '<message>'` surfaces as a `StateError` with that exact
 /// message (see `SupabaseDataSource._throwRpcError`), e.g. "This salary
@@ -12,6 +17,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// replaced with a generic message — hiding it would make a real bug
 /// impossible to diagnose from what the toast shows.
 String friendlyErrorMessage(Object error) {
+  if (error is PermissionDenied) return error.toString();
   if (error is StateError) return error.message;
   if (error is PostgrestException) return error.message;
   if (error is AuthException) return error.message;

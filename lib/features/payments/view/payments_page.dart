@@ -6,6 +6,7 @@ import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../../customers/view/customer_detail_page.dart';
 import 'payment_form_page.dart';
@@ -89,6 +90,7 @@ class PaymentsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
+    final canWrite = Permissions.of(context).canWrite;
     final payments = repo.payments.toList()
       ..sort((a, b) => b.paidAt.compareTo(a.paidAt));
     final total = payments.fold(0.0, (sum, p) => sum + p.amount);
@@ -96,12 +98,14 @@ class PaymentsPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Payments')),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_add_payment',
-        onPressed: () => _addPayment(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Payment'),
-      ),
+      floatingActionButton: canWrite
+          ? FloatingActionButton.extended(
+              heroTag: 'fab_add_payment',
+              onPressed: () => _addPayment(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Payment'),
+            )
+          : null,
       body: payments.isEmpty
           ? const EmptyState(
               icon: Icons.payments_outlined,
@@ -162,6 +166,83 @@ class PaymentsPage extends StatelessWidget {
                     itemBuilder: (context, i) {
                       final p = payments[i];
                       final customer = repo.customerById(p.customerId);
+
+                      final tile = InkWell(
+                        borderRadius: BorderRadius.circular(
+                          (Dimensions.radius15 * 0.933333),
+                        ),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                CustomerDetailPage(customerId: p.customerId),
+                          ),
+                        ),
+                        child: SectionCard(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: (Dimensions.width10 * 1.4),
+                            vertical: (Dimensions.height10 * 1.2),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: (Dimensions.radius15 * 2.666667),
+                                height: (Dimensions.radius15 * 2.666667),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: AppColors.ok.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(
+                                    (Dimensions.radius15 * 0.666667),
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.south_west,
+                                  color: AppColors.ok,
+                                  size: Dimensions.radius20,
+                                ),
+                              ),
+                              SizedBox(width: (Dimensions.width10 * 1.2)),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      customer?.name ?? 'Customer',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        color: colors.textPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${p.method.label} · ${Fmt.date(p.paidAt)}',
+                                      style: TextStyle(
+                                        color: colors.textTertiary,
+                                        fontSize: (Dimensions.font16 * 0.75),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                Fmt.money(p.amount),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.ok,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+
+                      // A read-only session gets the plain tile with no
+                      // Dismissible wrapper at all — not a Dismissible whose
+                      // onDismissed/confirmDismiss is guarded, which would
+                      // still let the swipe gesture play out before refusing
+                      // it. Removing the widget from the tree is the only
+                      // way to also remove the gesture itself.
+                      if (!canWrite) return tile;
+
                       return Dismissible(
                         key: ValueKey(p.id),
                         direction: DismissDirection.endToStart,
@@ -210,74 +291,7 @@ class PaymentsPage extends StatelessWidget {
                             color: AppColors.warn,
                           ),
                         ),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(
-                            (Dimensions.radius15 * 0.933333),
-                          ),
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  CustomerDetailPage(customerId: p.customerId),
-                            ),
-                          ),
-                          child: SectionCard(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: (Dimensions.width10 * 1.4),
-                              vertical: (Dimensions.height10 * 1.2),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: (Dimensions.radius15 * 2.666667),
-                                  height: (Dimensions.radius15 * 2.666667),
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: AppColors.ok.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(
-                                      (Dimensions.radius15 * 0.666667),
-                                    ),
-                                  ),
-                                  child: Icon(
-                                    Icons.south_west,
-                                    color: AppColors.ok,
-                                    size: Dimensions.radius20,
-                                  ),
-                                ),
-                                SizedBox(width: (Dimensions.width10 * 1.2)),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        customer?.name ?? 'Customer',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          color: colors.textPrimary,
-                                        ),
-                                      ),
-                                      Text(
-                                        '${p.method.label} · ${Fmt.date(p.paidAt)}',
-                                        style: TextStyle(
-                                          color: colors.textTertiary,
-                                          fontSize: (Dimensions.font16 * 0.75),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Text(
-                                  Fmt.money(p.amount),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.ok,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                        child: tile,
                       );
                     },
                   ),

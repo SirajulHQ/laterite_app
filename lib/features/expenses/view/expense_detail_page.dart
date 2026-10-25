@@ -5,6 +5,7 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/image_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_controller.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/expense.dart';
@@ -21,6 +22,7 @@ class ExpenseDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
+    final canWrite = Permissions.of(context).canWrite;
     final expense = repo.expenseById(expenseId);
     if (expense == null) {
       return const Scaffold(body: Center(child: Text('Expense not found')));
@@ -32,33 +34,38 @@ class ExpenseDetailPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Expense'),
-        actions: [
-          IconButton(
-            tooltip: 'Edit',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => ExpenseFormPage(expense: expense),
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Delete',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () async {
-              final ok = await confirmDialog(
-                context,
-                title: 'Delete expense?',
-                message: 'This expense entry will be removed permanently.',
-              );
-              if (ok && context.mounted) {
-                await RepositoryScope.read(context).deleteExpense(expenseId);
-                if (context.mounted) Navigator.pop(context);
-              }
-            },
-          ),
-        ],
+        actions: canWrite
+            ? [
+                IconButton(
+                  tooltip: 'Edit',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ExpenseFormPage(expense: expense),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Delete',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () async {
+                    final ok = await confirmDialog(
+                      context,
+                      title: 'Delete expense?',
+                      message:
+                          'This expense entry will be removed permanently.',
+                    );
+                    if (ok && context.mounted) {
+                      await RepositoryScope.read(
+                        context,
+                      ).deleteExpense(expenseId);
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  },
+                ),
+              ]
+            : null,
       ),
       body: ListView(
         padding: EdgeInsets.all((Dimensions.width10 * 1.6)),

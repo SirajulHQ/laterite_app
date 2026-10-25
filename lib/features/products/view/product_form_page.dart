@@ -7,6 +7,7 @@ import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../model/product.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 
 /// Add or edit a product / quality with a configurable measurement unit.
@@ -19,7 +20,13 @@ class ProductFormPage extends StatefulWidget {
   State<ProductFormPage> createState() => _ProductFormPageState();
 }
 
-class _ProductFormPageState extends State<ProductFormPage> {
+// Pops immediately for a read-only session in both create and edit mode —
+// unlike the other entities, there is no separate product detail page, and
+// the ProductsPage list row already surfaces every field (name, unit, rate,
+// active) this form would show, so nothing is lost by refusing to open it
+// at all.
+class _ProductFormPageState extends State<ProductFormPage>
+    with ReadOnlyFormGuard<ProductFormPage> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _name;
   late final TextEditingController _rate;

@@ -4,6 +4,7 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../model/customer.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 
 /// Add or edit a customer.
@@ -16,7 +17,8 @@ class CustomerFormPage extends StatefulWidget {
   State<CustomerFormPage> createState() => _CustomerFormPageState();
 }
 
-class _CustomerFormPageState extends State<CustomerFormPage> {
+class _CustomerFormPageState extends State<CustomerFormPage>
+    with ReadOnlyFormGuard<CustomerFormPage> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _name;
   late final TextEditingController _phone;

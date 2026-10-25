@@ -5,6 +5,7 @@ import '../../../core/data/quarry_data_source.dart';
 import '../../customers/model/customer.dart';
 import '../../../core/enums/enums.dart';
 import '../model/load_entry.dart';
+import '../../auth/model/permissions.dart';
 import '../../expenses/model/expense.dart';
 import '../../labour/model/labour.dart';
 import '../../payments/model/payment.dart';
@@ -21,7 +22,7 @@ import '../../trucks/model/truck.dart';
 /// discarded on logout — nothing here is a singleton, so logging out and
 /// signing back in as someone else never carries a stale row across.
 class QuarryRepository extends ChangeNotifier {
-  QuarryRepository(this._dataSource);
+  QuarryRepository(this._dataSource, {this.canWrite = false});
 
   /// Where data is read from and persisted to. Swappable between local
   /// storage and Supabase — the repository is agnostic to which one is in
@@ -31,6 +32,22 @@ class QuarryRepository extends ChangeNotifier {
   /// `lib/core/data/quarry_data_source.dart`.
   final QuarryDataSource _dataSource;
   final _uuid = const Uuid();
+
+  /// Captured once at construction from the session that built this
+  /// repository (see `RepositoryGate`) — a read-only user's role cannot
+  /// change without a new session, and a new session gets a new repository.
+  /// Defaults to false (fail closed) so a repository built without this
+  /// param explicitly set never accidentally allows writes.
+  final bool canWrite;
+
+  /// Second line of defence behind UI gating (see
+  /// `lib/features/auth/model/permissions.dart`) and server-side RLS/RPCs
+  /// (docs/backend.md §5–§6). Every mutation calls this first, so a UI
+  /// gating mistake throws a caught, user-facing [PermissionDenied] instead
+  /// of the request ever reaching the data source.
+  void _requireWrite() {
+    if (!canWrite) throw const PermissionDenied();
+  }
 
   /// Set by [dispose]. An async operation that is still in flight when the
   /// session ends (logout, or the widget holding this repository torn down)
@@ -135,6 +152,7 @@ class QuarryRepository extends ChangeNotifier {
 
   // ── Products ─────────────────────────────────────────────────────────────
   Future<void> saveProduct(Product product) async {
+    _requireWrite();
     final i = _products.indexWhere((p) => p.id == product.id);
     if (i >= 0) {
       _products[i] = product;
@@ -149,6 +167,7 @@ class QuarryRepository extends ChangeNotifier {
   /// for a server-backed source, a network failure) leaves memory untouched
   /// instead of showing the row as gone while it is still live.
   Future<void> deleteProduct(String id) async {
+    _requireWrite();
     await _dataSource.softDelete(QuarryCollection.products, id);
     _products.removeWhere((p) => p.id == id);
     _notify();
@@ -159,6 +178,7 @@ class QuarryRepository extends ChangeNotifier {
 
   // ── Customers ────────────────────────────────────────────────────────────
   Future<void> saveCustomer(Customer customer) async {
+    _requireWrite();
     final i = _customers.indexWhere((c) => c.id == customer.id);
     if (i >= 0) {
       _customers[i] = customer;
@@ -170,6 +190,7 @@ class QuarryRepository extends ChangeNotifier {
   }
 
   Future<void> deleteCustomer(String id) async {
+    _requireWrite();
     await _dataSource.softDelete(QuarryCollection.customers, id);
     _customers.removeWhere((c) => c.id == id);
     _notify();
@@ -180,6 +201,7 @@ class QuarryRepository extends ChangeNotifier {
 
   // ── Trucks ───────────────────────────────────────────────────────────────
   Future<void> saveTruck(Truck truck) async {
+    _requireWrite();
     final i = _trucks.indexWhere((t) => t.id == truck.id);
     if (i >= 0) {
       _trucks[i] = truck;
@@ -191,6 +213,7 @@ class QuarryRepository extends ChangeNotifier {
   }
 
   Future<void> deleteTruck(String id) async {
+    _requireWrite();
     await _dataSource.softDelete(QuarryCollection.trucks, id);
     _trucks.removeWhere((t) => t.id == id);
     _notify();
@@ -216,6 +239,7 @@ class QuarryRepository extends ChangeNotifier {
     String notes = '',
     DateTime? loadedAt,
   }) async {
+    _requireWrite();
     final input = {
       'id': newId(),
       'customerId': customerId,
@@ -259,6 +283,7 @@ class QuarryRepository extends ChangeNotifier {
   }
 
   Future<void> updateLoad(LoadEntry load) async {
+    _requireWrite();
     final i = _loads.indexWhere((l) => l.id == load.id);
     if (i >= 0) {
       _loads[i] = load;
@@ -269,6 +294,7 @@ class QuarryRepository extends ChangeNotifier {
   }
 
   Future<void> deleteLoad(String id) async {
+    _requireWrite();
     // Cascades to this load's payments server-side (and in LocalDataSource);
     // the removals below just bring memory in line with that.
     await _dataSource.softDelete(QuarryCollection.loads, id);
@@ -282,6 +308,7 @@ class QuarryRepository extends ChangeNotifier {
 
   // ── Payments ─────────────────────────────────────────────────────────────
   Future<void> recordPayment(Payment payment) async {
+    _requireWrite();
     final createdRow = await _dataSource.recordPayment(payment.toJson());
     final created = Payment.fromJson(createdRow);
     _payments.add(created);
@@ -293,6 +320,7 @@ class QuarryRepository extends ChangeNotifier {
   }
 
   Future<void> deletePayment(String id) async {
+    _requireWrite();
     final removed = _payments.where((p) => p.id == id).firstOrNull;
     if (removed == null) return;
     await _dataSource.softDelete(QuarryCollection.payments, id);
@@ -322,6 +350,7 @@ class QuarryRepository extends ChangeNotifier {
       _expenses.where((e) => e.id == id).firstOrNull;
 
   Future<void> saveExpense(Expense expense) async {
+    _requireWrite();
     final i = _expenses.indexWhere((e) => e.id == expense.id);
     if (i >= 0) {
       _expenses[i] = expense;
@@ -336,6 +365,7 @@ class QuarryRepository extends ChangeNotifier {
   }
 
   Future<void> deleteExpense(String id) async {
+    _requireWrite();
     // A salary expense's mirrored salary-history entry is soft-deleted by the
     // server's own trigger as part of this same call (docs/backend.md §6);
     // the bookkeeping below only has to catch up the in-memory copy.
@@ -424,6 +454,7 @@ class QuarryRepository extends ChangeNotifier {
   Labour? labourById(String id) => _labour.where((l) => l.id == id).firstOrNull;
 
   Future<void> saveLabour(Labour labour) async {
+    _requireWrite();
     final i = _labour.indexWhere((l) => l.id == labour.id);
     if (i >= 0) {
       _labour[i] = labour;
@@ -438,6 +469,7 @@ class QuarryRepository extends ChangeNotifier {
   }
 
   Future<void> deleteLabour(String id) async {
+    _requireWrite();
     // Cascades to this labour's salary history server-side; see
     // `soft_delete_labour` (docs/backend.md §6).
     await _dataSource.softDelete(QuarryCollection.labour, id);
@@ -455,6 +487,7 @@ class QuarryRepository extends ChangeNotifier {
     String labourId,
     SalaryPayment payment,
   ) async {
+    _requireWrite();
     final i = _labour.indexWhere((l) => l.id == labourId);
     if (i < 0) return;
 
@@ -479,6 +512,7 @@ class QuarryRepository extends ChangeNotifier {
   /// docs/backend.md §6) and the caller should hear about it, not have it
   /// silently do nothing.
   Future<void> deleteLabourPayment(String labourId, String paymentId) async {
+    _requireWrite();
     final i = _labour.indexWhere((l) => l.id == labourId);
     if (i < 0) return;
 

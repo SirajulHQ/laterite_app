@@ -9,6 +9,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/image_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../auth/model/permissions.dart';
 import '../../labour/model/labour.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/expense.dart';
@@ -28,7 +29,8 @@ class ExpenseFormPage extends StatefulWidget {
   State<ExpenseFormPage> createState() => _ExpenseFormPageState();
 }
 
-class _ExpenseFormPageState extends State<ExpenseFormPage> {
+class _ExpenseFormPageState extends State<ExpenseFormPage>
+    with ReadOnlyFormGuard<ExpenseFormPage> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _title;
   late final TextEditingController _amount;

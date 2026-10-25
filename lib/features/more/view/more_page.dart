@@ -257,6 +257,17 @@ class _ProfileCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
+                if (session.role == AppRole.user) ...[
+                  SizedBox(height: (Dimensions.height10 * 0.5)),
+                  Text(
+                    'You can view all records. Contact your quarry owner '
+                    'to make changes.',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: (Dimensions.font16 * 0.75),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

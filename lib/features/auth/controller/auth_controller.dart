@@ -30,7 +30,7 @@ typedef _ProfileLookup = ({AuthSession? session, bool disabled});
 /// ([login], [restoreSession]) re-reads the caller's own `profiles` row and
 /// checks `is_active` itself, the same live check RLS performs server-side.
 class AuthController extends ChangeNotifier {
-  AuthController(this._client) {
+  AuthController(SupabaseClient client) : _client = client {
     // Only `signedOut` is handled reactively — that is the one event this
     // app needs to react to *while already running* (a refresh that fails
     // because `admin_revoke_user_sessions` deleted the session row, docs
@@ -38,7 +38,7 @@ class AuthController extends ChangeNotifier {
     // a session must always go through the profile/is_active check in
     // [login] or [restoreSession] first. Reacting to it here too would risk a
     // session being granted from the raw auth event before that check runs.
-    _authSubscription = _client.auth.onAuthStateChange.listen((state) {
+    _authSubscription = client.auth.onAuthStateChange.listen((state) {
       if (state.event == AuthChangeEvent.signedOut && _session != null) {
         _session = null;
         notifyListeners();
@@ -46,7 +46,17 @@ class AuthController extends ChangeNotifier {
     });
   }
 
-  final SupabaseClient _client;
+  /// Test-only: seeds [session] directly, with no Supabase client and no
+  /// auth-state subscription — lets a widget test put a page under an
+  /// `AuthScope` ancestor (which `Permissions.of` needs) without touching
+  /// the network. Never call [login], [restoreSession] or [logout] on an
+  /// instance built this way — they all dereference [_client].
+  @visibleForTesting
+  AuthController.forTesting(AuthSession? session)
+    : _client = null,
+      _session = session;
+
+  final SupabaseClient? _client;
   StreamSubscription<AuthState>? _authSubscription;
 
   AuthSession? _session;
@@ -58,7 +68,7 @@ class AuthController extends ChangeNotifier {
   /// no row / no recognised role -> nothing to sign in with;
   /// `is_active = false` -> disabled, distinctly.
   Future<_ProfileLookup> _fetchProfile(String userId) async {
-    final data = await _client
+    final data = await _client!
         .from('profiles')
         .select('id, name, phone, role, quarry_id, is_active, quarries(name)')
         .eq('id', userId)
@@ -104,7 +114,7 @@ class AuthController extends ChangeNotifier {
     }
 
     try {
-      final response = await _client.auth.signInWithPassword(
+      final response = await _client!.auth.signInWithPassword(
         email: syntheticEmailForPhone(digits),
         password: password,
       );
@@ -154,7 +164,7 @@ class AuthController extends ChangeNotifier {
   /// password entry once connectivity returns; it just means this launch
   /// shows the login screen and the next one gets to try again.
   Future<void> restoreSession() async {
-    final userId = _client.auth.currentSession?.user.id;
+    final userId = _client!.auth.currentSession?.user.id;
     if (userId == null) {
       _session = null;
       notifyListeners();
@@ -179,7 +189,7 @@ class AuthController extends ChangeNotifier {
 
   Future<void> logout() async {
     try {
-      await _client.auth.signOut();
+      await _client!.auth.signOut();
     } catch (_) {
       // Best-effort: even if the sign-out request itself fails (e.g. no
       // network), the app must not go on behaving as if it is still signed

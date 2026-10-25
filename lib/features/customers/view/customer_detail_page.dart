@@ -7,6 +7,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../model/customer.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../../loading/view/load_form_page.dart';
 import '../../payments/view/payment_form_page.dart';
@@ -22,6 +23,7 @@ class CustomerDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
+    final canWrite = Permissions.of(context).canWrite;
     final customer = repo.customerById(customerId);
     if (customer == null) {
       return const Scaffold(body: Center(child: Text('Customer not found')));
@@ -60,58 +62,64 @@ class CustomerDetailPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Customer'),
-        actions: [
-          IconButton(
-            tooltip: 'Edit',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => CustomerFormPage(customer: customer),
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Delete',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () async {
-              final hasHistory = loads.isNotEmpty || payments.isNotEmpty;
-              final ok = await confirmDialog(
-                context,
-                title: 'Delete customer?',
-                message: hasHistory
-                    ? 'This removes "${customer.name}". Their ${loads.length} '
-                          'load(s) and ${payments.length} payment(s) will remain '
-                          'in records but show no customer.'
-                    : 'This removes "${customer.name}".',
-              );
-              if (!ok || !context.mounted) return;
-              try {
-                await RepositoryScope.read(context).deleteCustomer(customerId);
-                if (context.mounted) Navigator.pop(context);
-              } catch (error) {
-                if (context.mounted) {
-                  ToastificationHelper.showError(
+        actions: canWrite
+            ? [
+                IconButton(
+                  tooltip: 'Edit',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => Navigator.push(
                     context,
-                    friendlyErrorMessage(error),
-                  );
-                }
-              }
-            },
-          ),
-        ],
+                    MaterialPageRoute(
+                      builder: (_) => CustomerFormPage(customer: customer),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Delete',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () async {
+                    final hasHistory = loads.isNotEmpty || payments.isNotEmpty;
+                    final ok = await confirmDialog(
+                      context,
+                      title: 'Delete customer?',
+                      message: hasHistory
+                          ? 'This removes "${customer.name}". Their ${loads.length} '
+                                'load(s) and ${payments.length} payment(s) will remain '
+                                'in records but show no customer.'
+                          : 'This removes "${customer.name}".',
+                    );
+                    if (!ok || !context.mounted) return;
+                    try {
+                      await RepositoryScope.read(
+                        context,
+                      ).deleteCustomer(customerId);
+                      if (context.mounted) Navigator.pop(context);
+                    } catch (error) {
+                      if (context.mounted) {
+                        ToastificationHelper.showError(
+                          context,
+                          friendlyErrorMessage(error),
+                        );
+                      }
+                    }
+                  },
+                ),
+              ]
+            : null,
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_record_payment',
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => PaymentFormPage(customerId: customerId),
-          ),
-        ),
-        icon: const Icon(Icons.payments_outlined),
-        label: const Text('Record Payment'),
-      ),
+      floatingActionButton: canWrite
+          ? FloatingActionButton.extended(
+              heroTag: 'fab_record_payment',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PaymentFormPage(customerId: customerId),
+                ),
+              ),
+              icon: const Icon(Icons.payments_outlined),
+              label: const Text('Record Payment'),
+            )
+          : null,
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           (Dimensions.width10 * 1.6),
@@ -123,27 +131,29 @@ class CustomerDetailPage extends StatelessWidget {
           _header(context, customer),
           SizedBox(height: (Dimensions.height10 * 1.6)),
           _balanceCard(context, repo, outstanding),
-          SizedBox(height: (Dimensions.height10 * 1.6)),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          LoadFormPage(initialCustomerId: customerId),
+          if (canWrite) ...[
+            SizedBox(height: (Dimensions.height10 * 1.6)),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            LoadFormPage(initialCustomerId: customerId),
+                      ),
                     ),
+                    icon: Icon(
+                      Icons.local_shipping_outlined,
+                      size: (Dimensions.radius15 * 1.2),
+                    ),
+                    label: const Text('New Load'),
                   ),
-                  icon: Icon(
-                    Icons.local_shipping_outlined,
-                    size: (Dimensions.radius15 * 1.2),
-                  ),
-                  label: const Text('New Load'),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
           SizedBox(height: (Dimensions.height10 * 1.6)),
           Text(
             'Ledger',

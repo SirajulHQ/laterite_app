@@ -6,6 +6,7 @@ import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../../sales/view/load_detail_page.dart';
 import 'truck_form_page.dart';
@@ -19,6 +20,7 @@ class TruckDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
+    final canWrite = Permissions.of(context).canWrite;
     final truck = repo.truckById(truckId);
     if (truck == null) {
       return const Scaffold(body: Center(child: Text('Truck not found')));
@@ -32,42 +34,46 @@ class TruckDetailPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Truck'),
-        actions: [
-          IconButton(
-            tooltip: 'Edit',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => TruckFormPage(truck: truck)),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Delete',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () async {
-              final ok = await confirmDialog(
-                context,
-                title: 'Delete truck?',
-                message: loads.isNotEmpty
-                    ? 'This removes "${truck.number}". Its ${loads.length} '
-                          'load(s) will remain in records but show no truck.'
-                    : 'This removes "${truck.number}".',
-              );
-              if (!ok || !context.mounted) return;
-              try {
-                await RepositoryScope.read(context).deleteTruck(truckId);
-                if (context.mounted) Navigator.pop(context);
-              } catch (error) {
-                if (context.mounted) {
-                  ToastificationHelper.showError(
+        actions: canWrite
+            ? [
+                IconButton(
+                  tooltip: 'Edit',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => Navigator.push(
                     context,
-                    friendlyErrorMessage(error),
-                  );
-                }
-              }
-            },
-          ),
-        ],
+                    MaterialPageRoute(
+                      builder: (_) => TruckFormPage(truck: truck),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Delete',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () async {
+                    final ok = await confirmDialog(
+                      context,
+                      title: 'Delete truck?',
+                      message: loads.isNotEmpty
+                          ? 'This removes "${truck.number}". Its ${loads.length} '
+                                'load(s) will remain in records but show no truck.'
+                          : 'This removes "${truck.number}".',
+                    );
+                    if (!ok || !context.mounted) return;
+                    try {
+                      await RepositoryScope.read(context).deleteTruck(truckId);
+                      if (context.mounted) Navigator.pop(context);
+                    } catch (error) {
+                      if (context.mounted) {
+                        ToastificationHelper.showError(
+                          context,
+                          friendlyErrorMessage(error),
+                        );
+                      }
+                    }
+                  },
+                ),
+              ]
+            : null,
       ),
       body: ListView(
         padding: EdgeInsets.all((Dimensions.width10 * 1.6)),

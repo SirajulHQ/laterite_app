@@ -5,6 +5,7 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/enums/enums.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/model/load_entry.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../../loading/view/load_form_page.dart';
@@ -27,6 +28,7 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
+    final canWrite = Permissions.of(context).canWrite;
     final q = _query.trim().toLowerCase();
 
     final loads = repo.loads.where((l) {
@@ -141,15 +143,21 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
                 ? EmptyState(
                     icon: Icons.history,
                     title: 'No matching loads',
-                    message: 'Adjust filters or record a new load.',
-                    action: ElevatedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const LoadFormPage()),
-                      ),
-                      icon: const Icon(Icons.add),
-                      label: const Text('New Load'),
-                    ),
+                    message: canWrite
+                        ? 'Adjust filters or record a new load.'
+                        : 'Adjust filters to see other loads.',
+                    action: canWrite
+                        ? ElevatedButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const LoadFormPage(),
+                              ),
+                            ),
+                            icon: const Icon(Icons.add),
+                            label: const Text('New Load'),
+                          )
+                        : null,
                   )
                 : ListView.separated(
                     padding: EdgeInsets.fromLTRB(
