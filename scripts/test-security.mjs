@@ -1,0 +1,1584 @@
+#!/usr/bin/env node
+/**
+ * Security and data-safety test suite.
+ *
+ *   node scripts/test-security.mjs
+ *
+ * Every assertion that matters here runs as the `authenticated` role carrying a
+ * real JWT, obtained by actually signing in through GoTrue. That is deliberate.
+ * Running these as `postgres` would prove nothing: `postgres` has BYPASSRLS, so
+ * a policy that denies everything and a policy that denies nothing look
+ * identical from there. Simulating claims with `set request.jwt.claims` is
+ * closer, but still skips GoTrue, the access-token hook and PostgREST's own
+ * role switching — which is exactly the chain the Flutter app will depend on.
+ *
+ * So this suite drives the real stack end to end:
+ *   GoTrue login -> access token -> PostgREST -> RLS -> RPCs -> Edge Functions
+ *
+ * It also means the HTTP status codes and SQLSTATE codes asserted here are the
+ * ones phase 3 has to branch on, so the suite doubles as the contract for the
+ * app's error handling.
+ *
+ * Needs: supabase start, and supabase functions serve for the last group
+ * (which is skipped, not failed, if the functions are not being served).
+ *
+ * Structural guarantees — no DELETE policy anywhere, deleted_at ungranted,
+ * views being security_invoker — are asserted against the catalog instead, in
+ * supabase/tests/database/01_structure.sql via `supabase test db`.
+ */
+
+import { execFileSync } from 'node:child_process';
+
+// ── Configuration ───────────────────────────────────────────────────────────
+
+const ALLOW_REMOTE = process.argv.includes('--allow-remote');
+
+let URL_BASE = process.env.SUPABASE_URL ?? '';
+let ANON_KEY = process.env.SUPABASE_ANON_KEY ?? '';
+let SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
+
+if (!URL_BASE || !ANON_KEY || !SERVICE_KEY) {
+  const status = readSupabaseStatus();
+  URL_BASE ||= status.API_URL ?? 'http://127.0.0.1:54321';
+  ANON_KEY ||= status.ANON_KEY ?? '';
+  SERVICE_KEY ||= status.SERVICE_ROLE_KEY ?? '';
+}
+
+URL_BASE = URL_BASE.replace(/\/+$/, '');
+
+if (!ANON_KEY || !SERVICE_KEY) {
+  console.error(
+    '\nCould not determine the local keys.\n\n' +
+      'Start the stack, then either let this script read `supabase status -o json`\n' +
+      'automatically, or set them yourself:\n\n' +
+      '  $env:SUPABASE_URL = "http://127.0.0.1:54321"\n' +
+      '  $env:SUPABASE_ANON_KEY = "<anon key from supabase status>"\n' +
+      '  $env:SUPABASE_SERVICE_ROLE_KEY = "<service_role key from supabase status>"\n',
+  );
+  process.exit(1);
+}
+
+// This suite creates accounts, creates and deletes quarries, deactivates users
+// and hard-deletes its own fixtures. Pointing it at production would be
+// destructive, so it refuses anything that is not obviously local.
+const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|$)/i.test(URL_BASE);
+if (!isLocal && !ALLOW_REMOTE) {
+  console.error(
+    `\nRefusing to run against ${URL_BASE}.\n\n` +
+      'This suite writes, deactivates accounts and hard-deletes its fixtures.\n' +
+      'It is meant for a local stack. If you really mean it, pass --allow-remote.\n',
+  );
+  process.exit(1);
+}
+
+const PASSWORD = 'TestPass!2026';
+const RUN = String(Date.now()).slice(-6);
+const TAG = `ZZTEST-${RUN}`;
+
+// ── Test harness ────────────────────────────────────────────────────────────
+
+let passed = 0;
+let failed = 0;
+let skipped = 0;
+let counter = 0;
+const failures = [];
+
+async function t(name, fn) {
+  counter++;
+  try {
+    await fn();
+    passed++;
+    console.log(`ok ${counter} - ${name}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name, message: err?.message ?? String(err) });
+    console.log(`not ok ${counter} - ${name}`);
+    console.log(`  ${(err?.message ?? String(err)).split('\n').join('\n  ')}`);
+  }
+}
+
+function skip(name, why) {
+  counter++;
+  skipped++;
+  console.log(`ok ${counter} - # SKIP ${name} (${why})`);
+}
+
+function group(title) {
+  console.log(`\n# ${title}`);
+}
+
+function assert(cond, message) {
+  if (!cond) throw new Error(message);
+}
+
+function eq(actual, expected, message) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a !== e) throw new Error(`${message}\n  expected: ${e}\n  actual:   ${a}`);
+}
+
+function close(actual, expected, message, tolerance = 0.01) {
+  if (Math.abs(Number(actual) - Number(expected)) > tolerance) {
+    throw new Error(`${message}\n  expected: ~${expected}\n  actual:   ${actual}`);
+  }
+}
+
+/** Asserts a request was denied, and denied for the right reason. */
+function denied(res, message) {
+  const code = res.body?.code;
+  assert(
+    (res.status === 401 || res.status === 403) && code === '42501',
+    `${message}\n  expected: 401/403 with SQLSTATE 42501 (insufficient_privilege)` +
+      `\n  actual:   ${res.status} ${JSON.stringify(res.body)}`,
+  );
+}
+
+// ── HTTP ────────────────────────────────────────────────────────────────────
+
+const DOMAIN_TABLES = [
+  'products',
+  'customers',
+  'trucks',
+  'labour',
+  'loads',
+  'payments',
+  'expenses',
+  'salary_payments',
+];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function once(path, { token, method = 'GET', body, prefer, accept } = {}) {
+  const key = token ? ANON_KEY : SERVICE_KEY;
+  const res = await fetch(`${URL_BASE}${path}`, {
+    method,
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${token ?? SERVICE_KEY}`,
+      'Content-Type': 'application/json',
+      ...(prefer ? { Prefer: prefer } : {}),
+      ...(accept ? { Accept: accept } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const raw = await res.text();
+  let parsed = null;
+  try {
+    parsed = raw ? JSON.parse(raw) : null;
+  } catch {
+    /* non-JSON response, keep raw */
+  }
+  return { status: res.status, body: parsed, raw };
+}
+
+/**
+ * Retries only on a thrown transport error (dropped socket, connection reset),
+ * and only for reads. A failed write is never retried: re-sending a create_load
+ * that actually succeeded would quietly add a second load and make the
+ * concurrency assertions lie.
+ */
+async function http(path, opts = {}) {
+  const attempts = (opts.method ?? 'GET') === 'GET' ? 3 : 1;
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      return await once(path, opts);
+    } catch (err) {
+      lastError = err;
+      if (attempt < attempts) await sleep(100 * attempt);
+    }
+  }
+  throw lastError;
+}
+
+const rest = (path, opts) => http(`/rest/v1${path}`, opts);
+
+/** Service-role read. Used for fixtures and for verifying effects out of band. */
+async function sql(path) {
+  const res = await rest(path);
+  if (res.status >= 300) {
+    throw new Error(`service read failed: ${path} -> ${res.status} ${res.raw}`);
+  }
+  return res.body ?? [];
+}
+
+async function rpc(name, args, token) {
+  const res = await rest(`/rpc/${name}`, { token, method: 'POST', body: args });
+  // A function returning a single composite comes back as an object; SETOF
+  // comes back as an array. Normalise so callers do not have to care.
+  const row = Array.isArray(res.body) ? res.body[0] : res.body;
+  return { ...res, row };
+}
+
+async function signIn(phone) {
+  const res = await http('/auth/v1/token?grant_type=password', {
+    method: 'POST',
+    body: { email: `${phone}@laterite.app`, password: PASSWORD },
+  });
+  if (res.status !== 200 || !res.body?.access_token) {
+    throw new Error(`sign-in failed for ${phone}: ${res.status} ${res.raw}`);
+  }
+  return res.body.access_token;
+}
+
+function claims(token) {
+  const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+  return JSON.parse(Buffer.from(payload, 'base64').toString('utf8'));
+}
+
+function readSupabaseStatus() {
+  for (const cmd of [['supabase'], ['npx', 'supabase']]) {
+    try {
+      const out = execFileSync(cmd[0], [...cmd.slice(1), 'status', '-o', 'json'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        shell: process.platform === 'win32',
+      });
+      return JSON.parse(out);
+    } catch {
+      /* try the next form */
+    }
+  }
+  return {};
+}
+
+function istToday() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+let phoneSeq = 0;
+function nextPhone() {
+  phoneSeq++;
+  return `9${RUN}${String(phoneSeq).padStart(3, '0')}`.slice(0, 10);
+}
+
+// ── Fixtures ────────────────────────────────────────────────────────────────
+
+const fx = { quarries: {}, users: {}, tokens: {}, data: {} };
+
+async function createAuthUser(phone, name) {
+  const res = await http('/auth/v1/admin/users', {
+    method: 'POST',
+    body: {
+      email: `${phone}@laterite.app`,
+      password: PASSWORD,
+      email_confirm: true,
+      user_metadata: { name },
+    },
+  });
+  if (res.status >= 300 || !res.body?.id) {
+    throw new Error(`could not create auth user ${phone}: ${res.status} ${res.raw}`);
+  }
+  return res.body.id;
+}
+
+async function createProfile(id, { quarryId, name, phone, role }) {
+  const res = await rest('/profiles', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: { id, quarry_id: quarryId, name, phone, role },
+  });
+  if (res.status >= 300) {
+    throw new Error(`could not create profile ${phone}: ${res.status} ${res.raw}`);
+  }
+}
+
+async function makeUser(key, { quarryId, role, name }) {
+  const phone = nextPhone();
+  const id = await createAuthUser(phone, name);
+  await createProfile(id, { quarryId, name, phone, role });
+  fx.users[key] = { id, phone, role, name, quarryId };
+  fx.tokens[key] = await signIn(phone);
+  return fx.users[key];
+}
+
+async function makeQuarry(key, label) {
+  const res = await rest('/quarries', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: { name: `${TAG}-${label}`, address: 'Test', phone: '0000000000' },
+  });
+  if (res.status >= 300) {
+    throw new Error(`could not create quarry ${label}: ${res.status} ${res.raw}`);
+  }
+  const quarry = Array.isArray(res.body) ? res.body[0] : res.body;
+  fx.quarries[key] = quarry;
+  const counter = await rest('/rpc/ensure_quarry_counter', {
+    method: 'POST',
+    body: { p_quarry_id: quarry.id },
+  });
+  if (counter.status >= 300) {
+    throw new Error(`counter init failed: ${counter.status} ${counter.raw}`);
+  }
+  return quarry;
+}
+
+async function seedQuarryData(quarryId, label) {
+  const mk = async (table, row) => {
+    const res = await rest(`/${table}`, {
+      method: 'POST',
+      prefer: 'return=representation',
+      body: { ...row, quarry_id: quarryId },
+    });
+    if (res.status >= 300) {
+      throw new Error(`seed ${table} failed: ${res.status} ${res.raw}`);
+    }
+    return Array.isArray(res.body) ? res.body[0] : res.body;
+  };
+
+  return {
+    product: await mk('products', {
+      name: `${label} Laterite`,
+      unit: 'truckLoad',
+      default_rate: 100,
+    }),
+    customer: await mk('customers', {
+      name: `${label} Customer One`,
+      opening_balance: 500,
+    }),
+    customer2: await mk('customers', { name: `${label} Customer Two` }),
+    truck: await mk('trucks', { number: `KL-${label}-0001` }),
+    labour: await mk('labour', { name: `${label} Labour`, salary: 1000 }),
+  };
+}
+
+async function setUp() {
+  console.log(`# fixtures tagged ${TAG}`);
+
+  await makeQuarry('a', 'A');
+  await makeQuarry('b', 'B');
+
+  fx.data.a = await seedQuarryData(fx.quarries.a.id, 'A');
+  fx.data.b = await seedQuarryData(fx.quarries.b.id, 'B');
+
+  await makeUser('aSuper', {
+    quarryId: fx.quarries.a.id,
+    role: 'superuser',
+    name: 'A Superuser',
+  });
+  await makeUser('aReader', {
+    quarryId: fx.quarries.a.id,
+    role: 'user',
+    name: 'A Reader',
+  });
+  await makeUser('aDoomed', {
+    quarryId: fx.quarries.a.id,
+    role: 'superuser',
+    name: 'A Doomed',
+  });
+  await makeUser('bSuper', {
+    quarryId: fx.quarries.b.id,
+    role: 'superuser',
+    name: 'B Superuser',
+  });
+
+  const adminPhone = nextPhone();
+  const adminId = await createAuthUser(adminPhone, 'Test Admin');
+  await createProfile(adminId, {
+    quarryId: null,
+    name: 'Test Admin',
+    phone: adminPhone,
+    role: 'admin',
+  });
+  fx.users.admin = { id: adminId, phone: adminPhone, role: 'admin' };
+  fx.tokens.admin = await signIn(adminPhone);
+
+  // Snapshot auth users so the orphan invariant at the end can tell rows this
+  // run created from rows that were already there.
+  fx.authUsersBefore = new Set((await listAuthUsers()).map((u) => u.id));
+}
+
+async function listAuthUsers() {
+  const all = [];
+  for (let page = 1; page <= 20; page++) {
+    const res = await http(`/auth/v1/admin/users?page=${page}&per_page=200`);
+    const users = res.body?.users ?? [];
+    all.push(...users);
+    if (users.length < 200) break;
+  }
+  return all;
+}
+
+async function tearDown() {
+  const ids = [fx.quarries.a?.id, fx.quarries.b?.id].filter(Boolean);
+  if (ids.length === 0) return;
+  const filter = `in.(${ids.join(',')})`;
+
+  // Order matters: everything references quarries with ON DELETE RESTRICT, and
+  // there are no DELETE triggers, so nothing re-creates audit rows underneath.
+  for (const table of [
+    'audit_log',
+    'salary_payments',
+    'payments',
+    'loads',
+    'expenses',
+    'products',
+    'customers',
+    'trucks',
+    'labour',
+    'quarry_counters',
+  ]) {
+    await rest(`/${table}?quarry_id=${filter}`, { method: 'DELETE' });
+  }
+
+  // Deleting the auth user cascades its profile.
+  for (const user of Object.values(fx.users)) {
+    if (user?.id) {
+      await http(`/auth/v1/admin/users/${user.id}`, { method: 'DELETE' });
+    }
+  }
+
+  await rest(`/quarries?id=${filter}`, { method: 'DELETE' });
+}
+
+// ── 1. Access token hook ────────────────────────────────────────────────────
+
+async function testClaims() {
+  group('Access token hook stamps role and quarry from profiles');
+
+  await t('superuser token carries user_role=superuser and its quarry_id', () => {
+    const c = claims(fx.tokens.aSuper);
+    eq(c.user_role, 'superuser', 'user_role claim');
+    eq(c.quarry_id, fx.quarries.a.id, 'quarry_id claim');
+  });
+
+  await t('read-only token carries user_role=user', () => {
+    eq(claims(fx.tokens.aReader).user_role, 'user', 'user_role claim');
+  });
+
+  await t('admin token carries user_role=admin and a null quarry_id', () => {
+    const c = claims(fx.tokens.admin);
+    eq(c.user_role, 'admin', 'user_role claim');
+    eq(c.quarry_id, null, 'quarry_id claim');
+  });
+}
+
+// ── 2. Tenant isolation ─────────────────────────────────────────────────────
+
+async function testTenantIsolation() {
+  group('Quarry A cannot read or write quarry B, including by guessing ids');
+
+  const aToken = fx.tokens.aSuper;
+  const bId = fx.quarries.b.id;
+
+  for (const table of DOMAIN_TABLES) {
+    await t(`${table}: every row A can read belongs to quarry A`, async () => {
+      const res = await rest(`/${table}?select=quarry_id`, { token: aToken });
+      eq(res.status, 200, 'read should succeed');
+      const foreign = (res.body ?? []).filter(
+        (r) => r.quarry_id !== fx.quarries.a.id,
+      );
+      eq(foreign.length, 0, `${table} leaked rows from another quarry`);
+    });
+  }
+
+  await t("A cannot read B's customer even with the exact id", async () => {
+    const res = await rest(
+      `/customers?id=eq.${fx.data.b.customer.id}&select=id,name`,
+      { token: aToken },
+    );
+    eq(res.status, 200, 'request should succeed but return nothing');
+    eq(res.body, [], 'guessing the id must not reveal the row');
+  });
+
+  await t("A cannot read B's quarry row", async () => {
+    const res = await rest(`/quarries?id=eq.${bId}&select=id,name`, {
+      token: aToken,
+    });
+    eq(res.body, [], 'quarries is scoped to the caller');
+  });
+
+  await t("A cannot read B's superuser profile", async () => {
+    const res = await rest(`/profiles?id=eq.${fx.users.bSuper.id}&select=id`, {
+      token: aToken,
+    });
+    eq(res.body, [], 'profiles exposes only your own row');
+  });
+
+  await t('A sees exactly one profile: its own', async () => {
+    const res = await rest('/profiles?select=id', { token: aToken });
+    eq(res.body.length, 1, 'should see one profile');
+    eq(res.body[0].id, fx.users.aSuper.id, 'and it should be their own');
+  });
+
+  await t("A cannot update B's customer by id", async () => {
+    const res = await rest(`/customers?id=eq.${fx.data.b.customer.id}`, {
+      token: aToken,
+      method: 'PATCH',
+      prefer: 'return=representation',
+      body: { name: 'HIJACKED' },
+    });
+    eq(res.body ?? [], [], 'no rows should be updated');
+    const [after] = await sql(
+      `/customers?id=eq.${fx.data.b.customer.id}&select=name`,
+    );
+    eq(after.name, fx.data.b.customer.name, "B's customer must be untouched");
+  });
+
+  await t('A cannot insert a row stamped with quarry B', async () => {
+    const res = await rest('/customers', {
+      token: aToken,
+      method: 'POST',
+      body: { quarry_id: bId, name: 'Smuggled' },
+    });
+    denied(res, 'insert into another quarry must be refused');
+  });
+
+  await t("A cannot soft-delete B's customer", async () => {
+    const res = await rpc(
+      'soft_delete_customer',
+      { p_id: fx.data.b.customer.id },
+      aToken,
+    );
+    assert(
+      res.status >= 400,
+      `expected a failure, got ${res.status} ${res.raw}`,
+    );
+    const [after] = await sql(
+      `/customers?id=eq.${fx.data.b.customer.id}&select=deleted_at`,
+    );
+    eq(after.deleted_at, null, "B's customer must still be live");
+  });
+
+  await t("create_load rejects B's product", async () => {
+    const res = await rpc(
+      'create_load',
+      {
+        p_customer_id: fx.data.a.customer.id,
+        p_truck_id: fx.data.a.truck.id,
+        p_product_id: fx.data.b.product.id,
+        p_quantity: 1,
+        p_rate: 100,
+        p_total_amount: 100,
+      },
+      aToken,
+    );
+    assert(res.status >= 400, `expected a failure, got ${res.status}`);
+    assert(
+      /not available in this quarry/i.test(res.body?.message ?? ''),
+      `expected a clear message, got ${JSON.stringify(res.body)}`,
+    );
+  });
+
+  await t("create_load rejects B's customer (composite FK)", async () => {
+    const res = await rpc(
+      'create_load',
+      {
+        p_customer_id: fx.data.b.customer.id,
+        p_truck_id: fx.data.a.truck.id,
+        p_product_id: fx.data.a.product.id,
+        p_quantity: 1,
+        p_rate: 100,
+        p_total_amount: 100,
+      },
+      aToken,
+    );
+    assert(res.status >= 400, `expected a failure, got ${res.status}`);
+    eq(res.body?.code, '23503', 'should fail the same-tenant foreign key');
+  });
+
+  await t('A cannot record a payment against a customer in B', async () => {
+    const res = await rpc(
+      'record_payment',
+      { p_customer_id: fx.data.b.customer.id, p_amount: 10, p_method: 'cash' },
+      aToken,
+    );
+    assert(res.status >= 400, `expected a failure, got ${res.status}`);
+  });
+}
+
+// ── 3. Read-only user ───────────────────────────────────────────────────────
+
+async function testReadOnlyUser() {
+  group('A `user` can read its quarry but cannot write anything');
+
+  const token = fx.tokens.aReader;
+
+  await t('user can read loads (challan PDFs stay available)', async () => {
+    const res = await rest('/loads?select=id,challan_number', { token });
+    eq(res.status, 200, 'read should succeed');
+  });
+
+  await t('user can read the dashboard views', async () => {
+    for (const view of [
+      'v_customer_balances',
+      'v_daily_summary',
+      'v_product_daily_breakdown',
+    ]) {
+      const res = await rest(`/${view}?select=quarry_id`, { token });
+      eq(res.status, 200, `${view} should be readable`);
+    }
+  });
+
+  const payloads = {
+    products: { name: 'User Product', unit: 'truckLoad', default_rate: 1 },
+    customers: { name: 'User Customer' },
+    trucks: { number: 'KL-USER-1' },
+    labour: { name: 'User Labour' },
+    loads: {
+      customer_id: () => fx.data.a.customer.id,
+      truck_id: () => fx.data.a.truck.id,
+      product_id: () => fx.data.a.product.id,
+      quantity: 1,
+      unit: 'truckLoad',
+      rate: 1,
+      total_amount: 1,
+    },
+    payments: { customer_id: () => fx.data.a.customer.id, amount: 1 },
+    expenses: { category: 'fuel', title: 'User Expense', amount: 1 },
+    salary_payments: { labour_id: () => fx.data.a.labour.id, amount: 1 },
+  };
+
+  for (const table of DOMAIN_TABLES) {
+    await t(`user cannot INSERT into ${table}`, async () => {
+      const body = { quarry_id: fx.quarries.a.id };
+      for (const [k, v] of Object.entries(payloads[table])) {
+        body[k] = typeof v === 'function' ? v() : v;
+      }
+      const res = await rest(`/${table}`, { token, method: 'POST', body });
+      denied(res, `insert into ${table} must be refused`);
+    });
+  }
+
+  for (const table of DOMAIN_TABLES) {
+    await t(`user cannot UPDATE ${table}`, async () => {
+      const rows = await sql(
+        `/${table}?quarry_id=eq.${fx.quarries.a.id}&deleted_at=is.null&select=id&limit=1`,
+      );
+      if (rows.length === 0) return; // nothing to try it on
+      const res = await rest(`/${table}?id=eq.${rows[0].id}`, {
+        token,
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: { notes: 'tampered', name: 'tampered' },
+      });
+      // Either the column list is rejected or the policy matches no row. Both
+      // are fine; what matters is that nothing changed.
+      assert(
+        res.status >= 400 || (Array.isArray(res.body) && res.body.length === 0),
+        `update on ${table} appeared to succeed: ${res.status} ${res.raw}`,
+      );
+    });
+  }
+
+  const writeRpcs = [
+    ['create_load', {
+      p_customer_id: () => fx.data.a.customer.id,
+      p_truck_id: () => fx.data.a.truck.id,
+      p_product_id: () => fx.data.a.product.id,
+      p_quantity: 1,
+      p_rate: 1,
+      p_total_amount: 1,
+    }],
+    ['record_payment', {
+      p_customer_id: () => fx.data.a.customer.id,
+      p_amount: 1,
+      p_method: 'cash',
+    }],
+    ['record_labour_payment', {
+      p_labour_id: () => fx.data.a.labour.id,
+      p_amount: 1,
+    }],
+  ];
+
+  for (const [name, args] of writeRpcs) {
+    await t(`user cannot call ${name}`, async () => {
+      const resolved = {};
+      for (const [k, v] of Object.entries(args)) {
+        resolved[k] = typeof v === 'function' ? v() : v;
+      }
+      const res = await rpc(name, resolved, token);
+      denied(res, `${name} must be refused`);
+      assert(
+        /superuser role/i.test(res.body?.message ?? ''),
+        `expected the superuser message, got ${JSON.stringify(res.body)}`,
+      );
+    });
+  }
+
+  const entities = [
+    'product',
+    'customer',
+    'truck',
+    'labour',
+    'load',
+    'payment',
+    'expense',
+    'salary_payment',
+  ];
+
+  for (const entity of entities) {
+    await t(`user cannot call soft_delete_${entity} or restore_${entity}`, async () => {
+      for (const fn of [`soft_delete_${entity}`, `restore_${entity}`]) {
+        const res = await rpc(
+          fn,
+          { p_id: '00000000-0000-4000-8000-000000000000' },
+          token,
+        );
+        denied(res, `${fn} must be refused before it looks anything up`);
+      }
+    });
+  }
+}
+
+// ── 4. Admin reads nothing operational ──────────────────────────────────────
+
+async function testAdminBlindness() {
+  group('Admin can read nothing from the operational tables');
+
+  const token = fx.tokens.admin;
+
+  for (const table of DOMAIN_TABLES) {
+    await t(`admin reads zero rows from ${table}`, async () => {
+      const res = await rest(`/${table}?select=id`, { token });
+      eq(res.status, 200, 'request itself should succeed');
+      eq(res.body, [], `admin must not see any ${table}`);
+    });
+  }
+
+  for (const view of [
+    'v_customer_balances',
+    'v_daily_summary',
+    'v_product_daily_breakdown',
+  ]) {
+    await t(`admin reads zero rows from ${view}`, async () => {
+      const res = await rest(`/${view}?select=quarry_id`, { token });
+      eq(res.body, [], `admin must not see any ${view}`);
+    });
+  }
+
+  await t('admin reads zero rows from audit_log', async () => {
+    const res = await rest('/audit_log?select=id', { token });
+    eq(res.body, [], 'the audit trail is not admin-readable');
+  });
+
+  await t('admin reads no quarries through the data API', async () => {
+    const res = await rest('/quarries?select=id', { token });
+    eq(res.body, [], 'admin manages quarries through Edge Functions, not the API');
+  });
+
+  await t('sales_trend returns only zeros for an admin', async () => {
+    const res = await rpc('sales_trend', { p_days: 7 }, token);
+    eq(res.status, 200, 'the RPC is callable');
+    const nonZero = (res.body ?? []).filter((r) => Number(r.total) !== 0);
+    eq(nonZero.length, 0, 'admin must not see any sales');
+  });
+
+  await t('admin cannot write to any operational table', async () => {
+    const res = await rest('/customers', {
+      token,
+      method: 'POST',
+      body: { quarry_id: fx.quarries.a.id, name: 'Admin Wrote This' },
+    });
+    denied(res, 'admin has no write path into quarry data');
+  });
+
+  await t('admin cannot call a write RPC', async () => {
+    const res = await rpc(
+      'record_payment',
+      { p_customer_id: fx.data.a.customer.id, p_amount: 1, p_method: 'cash' },
+      token,
+    );
+    denied(res, 'admin is not a superuser anywhere');
+  });
+}
+
+// ── 5. No hard deletes ──────────────────────────────────────────────────────
+
+async function testNoHardDelete() {
+  group('No role can hard-delete through the API');
+
+  for (const [who, token] of [
+    ['superuser', fx.tokens.aSuper],
+    ['user', fx.tokens.aReader],
+    ['admin', fx.tokens.admin],
+  ]) {
+    await t(`${who} cannot DELETE from customers`, async () => {
+      const id = fx.data.a.customer2.id;
+      const res = await rest(`/customers?id=eq.${id}`, { token, method: 'DELETE' });
+      denied(res, 'DELETE is revoked at the grant level');
+      const [row] = await sql(`/customers?id=eq.${id}&select=id`);
+      assert(row?.id === id, 'the row must still be there');
+    });
+  }
+
+  await t('superuser cannot DELETE from audit_log', async () => {
+    const res = await rest('/audit_log?id=gt.0', {
+      token: fx.tokens.aSuper,
+      method: 'DELETE',
+    });
+    denied(res, 'the audit trail is append-only');
+  });
+}
+
+// ── 6. Soft delete, restore, derived values, challan reuse ──────────────────
+
+async function testSoftDelete() {
+  group('Soft-deleted rows vanish from lists, balances and reports');
+
+  const token = fx.tokens.aSuper;
+  const customerId = fx.data.a.customer.id;
+  const today = istToday();
+
+  const balance = async (tok = token) => {
+    const [row] = await rest(
+      `/v_customer_balances?customer_id=eq.${customerId}&select=opening_balance,total_billed,total_collected,outstanding`,
+      { token: tok },
+    ).then((r) => r.body ?? []);
+    return row;
+  };
+
+  const daySales = async () => {
+    const res = await rest(
+      `/v_daily_summary?day=eq.${today}&select=total_sales,total_collected`,
+      { token },
+    );
+    const row = (res.body ?? [])[0];
+    return {
+      sales: Number(row?.total_sales ?? 0),
+      collected: Number(row?.total_collected ?? 0),
+    };
+  };
+
+  const before = { balance: await balance(), day: await daySales() };
+
+  // A load for 2000, fully paid.
+  const created = await rpc(
+    'create_load',
+    {
+      p_customer_id: customerId,
+      p_truck_id: fx.data.a.truck.id,
+      p_product_id: fx.data.a.product.id,
+      p_quantity: 20,
+      p_rate: 100,
+      p_total_amount: 2000,
+      p_payment_status: 'credit',
+      p_payment_method: 'credit',
+      p_paid_amount: 0,
+    },
+    token,
+  );
+  assert(created.status < 300, `create_load failed: ${created.raw}`);
+  const load = created.row;
+  const challan = load.challan_number;
+
+  await t('create_load assigns a challan number in the LQ-YYYY-NNNN shape', () => {
+    assert(
+      /^LQ-\d{4}-\d{4}$/.test(challan),
+      `unexpected challan number: ${challan}`,
+    );
+  });
+
+  await t('create_load freezes the unit from the product', () => {
+    eq(load.unit, 'truckLoad', 'unit should be copied from the product');
+  });
+
+  const paid = await rpc(
+    'record_payment',
+    {
+      p_customer_id: customerId,
+      p_amount: 2000,
+      p_method: 'cash',
+      p_load_id: load.id,
+    },
+    token,
+  );
+  assert(paid.status < 300, `record_payment failed: ${paid.raw}`);
+
+  await t('record_payment flips the load to paid in the same transaction', async () => {
+    const [row] = await rest(`/loads?id=eq.${load.id}&select=payment_status,paid_amount`, {
+      token,
+    }).then((r) => r.body);
+    eq(row.payment_status, 'paid', 'payment_status');
+    close(row.paid_amount, 2000, 'paid_amount');
+  });
+
+  await t('balance reflects the load and the payment', async () => {
+    const b = await balance();
+    close(b.total_billed, Number(before.balance.total_billed) + 2000, 'total_billed');
+    close(b.total_collected, Number(before.balance.total_collected) + 2000, 'total_collected');
+  });
+
+  // ── soft delete ──
+  const deleted = await rpc('soft_delete_load', { p_id: load.id }, token);
+  assert(deleted.status < 300, `soft_delete_load failed: ${deleted.raw}`);
+
+  await t('a soft-deleted load disappears from the list', async () => {
+    const res = await rest(`/loads?id=eq.${load.id}&select=id`, { token });
+    eq(res.body, [], 'the load must not appear in a normal read');
+  });
+
+  await t('its payment is cascaded and also disappears', async () => {
+    const res = await rest(`/payments?load_id=eq.${load.id}&select=id`, { token });
+    eq(res.body, [], 'the linked payment must go with the load');
+  });
+
+  await t('the customer balance drops back to where it started', async () => {
+    const b = await balance();
+    close(b.total_billed, before.balance.total_billed, 'billed excludes deleted loads');
+    close(b.total_collected, before.balance.total_collected, 'collected excludes deleted payments');
+    close(b.outstanding, before.balance.outstanding, 'outstanding is back to the start');
+  });
+
+  await t('the daily summary excludes it', async () => {
+    const d = await daySales();
+    close(d.sales, before.day.sales, 'total_sales excludes deleted loads');
+    close(d.collected, before.day.collected, 'total_collected excludes deleted payments');
+  });
+
+  await t('sales_trend excludes it', async () => {
+    const res = await rpc('sales_trend', { p_days: 1 }, token);
+    const todayRow = (res.body ?? []).find((r) => r.day === today);
+    close(todayRow?.total ?? 0, before.day.sales, 'trend excludes deleted loads');
+  });
+
+  await t('not even an explicit deleted_at filter reveals it on the table', async () => {
+    // The regression this guards: permissive policies OR together, so an extra
+    // superuser-only "recently deleted" policy on the table made deleted rows
+    // visible to a plain select. Seeing them must require a different call.
+    const res = await rest(
+      `/loads?id=eq.${load.id}&deleted_at=not.is.null&select=id`,
+      { token },
+    );
+    eq(res.body, [], 'the tables expose live rows only, to every role');
+  });
+
+  await t('recently_deleted() shows it to the superuser, with its challan number', async () => {
+    const res = await rpc('recently_deleted', {}, token);
+    eq(res.status, 200, 'the RPC should succeed');
+    const row = (res.body ?? []).find((r) => r.record_id === load.id);
+    assert(row, 'the deleted load should be listed');
+    eq(row.entity, 'load', 'entity should match the restore_<entity> name');
+    eq(row.label, challan, 'it keeps its challan number');
+    eq(row.deleted_by, fx.users.aSuper.id, 'and records who deleted it');
+    eq(row.deleted_by_name, 'A Superuser', 'resolved to a name server-side');
+  });
+
+  await t('recently_deleted() is refused for a read-only user', async () => {
+    const res = await rpc('recently_deleted', {}, fx.tokens.aReader);
+    denied(res, 'recently deleted is superuser-only');
+  });
+
+  await t('recently_deleted() is refused for an admin', async () => {
+    const res = await rpc('recently_deleted', {}, fx.tokens.admin);
+    denied(res, 'an admin has no quarry, so no deleted rows either');
+  });
+
+  await t('recently_deleted() never crosses the tenant boundary', async () => {
+    const res = await rpc('recently_deleted', {}, fx.tokens.bSuper);
+    eq(res.status, 200, 'quarry B can call it');
+    const leaked = (res.body ?? []).filter((r) => r.record_id === load.id);
+    eq(leaked, [], "quarry B must not see quarry A's deleted rows");
+  });
+
+  await t('restore_payment refuses while its load is still deleted', async () => {
+    const [p] = await sql(`/payments?load_id=eq.${load.id}&select=id`);
+    const res = await rpc('restore_payment', { p_id: p.id }, token);
+    assert(res.status >= 400, 'should be refused');
+    assert(
+      /Restore the load first/i.test(res.body?.message ?? ''),
+      `expected a guiding message, got ${JSON.stringify(res.body)}`,
+    );
+  });
+
+  await t('the challan number is not reissued to the next load', async () => {
+    const next = await rpc(
+      'create_load',
+      {
+        p_customer_id: customerId,
+        p_truck_id: fx.data.a.truck.id,
+        p_product_id: fx.data.a.product.id,
+        p_quantity: 1,
+        p_rate: 100,
+        p_total_amount: 100,
+      },
+      token,
+    );
+    assert(next.status < 300, `create_load failed: ${next.raw}`);
+    assert(
+      next.row.challan_number !== challan,
+      `challan number ${challan} was reused after a soft delete`,
+    );
+  });
+
+  // ── restore ──
+  const restored = await rpc('restore_load', { p_id: load.id }, token);
+  assert(restored.status < 300, `restore_load failed: ${restored.raw}`);
+
+  await t('restore brings the load back', async () => {
+    const res = await rest(`/loads?id=eq.${load.id}&select=id,challan_number`, { token });
+    eq(res.body.length, 1, 'the load is visible again');
+    eq(res.body[0].challan_number, challan, 'with the same challan number');
+  });
+
+  await t('restore brings its payment back and re-syncs payment status', async () => {
+    const payments = await rest(`/payments?load_id=eq.${load.id}&select=id`, { token })
+      .then((r) => r.body);
+    eq(payments.length, 1, 'the cascaded payment is back');
+    eq(restored.row.payment_status, 'paid', 'the load is paid again, not credit');
+    close(restored.row.paid_amount, 2000, 'paid_amount is recomputed');
+  });
+
+  await t('soft-deleting the payment alone moves the load back to credit', async () => {
+    const [p] = await sql(`/payments?load_id=eq.${load.id}&deleted_at=is.null&select=id`);
+    const res = await rpc('soft_delete_payment', { p_id: p.id }, token);
+    assert(res.status < 300, `soft_delete_payment failed: ${res.raw}`);
+    const [row] = await rest(`/loads?id=eq.${load.id}&select=payment_status,paid_amount`, {
+      token,
+    }).then((r) => r.body);
+    eq(row.payment_status, 'credit', 'payment_status re-synced');
+    close(row.paid_amount, 0, 'paid_amount re-synced');
+
+    const back = await rpc('restore_payment', { p_id: p.id }, token);
+    assert(back.status < 300, `restore_payment failed: ${back.raw}`);
+    const [again] = await rest(`/loads?id=eq.${load.id}&select=payment_status`, {
+      token,
+    }).then((r) => r.body);
+    eq(again.payment_status, 'paid', 'and back to paid on restore');
+  });
+
+  fx.data.a.auditLoadId = load.id;
+}
+
+// ── 7. Audit log ────────────────────────────────────────────────────────────
+
+async function testAuditLog() {
+  group('Audit log is complete, append-only and tenant-isolated');
+
+  const token = fx.tokens.aSuper;
+  const loadId = fx.data.a.auditLoadId;
+
+  const actionsFor = async (recordId, tok = token) => {
+    const res = await rest(
+      `/audit_log?record_id=eq.${recordId}&select=action,table_name,actor_id,actor_name,quarry_id`,
+      { token: tok },
+    );
+    return res.body ?? [];
+  };
+
+  await t('insert, soft_delete and restore were all recorded for the load', async () => {
+    const rows = await actionsFor(loadId);
+    const actions = new Set(rows.map((r) => r.action));
+    for (const expected of ['insert', 'soft_delete', 'restore']) {
+      assert(actions.has(expected), `missing a ${expected} entry; saw ${[...actions]}`);
+    }
+  });
+
+  await t('the actor is the signed-in user, not something the client supplied', async () => {
+    const rows = await actionsFor(loadId);
+    const insert = rows.find((r) => r.action === 'insert');
+    eq(insert.actor_id, fx.users.aSuper.id, 'actor_id comes from auth.uid()');
+    eq(insert.actor_name, 'A Superuser', 'actor_name is denormalised from profiles');
+  });
+
+  await t('an ordinary update is recorded as update', async () => {
+    const res = await rest(`/customers?id=eq.${fx.data.a.customer2.id}`, {
+      token,
+      method: 'PATCH',
+      prefer: 'return=representation',
+      body: { address: 'Updated for the audit test' },
+    });
+    assert(res.status < 300 && res.body.length === 1, `update failed: ${res.raw}`);
+    const rows = await actionsFor(fx.data.a.customer2.id);
+    assert(
+      rows.some((r) => r.action === 'update'),
+      `expected an update entry, saw ${rows.map((r) => r.action)}`,
+    );
+  });
+
+  await t('every entry a superuser can read belongs to their own quarry', async () => {
+    const res = await rest('/audit_log?select=quarry_id', { token });
+    const foreign = (res.body ?? []).filter((r) => r.quarry_id !== fx.quarries.a.id);
+    eq(foreign.length, 0, 'the trail is tenant-isolated');
+  });
+
+  await t("A cannot read B's trail by filtering on B's quarry id", async () => {
+    const res = await rest(`/audit_log?quarry_id=eq.${fx.quarries.b.id}&select=id`, {
+      token,
+    });
+    eq(res.body, [], 'filtering does not get you across the tenant boundary');
+  });
+
+  await t('a read-only user sees nothing in the audit log', async () => {
+    const res = await rest('/audit_log?select=id', { token: fx.tokens.aReader });
+    eq(res.body, [], 'audit_log is superuser-only');
+  });
+
+  await t('an admin sees nothing in the audit log', async () => {
+    const res = await rest('/audit_log?select=id', { token: fx.tokens.admin });
+    eq(res.body, [], 'audit_log is not admin-readable');
+  });
+
+  await t('a superuser cannot UPDATE the audit log', async () => {
+    const [row] = await sql(
+      `/audit_log?quarry_id=eq.${fx.quarries.a.id}&select=id&limit=1`,
+    );
+    const res = await rest(`/audit_log?id=eq.${row.id}`, {
+      token,
+      method: 'PATCH',
+      body: { actor_name: 'Someone Else' },
+    });
+    denied(res, 'append-only means no UPDATE grant and no UPDATE policy');
+    const [after] = await sql(`/audit_log?id=eq.${row.id}&select=actor_name`);
+    assert(after.actor_name !== 'Someone Else', 'the entry must be unchanged');
+  });
+
+  await t('a superuser cannot INSERT a forged audit entry', async () => {
+    const res = await rest('/audit_log', {
+      token,
+      method: 'POST',
+      body: {
+        quarry_id: fx.quarries.a.id,
+        action: 'update',
+        table_name: 'loads',
+        record_id: loadId,
+        actor_name: 'Not Me',
+      },
+    });
+    denied(res, 'there is no INSERT policy or grant');
+  });
+}
+
+// ── 8. Deactivation bites immediately ───────────────────────────────────────
+
+async function testDeactivation() {
+  group('A deactivated user or quarry is rejected on the next request');
+
+  const token = fx.tokens.aDoomed;
+
+  await t('the doomed superuser can read while active', async () => {
+    const res = await rest('/customers?select=id', { token });
+    eq(res.status, 200, 'read should succeed');
+    assert(res.body.length > 0, 'and should return rows');
+  });
+
+  // Flip only profiles.is_active, with the service role. No ban, and crucially
+  // no call to admin_revoke_user_sessions — this is the "session revocation
+  // failed" case. The token below is still live and structurally valid.
+  await rest(`/profiles?id=eq.${fx.users.aDoomed.id}`, {
+    method: 'PATCH',
+    body: { is_active: false },
+  });
+
+  await t('the same live token immediately reads nothing', async () => {
+    const res = await rest('/customers?select=id', { token });
+    eq(res.status, 200, 'the request is accepted');
+    eq(res.body, [], 'but returns nothing — the helpers re-read is_active live');
+  });
+
+  await t('the token is still a valid, unexpired session', () => {
+    const c = claims(token);
+    assert(c.exp * 1000 > Date.now(), 'token has not expired, so the lockout is not just expiry');
+    eq(c.user_role, 'superuser', 'the stale claim still says superuser');
+  });
+
+  await t('every domain table is empty for the deactivated user', async () => {
+    for (const table of DOMAIN_TABLES) {
+      const res = await rest(`/${table}?select=id`, { token });
+      eq(res.body, [], `${table} must be empty`);
+    }
+  });
+
+  await t('the deactivated user cannot write', async () => {
+    const res = await rest('/customers', {
+      token,
+      method: 'POST',
+      body: { quarry_id: fx.quarries.a.id, name: 'Should Not Exist' },
+    });
+    denied(res, 'writes are refused too');
+  });
+
+  await t('the deactivated user cannot call a write RPC', async () => {
+    const res = await rpc(
+      'record_payment',
+      { p_customer_id: fx.data.a.customer.id, p_amount: 1, p_method: 'cash' },
+      token,
+    );
+    denied(res, 'require_superuser rejects an inactive profile');
+    assert(
+      /not active/i.test(res.body?.message ?? ''),
+      `expected the inactive message, got ${JSON.stringify(res.body)}`,
+    );
+  });
+
+  await t('the user can still read its own profile, to learn why', async () => {
+    const res = await rest('/profiles?select=id,is_active', { token });
+    eq(res.body.length, 1, 'own profile stays readable');
+    eq(res.body[0].is_active, false, 'so the app can say "your account is disabled"');
+  });
+
+  await t('reactivating restores access with the same token', async () => {
+    await rest(`/profiles?id=eq.${fx.users.aDoomed.id}`, {
+      method: 'PATCH',
+      body: { is_active: true },
+    });
+    const res = await rest('/customers?select=id', { token });
+    assert(res.body.length > 0, 'access comes back immediately');
+  });
+
+  // ── quarry level ──
+  const bToken = fx.tokens.bSuper;
+
+  await t('quarry B superuser can read while the quarry is active', async () => {
+    const res = await rest('/customers?select=id', { token: bToken });
+    assert(res.body.length > 0, 'should see quarry B customers');
+  });
+
+  await rest(`/quarries?id=eq.${fx.quarries.b.id}`, {
+    method: 'PATCH',
+    body: { is_active: false },
+  });
+
+  await t('deactivating the quarry empties every read for its users', async () => {
+    for (const table of DOMAIN_TABLES) {
+      const res = await rest(`/${table}?select=id`, { token: bToken });
+      eq(res.body, [], `${table} must be empty once the quarry is off`);
+    }
+  });
+
+  await t('and refuses their writes', async () => {
+    const res = await rpc(
+      'record_payment',
+      { p_customer_id: fx.data.b.customer.id, p_amount: 1, p_method: 'cash' },
+      bToken,
+    );
+    denied(res, 'an inactive quarry means no writes');
+  });
+
+  await t('their own quarry row stops being readable too', async () => {
+    const res = await rest('/quarries?select=id', { token: bToken });
+    eq(res.body, [], 'quarries select requires is_active');
+  });
+
+  await t('reactivating the quarry restores access', async () => {
+    await rest(`/quarries?id=eq.${fx.quarries.b.id}`, {
+      method: 'PATCH',
+      body: { is_active: true },
+    });
+    const res = await rest('/customers?select=id', { token: bToken });
+    assert(res.body.length > 0, 'access comes back');
+  });
+}
+
+// ── 9. Concurrency ──────────────────────────────────────────────────────────
+
+async function testConcurrentChallanNumbers() {
+  group('Concurrent create_load calls never share a challan number');
+
+  const token = fx.tokens.aSuper;
+  const N = 16;
+
+  const [counterBefore] = await sql(
+    `/quarry_counters?quarry_id=eq.${fx.quarries.a.id}&select=last_number`,
+  );
+
+  // allSettled, not all: a dropped socket in the local stack must not abort the
+  // suite, and it is a different thing from the database handing out a
+  // duplicate number. The two are reported separately below.
+  const settled = await Promise.allSettled(
+    Array.from({ length: N }, () =>
+      rpc(
+        'create_load',
+        {
+          p_customer_id: fx.data.a.customer.id,
+          p_truck_id: fx.data.a.truck.id,
+          p_product_id: fx.data.a.product.id,
+          p_quantity: 1,
+          p_rate: 10,
+          p_total_amount: 10,
+        },
+        token,
+      ),
+    ),
+  );
+
+  const dropped = settled.filter((s) => s.status === 'rejected');
+  const responses = settled
+    .filter((s) => s.status === 'fulfilled')
+    .map((s) => s.value);
+  const ok = responses.filter((r) => r.status < 300);
+
+  await t(`${N} create_load calls fired at once, none dropped by the transport`, () => {
+    eq(
+      dropped.length,
+      0,
+      `${dropped.length} request(s) never reached the server ` +
+        `(${dropped[0]?.reason?.message}). Not a challan-numbering failure — ` +
+        'the local stack refused connections. The assertions below still ran ' +
+        'against the calls that did land.',
+    );
+  });
+
+  await t('every call that reached the server succeeded', () => {
+    const bad = responses.filter((r) => r.status >= 300);
+    eq(bad.length, 0, `first failure: ${bad[0]?.status} ${bad[0]?.raw}`);
+  });
+
+  await t('no two concurrent loads share a challan number', () => {
+    assert(ok.length > 1, 'need at least two successes for this to mean anything');
+    const numbers = ok.map((r) => r.row?.challan_number);
+    eq(
+      new Set(numbers).size,
+      numbers.length,
+      `duplicates found in ${JSON.stringify(numbers)}`,
+    );
+  });
+
+  await t('the counter advanced by exactly the number of successes', async () => {
+    const [after] = await sql(
+      `/quarry_counters?quarry_id=eq.${fx.quarries.a.id}&select=last_number`,
+    );
+    eq(
+      Number(after.last_number) - Number(counterBefore.last_number),
+      ok.length,
+      'no numbers were skipped or issued twice',
+    );
+  });
+
+  await t('every challan number in the quarry is still unique', async () => {
+    const rows = await sql(
+      `/loads?quarry_id=eq.${fx.quarries.a.id}&select=challan_number`,
+    );
+    const numbers = rows.map((r) => r.challan_number);
+    eq(new Set(numbers).size, numbers.length, 'duplicate challan numbers exist');
+  });
+
+  await t('a client-supplied challan number is ignored', async () => {
+    const res = await rest('/loads', {
+      token,
+      method: 'POST',
+      prefer: 'return=representation',
+      body: {
+        quarry_id: fx.quarries.a.id,
+        customer_id: fx.data.a.customer.id,
+        truck_id: fx.data.a.truck.id,
+        product_id: fx.data.a.product.id,
+        quantity: 1,
+        unit: 'truckLoad',
+        rate: 10,
+        total_amount: 10,
+        challan_number: 'FORGED-0001',
+      },
+    });
+    assert(res.status < 300, `direct insert failed: ${res.raw}`);
+    const row = Array.isArray(res.body) ? res.body[0] : res.body;
+    assert(
+      row.challan_number !== 'FORGED-0001',
+      'the trigger must overwrite a client-supplied challan number',
+    );
+    assert(
+      /^LQ-\d{4}-\d{4}$/.test(row.challan_number),
+      `expected a generated number, got ${row.challan_number}`,
+    );
+  });
+}
+
+// ── 10. Edge Functions ──────────────────────────────────────────────────────
+
+async function testEdgeFunctions() {
+  group('Edge Functions: admin gate and compensating cleanup');
+
+  const invoke = (name, body, token) =>
+    http(`/functions/v1/${name}`, { token, method: 'POST', body });
+
+  let reachable = true;
+  try {
+    const probe = await invoke('list-quarries', {}, fx.tokens.admin);
+    reachable = probe.status !== 404;
+  } catch {
+    reachable = false;
+  }
+
+  if (!reachable) {
+    for (const name of [
+      'list-quarries is admin-only',
+      'create-quarry is admin-only',
+      'duplicate phone is refused and leaves no auth user',
+      'a drifted auth user is reported as a conflict',
+      'create-quarry rolls back when the first superuser fails',
+    ]) {
+      skip(name, 'run `supabase functions serve`');
+    }
+    return;
+  }
+
+  await t('list-quarries is admin-only', async () => {
+    const ok = await invoke('list-quarries', {}, fx.tokens.admin);
+    eq(ok.status, 200, 'admin should be allowed');
+    const names = (ok.body?.data?.quarries ?? []).map((q) => q.name);
+    assert(
+      names.includes(`${TAG}-A`) && names.includes(`${TAG}-B`),
+      'admin should see both test quarries',
+    );
+
+    for (const [who, token] of [
+      ['superuser', fx.tokens.aSuper],
+      ['user', fx.tokens.aReader],
+    ]) {
+      const res = await invoke('list-quarries', {}, token);
+      eq(res.status, 403, `${who} must be refused`);
+      eq(res.body?.error?.code, 'forbidden', 'with a forbidden code');
+    }
+  });
+
+  await t('create-quarry is admin-only', async () => {
+    const res = await invoke(
+      'create-quarry',
+      { name: `${TAG}-SHOULD-NOT-EXIST` },
+      fx.tokens.aSuper,
+    );
+    eq(res.status, 403, 'a superuser cannot create quarries');
+    const rows = await sql(`/quarries?name=eq.${TAG}-SHOULD-NOT-EXIST&select=id`);
+    eq(rows, [], 'and nothing was created');
+  });
+
+  await t('duplicate phone is refused and leaves no auth user', async () => {
+    const authBefore = (await listAuthUsers()).length;
+    const res = await invoke(
+      'create-user',
+      {
+        quarryId: fx.quarries.a.id,
+        name: 'Duplicate',
+        phone: fx.users.aReader.phone,
+        password: PASSWORD,
+        role: 'user',
+      },
+      fx.tokens.admin,
+    );
+    eq(res.status, 409, 'should be a conflict');
+    eq(res.body?.error?.code, 'conflict', 'with a conflict code');
+
+    const authAfter = (await listAuthUsers()).length;
+    eq(authAfter, authBefore, 'no auth user may be created on a refused request');
+
+    const profiles = await sql(
+      `/profiles?phone=eq.${fx.users.aReader.phone}&select=id`,
+    );
+    eq(profiles.length, 1, 'and still exactly one profile for that phone');
+  });
+
+  await t('a drifted auth user is reported as a conflict', async () => {
+    // An auth user with no profile: the state the compensating cleanup exists
+    // to prevent. Created here on purpose to prove create-user handles it
+    // instead of producing a second one.
+    const phone = nextPhone();
+    const orphanId = await createAuthUser(phone, 'Drifted');
+    try {
+      const res = await invoke(
+        'create-user',
+        {
+          quarryId: fx.quarries.a.id,
+          name: 'Drifted',
+          phone,
+          password: PASSWORD,
+          role: 'user',
+        },
+        fx.tokens.admin,
+      );
+      eq(res.status, 409, 'should be a conflict, not a 500');
+      const profiles = await sql(`/profiles?phone=eq.${phone}&select=id`);
+      eq(profiles, [], 'and no profile should have been created');
+      const matching = (await listAuthUsers()).filter(
+        (u) => u.email === `${phone}@laterite.app`,
+      );
+      eq(matching.length, 1, 'no duplicate auth user was made');
+    } finally {
+      await http(`/auth/v1/admin/users/${orphanId}`, { method: 'DELETE' });
+    }
+  });
+
+  await t('create-quarry rolls back when the first superuser fails', async () => {
+    const name = `${TAG}-ROLLBACK`;
+    const quarriesBefore = (await sql('/quarries?select=id')).length;
+    const authBefore = (await listAuthUsers()).length;
+
+    // The quarry insert succeeds, then createQuarryUser throws conflict on the
+    // duplicate phone. The quarry must not survive that.
+    const res = await invoke(
+      'create-quarry',
+      {
+        name,
+        firstSuperuser: {
+          name: 'Clashing Owner',
+          phone: fx.users.aSuper.phone,
+          password: PASSWORD,
+        },
+      },
+      fx.tokens.admin,
+    );
+
+    eq(res.status, 409, 'should surface the conflict');
+    const rows = await sql(`/quarries?name=eq.${name}&select=id`);
+    eq(rows, [], 'the half-made quarry must be gone');
+    eq(
+      (await sql('/quarries?select=id')).length,
+      quarriesBefore,
+      'quarry count unchanged',
+    );
+    eq((await listAuthUsers()).length, authBefore, 'auth user count unchanged');
+  });
+
+  await t('no auth user was left without a profile by this run', async () => {
+    const users = await listAuthUsers();
+    const profileIds = new Set(
+      (await sql('/profiles?select=id')).map((p) => p.id),
+    );
+    const newOrphans = users.filter(
+      (u) => !fx.authUsersBefore.has(u.id) && !profileIds.has(u.id),
+    );
+    eq(
+      newOrphans.map((u) => u.email),
+      [],
+      'every account created during this run has a profile',
+    );
+  });
+}
+
+// ── Main ────────────────────────────────────────────────────────────────────
+
+async function main() {
+  console.log(`# target ${URL_BASE}`);
+  await setUp();
+
+  await testClaims();
+  await testTenantIsolation();
+  await testReadOnlyUser();
+  await testAdminBlindness();
+  await testNoHardDelete();
+  await testSoftDelete();
+  await testAuditLog();
+  await testDeactivation();
+  await testConcurrentChallanNumbers();
+  await testEdgeFunctions();
+
+  console.log(`\n1..${counter}`);
+  console.log(
+    `# passed ${passed}  failed ${failed}  skipped ${skipped}`,
+  );
+
+  if (failures.length > 0) {
+    console.log('\n# failures:');
+    for (const f of failures) console.log(`#   ${f.name}`);
+  }
+}
+
+try {
+  await main();
+} catch (err) {
+  console.error(`\n# suite aborted: ${err?.message ?? err}`);
+  failed++;
+} finally {
+  try {
+    await tearDown();
+    console.log('# fixtures removed');
+  } catch (err) {
+    console.error(`# cleanup failed, fixtures tagged ${TAG} may remain: ${err?.message}`);
+  }
+}
+
+process.exit(failed > 0 ? 1 : 0);
