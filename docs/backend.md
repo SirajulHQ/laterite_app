@@ -664,6 +664,15 @@ row.
 | `reset-user-password` | `{ userId, password }`                                                                   | `{ userId, phone, tempPassword, sessionsRevoked }`                     |
 | `set-user-active`     | `{ userId, isActive }`                                                                   | `{ user, sessionsRevoked, warning }`                                   |
 
+### Admin screens (phase 4)
+
+The Flutter app's `admin` role (`lib/features/admin/`) calls all nine of the
+above through `supabase.functions.invoke` — never a direct table write, and
+the service-role key never leaves this backend. **MFA is not implemented in
+the app.** To require it for the admin account today, enrol a factor from the
+Dashboard (Authentication → Multi-Factor) against the existing bootstrap
+admin; there is no in-app enrolment flow yet.
+
 ### Decisions worth knowing
 
 **`create-quarry` seeds no products.** Each quarry enters its own list. The app

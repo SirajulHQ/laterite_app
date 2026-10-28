@@ -75,3 +75,28 @@ mixin ReadOnlyFormGuard<T extends StatefulWidget> on State<T> {
     });
   }
 }
+
+/// Same shape as [ReadOnlyFormGuard], for every admin screen (phase 4).
+/// Routing already only ever constructs these screens for an `admin`
+/// session (`SplashPage`/`LoginPage` send superuser/user to
+/// `MainNavigationPage` instead) — this is the second line of defence, the
+/// same role a per-form guard plays everywhere else in the app: it pops
+/// with a toast if somehow reached any other way (a missed call site, a
+/// future bug in routing), rather than trust that the first line never
+/// fails.
+mixin AdminOnlyGuard<T extends StatefulWidget> on State<T> {
+  bool _adminGuardChecked = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_adminGuardChecked) return;
+    _adminGuardChecked = true;
+    if (Permissions.of(context).isAdmin) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ToastificationHelper.showError(context, 'Admin access only');
+    });
+  }
+}
