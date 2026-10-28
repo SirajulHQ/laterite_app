@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
+import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/image_helper.dart';
@@ -54,7 +55,8 @@ class ExpenseDetailPage extends StatelessWidget {
                       context,
                       title: 'Delete expense?',
                       message:
-                          'This expense entry will be removed permanently.',
+                          'Delete this expense entry? '
+                          '$recentlyDeletedNote',
                     );
                     if (ok && context.mounted) {
                       await RepositoryScope.read(

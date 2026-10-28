@@ -199,6 +199,63 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Changes the signed-in user's password. The current password is
+  /// verified by actually re-authenticating with it — GoTrue's `updateUser`
+  /// never itself checks the old password, so a wrong "current password"
+  /// field would otherwise silently succeed and change the password anyway.
+  ///
+  /// Neither call here changes anything [AuthSession] holds (name, phone,
+  /// role, quarry) and `_session` is never touched, so the signed-in user
+  /// stays signed in with the same session throughout — `_authSubscription`
+  /// only clears `_session` on a GoTrue `signedOut` event, and neither
+  /// `signInWithPassword` nor `updateUser` emits one (the former emits
+  /// `signedIn`, deliberately not handled reactively — see the
+  /// constructor's comment; the latter emits `userUpdated`).
+  ///
+  /// This does not revoke the user's other signed-in devices. GoTrue does
+  /// not invalidate other refresh tokens when a password changes via
+  /// `updateUser` — only `reset-user-password` (admin-only, a service-role
+  /// Edge Function) does that, as a deliberate extra step this client has
+  /// no privilege to perform. A device already signed in elsewhere keeps
+  /// working, unaffected, after this call.
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final session = _session;
+    if (session == null) {
+      throw const AuthFailure('You are not signed in.');
+    }
+    final client = _client!;
+
+    try {
+      await client.auth.signInWithPassword(
+        email: syntheticEmailForPhone(session.phone),
+        password: currentPassword,
+      );
+    } on AuthException {
+      throw const AuthFailure('Current password is incorrect.');
+    } catch (error) {
+      if (_looksLikeNetworkError(error)) {
+        throw const AuthFailure('No internet connection. Please try again.');
+      }
+      throw const AuthFailure('Could not verify your current password.');
+    }
+
+    try {
+      await client.auth.updateUser(UserAttributes(password: newPassword));
+    } on AuthException catch (e) {
+      throw AuthFailure(e.message);
+    } catch (error) {
+      if (_looksLikeNetworkError(error)) {
+        throw const AuthFailure('No internet connection. Please try again.');
+      }
+      throw const AuthFailure(
+        'Could not update your password. Please try again.',
+      );
+    }
+  }
+
   bool _looksLikeNetworkError(Object error) {
     final text = error.toString().toLowerCase();
     return text.contains('socketexception') ||

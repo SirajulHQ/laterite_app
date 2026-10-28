@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/data/quarry_data_source.dart';
+import '../../activity_log/model/audit_log_entry.dart';
 import '../../customers/model/customer.dart';
 import '../../../core/enums/enums.dart';
 import '../model/load_entry.dart';
@@ -10,6 +11,7 @@ import '../../expenses/model/expense.dart';
 import '../../labour/model/labour.dart';
 import '../../payments/model/payment.dart';
 import '../../products/model/product.dart';
+import '../../recently_deleted/model/deleted_entry.dart';
 import '../../trucks/model/truck.dart';
 
 /// Single source of operational truth for the whole app.
@@ -530,6 +532,53 @@ class QuarryRepository extends ChangeNotifier {
 
   /// Combined salary + overtime payout across all labour.
   double get totalLabourPay => _labour.fold(0.0, (sum, l) => sum + l.totalPay);
+
+  // ── Recently deleted / restore / activity log (phase 3B) ────────────────
+  //
+  // Superuser-only, same as every other `_requireWrite()`-guarded method
+  // above — these aren't mutations, but they are gated the same way because
+  // only a superuser session should ever reach the screens that call them
+  // (the UI hides the entry points for everyone else; see
+  // `ReadOnlyFormGuard` on both screens for the second line of defence).
+
+  Future<List<DeletedEntry>> fetchRecentlyDeleted() async {
+    _requireWrite();
+    final rows = await _dataSource.recentlyDeleted();
+    return rows.map(DeletedEntry.fromRow).toList();
+  }
+
+  /// Restores one row previously returned by [fetchRecentlyDeleted].
+  /// [entity]/[recordId] come straight off that row ([DeletedEntry.entity],
+  /// [DeletedEntry.recordId]). A restore can cascade arbitrarily — a load
+  /// brings back its payments and recomputes payment status server-side, a
+  /// labour brings back its salary history, an expense's mirror trigger
+  /// un-deletes its linked salary payment — so rather than special-case
+  /// which collections each of the 8 entities might touch, this just
+  /// refetches everything afterwards via the same [_load] every session
+  /// start already uses. That is the only way to guarantee the dashboard,
+  /// balances and payment statuses are all correct in every cascade case,
+  /// and it is cheap enough for an action a superuser takes rarely.
+  Future<void> restoreEntity(String entity, String recordId) async {
+    _requireWrite();
+    await _dataSource.restore(entity, recordId);
+    await _load();
+  }
+
+  Future<List<AuditLogEntry>> fetchAuditLog({
+    required int limit,
+    required int offset,
+    String? tableName,
+    String? actorId,
+  }) async {
+    _requireWrite();
+    final rows = await _dataSource.readAuditLog(
+      limit: limit,
+      offset: offset,
+      tableName: tableName,
+      actorId: actorId,
+    );
+    return rows.map(AuditLogEntry.fromRow).toList();
+  }
 
   // ── Derived values ───────────────────────────────────────────────────────
 

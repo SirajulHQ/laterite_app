@@ -187,4 +187,32 @@ class RemoteDataSource implements QuarryDataSource {
   Future<void> softDelete(QuarryCollection collection, String id) {
     throw UnimplementedError('RemoteDataSource.softDelete is not implemented.');
   }
+
+  // ── Phase 3B: recently deleted, restore, audit log ──────────────────────
+  // Same situation as the server-authoritative operations above: stubbed
+  // only to satisfy the interface, never activated.
+
+  @override
+  Future<List<Map<String, dynamic>>> recentlyDeleted() {
+    throw UnimplementedError(
+      'RemoteDataSource.recentlyDeleted is not implemented.',
+    );
+  }
+
+  @override
+  Future<void> restore(String entity, String id) {
+    throw UnimplementedError('RemoteDataSource.restore is not implemented.');
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readAuditLog({
+    required int limit,
+    required int offset,
+    String? tableName,
+    String? actorId,
+  }) {
+    throw UnimplementedError(
+      'RemoteDataSource.readAuditLog is not implemented.',
+    );
+  }
 }

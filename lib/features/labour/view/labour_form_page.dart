@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
@@ -81,10 +82,15 @@ class _LabourFormPageState extends State<LabourFormPage>
   }
 
   Future<void> _delete() async {
+    final payments = widget.labour!.payments;
     final ok = await confirmDialog(
       context,
       title: 'Delete labour?',
-      message: 'This removes "${widget.labour!.name}".',
+      message: payments.isNotEmpty
+          ? 'Delete "${widget.labour!.name}"? Their ${payments.length} '
+                'salary payment(s) will go with them until restored. '
+                '$recentlyDeletedNote'
+          : 'Delete "${widget.labour!.name}"? $recentlyDeletedNote',
     );
     if (!ok || !mounted || _submitting) return;
     setState(() => _submitting = true);

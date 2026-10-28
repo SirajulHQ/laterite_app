@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
+import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
@@ -250,9 +251,10 @@ class PaymentsPage extends StatelessWidget {
                           context,
                           title: 'Delete payment?',
                           message:
-                              'This removes ${Fmt.money(p.amount)} received from '
-                              '${customer?.name ?? 'this customer'}. Their '
-                              'outstanding balance will increase accordingly.',
+                              'Delete the ${Fmt.money(p.amount)} payment from '
+                              '${customer?.name ?? 'this customer'}? Their '
+                              'outstanding balance will increase accordingly. '
+                              '$recentlyDeletedNote',
                         ),
                         onDismissed: (_) async {
                           // Dismissible has already animated the row away by

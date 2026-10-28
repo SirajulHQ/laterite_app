@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/apptheme/apptheme.dart';
+import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
@@ -236,7 +237,7 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
     final ok = await confirmDialog(
       context,
       title: 'Delete expense?',
-      message: 'This expense entry will be removed permanently.',
+      message: 'Delete this expense entry? $recentlyDeletedNote',
     );
     if (!ok || !mounted || _submitting) return;
     setState(() => _submitting = true);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/enums/enums.dart';
+import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
@@ -91,9 +92,10 @@ class _ProductFormPageState extends State<ProductFormPage>
       context,
       title: 'Delete product?',
       message:
-          'This removes "${widget.product!.name}". Past loads keep their own '
-          'recorded material name and rate. Consider marking it inactive '
-          'instead if you may sell it again.',
+          'Delete "${widget.product!.name}"? Past loads keep their own '
+          'recorded material name and rate, so this is safe even with sales '
+          'history. Consider marking it inactive instead if you may sell it '
+          'again. $recentlyDeletedNote',
     );
     if (!ok || !mounted || _submitting) return;
     setState(() => _submitting = true);

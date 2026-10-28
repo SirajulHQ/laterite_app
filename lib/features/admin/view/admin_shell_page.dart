@@ -4,6 +4,7 @@ import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/controller/auth_scope.dart';
+import '../../auth/view/change_password_page.dart';
 import '../../auth/view/login_page.dart' show LoginPage;
 
 /// Placeholder landing page for the `admin` role.
@@ -60,6 +61,14 @@ class AdminShellPage extends StatelessWidget {
                 ),
               ),
               SizedBox(height: (Dimensions.height20 * 1.2)),
+              OutlinedButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ChangePasswordPage()),
+                ),
+                child: const Text('Change password'),
+              ),
+              SizedBox(height: (Dimensions.height10 * 0.8)),
               OutlinedButton(
                 onPressed: () => _logout(context),
                 child: const Text('Log out'),

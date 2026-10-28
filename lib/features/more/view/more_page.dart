@@ -5,15 +5,20 @@ import '../../../core/apptheme/theme_controller.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../activity_log/view/activity_log_page.dart';
 import '../../auth/controller/auth_scope.dart';
 import '../../auth/model/auth_session.dart';
+import '../../auth/model/permissions.dart';
+import '../../auth/view/change_password_page.dart';
 import '../../auth/view/login_page.dart';
 import '../../expenses/view/expenses_page.dart';
 import '../../labour/view/labour_page.dart';
 import '../../payments/view/payments_page.dart';
 import '../../products/view/products_page.dart';
+import '../../recently_deleted/view/recently_deleted_page.dart';
 import '../../reports/view/reports_page.dart';
 import '../../trucks/view/trucks_page.dart';
+import 'export_data.dart';
 
 /// The "More" tab: business header, appearance control, and links to the
 /// secondary modules that don't have a dedicated bottom-bar slot.
@@ -23,42 +28,73 @@ class MorePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final canWrite = Permissions.of(context).canWrite;
     final items = <_MoreItem>[
       _MoreItem(
         'Trucks & Drivers',
         'Reusable truck records',
         Icons.local_shipping_outlined,
-        () => const TrucksPage(),
+        builder: () => const TrucksPage(),
       ),
       _MoreItem(
         'Products / Quality',
         'Rates & measurement units',
         Icons.category_outlined,
-        () => const ProductsPage(),
+        builder: () => const ProductsPage(),
       ),
       _MoreItem(
         'Payments',
         'All collections',
         Icons.payments_outlined,
-        () => const PaymentsPage(),
+        builder: () => const PaymentsPage(),
       ),
       _MoreItem(
         'Expenses',
         'Fuel, spares, tipper, JCB & more',
         Icons.account_balance_wallet_outlined,
-        () => const ExpensesPage(),
+        builder: () => const ExpensesPage(),
       ),
       _MoreItem(
         'Labour',
         'Workers, salary & overtime',
         Icons.engineering_outlined,
-        () => const LabourPage(),
+        builder: () => const LabourPage(),
       ),
       _MoreItem(
         'Daily Report',
         'Sales, product & payment mix',
         Icons.bar_chart_outlined,
-        () => const ReportsPage(),
+        builder: () => const ReportsPage(),
+      ),
+      // Superuser-only. Hidden here (first line of defence) and also
+      // self-guarded (ReadOnlyFormGuard, second line) — see each page.
+      if (canWrite) ...[
+        _MoreItem(
+          'Recently Deleted',
+          'Restore anything removed in the last 30 days',
+          Icons.restore_from_trash_outlined,
+          builder: () => const RecentlyDeletedPage(),
+        ),
+        _MoreItem(
+          'Activity Log',
+          'Who changed what, and when',
+          Icons.receipt_long_outlined,
+          builder: () => const ActivityLogPage(),
+        ),
+        _MoreItem(
+          'Export My Data',
+          'One CSV per record type, shared from this device',
+          Icons.ios_share_outlined,
+          onTap: exportQuarryDataAsCsv,
+        ),
+      ],
+      // Every signed-in role gets this — admin reaches the same page from
+      // AdminShellPage, which never shows this list at all.
+      _MoreItem(
+        'Change Password',
+        'Update your sign-in password',
+        Icons.password_outlined,
+        builder: () => const ChangePasswordPage(),
       ),
     ];
 
@@ -94,10 +130,17 @@ class MorePage extends StatelessWidget {
                 borderRadius: BorderRadius.circular(
                   (Dimensions.radius15 * 0.933333),
                 ),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => item.builder()),
-                ),
+                onTap: () {
+                  final onTap = item.onTap;
+                  if (onTap != null) {
+                    onTap(context);
+                    return;
+                  }
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => item.builder!()),
+                  );
+                },
                 child: Container(
                   padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
                   decoration: BoxDecoration(
@@ -402,9 +445,21 @@ class _AppearanceCard extends StatelessWidget {
 }
 
 class _MoreItem {
-  _MoreItem(this.title, this.subtitle, this.icon, this.builder);
+  _MoreItem(this.title, this.subtitle, this.icon, {this.builder, this.onTap})
+    : assert(
+        (builder == null) != (onTap == null),
+        'Provide exactly one of builder (navigates to a page) or onTap (a '
+        'direct action, e.g. export) — never both, never neither.',
+      );
+
   final String title;
   final String subtitle;
   final IconData icon;
-  final Widget Function() builder;
+
+  /// Navigates to the returned page. Mutually exclusive with [onTap].
+  final Widget Function()? builder;
+
+  /// Runs directly instead of navigating anywhere (e.g. "Export my data",
+  /// which just shares some files). Mutually exclusive with [builder].
+  final void Function(BuildContext)? onTap;
 }

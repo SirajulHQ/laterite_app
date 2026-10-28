@@ -239,6 +239,32 @@ class LocalDataSource implements QuarryDataSource {
     await writeLabour(labourList);
   }
 
+  // ── Phase 3B: recently deleted, restore, audit log ──────────────────────
+  //
+  // Local storage's own [softDelete] (below) is a real, immediate removal —
+  // there is no `deleted_at`/retention concept to read back, and nothing was
+  // ever audit-logged. These three mirror that: nothing to show, nothing to
+  // restore.
+
+  @override
+  Future<List<Map<String, dynamic>>> recentlyDeleted() async => const [];
+
+  @override
+  Future<void> restore(String entity, String id) async {
+    throw UnsupportedError(
+      'Recently deleted / restore is not available for local storage — '
+      'local deletes are immediate and keep no retained copy.',
+    );
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readAuditLog({
+    required int limit,
+    required int offset,
+    String? tableName,
+    String? actorId,
+  }) async => const [];
+
   /// Local storage has no audit trail and no cascading foreign keys, so this
   /// performs the real removal directly — including, for a load, dropping its
   /// linked payments, which is what `QuarryRepository.deleteLoad` relied on

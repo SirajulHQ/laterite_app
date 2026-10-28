@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
@@ -54,9 +55,10 @@ class TruckDetailPage extends StatelessWidget {
                       context,
                       title: 'Delete truck?',
                       message: loads.isNotEmpty
-                          ? 'This removes "${truck.number}". Its ${loads.length} '
-                                'load(s) will remain in records but show no truck.'
-                          : 'This removes "${truck.number}".',
+                          ? 'Delete "${truck.number}"? Its ${loads.length} '
+                                'load(s) will show no truck until restored. '
+                                '$recentlyDeletedNote'
+                          : 'Delete "${truck.number}"? $recentlyDeletedNote',
                     );
                     if (!ok || !context.mounted) return;
                     try {

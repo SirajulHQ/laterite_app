@@ -93,6 +93,42 @@ abstract class QuarryDataSource {
   /// should be told to delete the expense instead.
   Future<void> deleteLabourPayment(String labourId, String paymentId);
 
+  // ── Phase 3B: recently deleted, restore, audit log ──────────────────────
+
+  /// Rows soft-deleted within the retention window, across every entity —
+  /// one call, pre-formatted server-side (label/detail/who/when), backing
+  /// the Recently Deleted screen. Each raw row's `entity` key names the
+  /// entity to pass to [restore]. Superuser-only; a local/offline source has
+  /// no soft-delete retention of its own (its [softDelete] is a real,
+  /// immediate removal — see `LocalDataSource`), so it returns an empty list
+  /// rather than fabricate one.
+  Future<List<Map<String, dynamic>>> recentlyDeleted();
+
+  /// Restores a single row previously returned by [recentlyDeleted].
+  /// [entity] is that row's `entity` value (singular: `product`, `customer`,
+  /// `truck`, `labour`, `load`, `payment`, `expense`, `salary_payment`), not
+  /// the plural table name. The server decides success or refusal (outside
+  /// the 30-day window, a load still deleted under a payment, a salary
+  /// payment mirrored from an expense, ...) and that refusal's own message is
+  /// what the caller should show — see `SupabaseDataSource._throwRpcError`.
+  /// Cascades (a restored load's payments, a restored labour's salary
+  /// history) are the server's responsibility, not this method's — the
+  /// caller is expected to refetch collections afterwards rather than infer
+  /// what changed. A local/offline source never has anything to restore (see
+  /// [recentlyDeleted]) and throws [UnsupportedError] if called anyway.
+  Future<void> restore(String entity, String id);
+
+  /// A page of the quarry's audit log, newest first. [tableName]/[actorId]
+  /// filter server-side when given (cheap — both are indexed/narrow
+  /// equality filters), never client-side on a full scan. Superuser-only. A
+  /// local/offline source keeps no audit trail and returns an empty list.
+  Future<List<Map<String, dynamic>>> readAuditLog({
+    required int limit,
+    required int offset,
+    String? tableName,
+    String? actorId,
+  });
+
   /// Soft-deletes a single row from [collection].
   ///
   /// This is a dedicated operation rather than something inferred from a

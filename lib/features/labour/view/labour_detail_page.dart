@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/apptheme/apptheme.dart';
+import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
@@ -222,8 +223,8 @@ class _PaymentRow extends StatelessWidget {
                 context,
                 title: 'Delete payment?',
                 message:
-                    'Remove the ${Fmt.money(payment.amount)} payment from '
-                    'history.',
+                    'Delete the ${Fmt.money(payment.amount)} payment from '
+                    'history? $recentlyDeletedNote',
               );
               if (!ok || !context.mounted) return;
               try {

@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../utils/error_helper.dart';
 import 'quarry_data_source.dart';
 import 'supabase_mapper.dart';
 
@@ -299,11 +300,16 @@ class SupabaseDataSource implements QuarryDataSource {
   /// not available in this quarry", "This salary payment comes from a salary
   /// expense. Delete the expense instead."). Surfaced as-is rather than a raw
   /// `PostgrestException` dump, so it reaches the UI as something a quarry
-  /// owner can act on.
+  /// owner can act on. Falls back to [knownPostgrestErrorMessages] — shared
+  /// with `friendlyErrorMessage` — for the rare case where `.message` itself
+  /// is empty.
   Never _throwRpcError(PostgrestException e) {
     final message = e.message.trim();
     throw StateError(
-      message.isNotEmpty ? message : 'Request was rejected (${e.code}).',
+      message.isNotEmpty
+          ? message
+          : (knownPostgrestErrorMessages[e.code] ??
+                'Request was rejected (${e.code}).'),
     );
   }
 
@@ -371,6 +377,47 @@ class SupabaseDataSource implements QuarryDataSource {
     } on PostgrestException catch (e) {
       _throwRpcError(e);
     }
+  }
+
+  // ── Phase 3B: recently deleted, restore, audit log ──────────────────────
+
+  @override
+  Future<List<Map<String, dynamic>>> recentlyDeleted() async {
+    try {
+      final result = await _client.rpc('recently_deleted');
+      return (result as List)
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList();
+    } on PostgrestException catch (e) {
+      _throwRpcError(e);
+    }
+  }
+
+  @override
+  Future<void> restore(String entity, String id) async {
+    try {
+      await _client.rpc('restore_$entity', params: {'p_id': id});
+    } on PostgrestException catch (e) {
+      _throwRpcError(e);
+    }
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readAuditLog({
+    required int limit,
+    required int offset,
+    String? tableName,
+    String? actorId,
+  }) async {
+    var query = _client.from('audit_log').select();
+    if (tableName != null) query = query.eq('table_name', tableName);
+    if (actorId != null) query = query.eq('actor_id', actorId);
+    final rows = await query
+        .order('created_at', ascending: false)
+        .range(offset, offset + limit - 1);
+    return (rows as List)
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
   }
 
   @override

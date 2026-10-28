@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
@@ -83,10 +84,11 @@ class CustomerDetailPage extends StatelessWidget {
                       context,
                       title: 'Delete customer?',
                       message: hasHistory
-                          ? 'This removes "${customer.name}". Their ${loads.length} '
-                                'load(s) and ${payments.length} payment(s) will remain '
-                                'in records but show no customer.'
-                          : 'This removes "${customer.name}".',
+                          ? 'Delete "${customer.name}"? Their ${loads.length} '
+                                'load(s) and ${payments.length} payment(s) will '
+                                'show no customer until restored. '
+                                '$recentlyDeletedNote'
+                          : 'Delete "${customer.name}"? $recentlyDeletedNote',
                     );
                     if (!ok || !context.mounted) return;
                     try {

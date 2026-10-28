@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
+import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
@@ -56,8 +57,8 @@ class LoadDetailPage extends StatelessWidget {
                       context,
                       title: 'Delete load?',
                       message:
-                          'This removes the load and any payment collected '
-                          'at loading.',
+                          'Delete this load? $loadPaymentsCascadeNote '
+                          '$recentlyDeletedNote',
                     );
                     if (!ok || !context.mounted) return;
                     try {
