@@ -777,13 +777,105 @@ service-role key ever reaches a repo or a build, rotate it immediately.
 ## 12. Backups
 
 Pro keeps **7 days of daily backups**, taken by Supabase and restorable from the
-dashboard. On top of that, phase 5 adds our own encrypted daily export to
-storage outside Supabase, because a Supabase-side problem (account loss,
-accidental project deletion, a bad migration pushed to prod) is exactly the case
-their own backups cover least well.
+dashboard (same project only — see `docs/restore.md`'s "Restoring from a
+Supabase Pro daily backup" section). On top of that, phase 5 adds our own
+encrypted daily export to storage outside Supabase, because a Supabase-side
+problem (account loss, accidental project deletion, a bad migration pushed to
+prod) is exactly the case their own backups cover least well — if the account
+or project itself is gone, there is no dashboard left to click "restore" in.
+
+### What is backed up
+
+`.github/workflows/backup.yml` runs `pg_dump` directly against the hosted
+project (Session pooler, port 5432 — the IPv4-compatible connection string
+GitHub's runners need; Dashboard → Connect → "Session pooler" tab) once a
+day:
+
+| Scope                           | What                | Why                                                                                                                                                                                                                                       |
+| ------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `public` schema                 | schema **and** data | every table, view, RPC, RLS policy, trigger, grant this app owns — the operational data and everything that protects it                                                                                                                   |
+| `private` schema                | schema **and** data | the RLS helper functions (`require_superuser()`, `current_quarry_id()`, ...) that `public`'s policies and RPCs call directly — without these, restoring `public` alone leaves every policy and RPC referencing functions that don't exist |
+| `auth.users`, `auth.identities` | data only           | phone, hashed password, identity linking — so logins survive a restore                                                                                                                                                                    |
+
+**Deliberately excluded**, and why: every other schema in the project is
+Supabase-managed, not ours — `storage`, `extensions`, `graphql`,
+`graphql_public`, `vault`, `pgsodium`, `realtime`, `supabase_functions`,
+`supabase_migrations`, `net`, `pgbouncer` (the exact list is printed by the
+workflow's own `information_schema.schemata` query every run, so this is
+never a stale, point-in-time guess). None of them hold anything this app
+wrote: there are no Storage buckets in use (see "Known gaps" above), no
+`pg_net`/`pg_cron`/Vault usage anywhere in the migrations, and no custom
+Postgres roles. Restoring platform-managed schemas into a _different_ project
+risks corrupting its own plumbing rather than helping. `auth`'s other tables
+— `sessions`, `refresh_tokens`, `mfa_*`, `flow_state`, `one_time_tokens` — are
+live session/security state, not data worth keeping: restoring an old,
+since-revoked refresh token into a new project would make it valid again,
+which is a security regression dressed up as a backup feature. Everyone
+re-authenticates after a real disaster restore regardless.
+
+The client version matters: an older `pg_dump` than the server can silently
+fail to dump newer catalog features. The workflow detects the server's
+version first and installs the matching major-version client from the
+official PGDG apt repository before dumping — never trusts whatever client
+version the runner image happens to ship.
+
+### Encryption, storage, retention
+
+- Encrypted with [`age`](https://github.com/FiloSottile/age) (public-key)
+  immediately after gzip, before the file ever leaves the GitHub Actions
+  runner. Only the **public** key lives in a GitHub secret; the private key
+  is offline (password manager + one offline copy) and never touches this
+  repository, this project, or any CI log. Losing it means losing every
+  backup — there is no recovery path around that, by design.
+- Stored outside Supabase, in an S3-compatible bucket (Cloudflare R2 by
+  default — free 10 GB, zero egress fees, which matters when a restore drill
+  downloads a file back). The **bucket is private** and the API token used
+  to reach it is scoped to that one bucket only. The endpoint is configurable
+  (`S3_ENDPOINT_URL`), so swapping to any other S3-compatible provider needs
+  no workflow changes, only different secret values.
+- Filenames: `laterite-<UTC timestamp>.sql.gz.age`, e.g.
+  `laterite-2026-10-29T0000Z.sql.gz.age`.
+- Retention (`scripts/backup/prune-backups.mjs`, run with `--apply` only by
+  the CI workflow — a plain run without flags is always a dry run): the 30
+  most recent daily files, plus the 12 most recent first-of-month files.
+  Never deletes anything when fewer than 3 backups exist, and never deletes
+  the single newest file under any circumstance — both checked explicitly in
+  code, not just implied by the retention math.
+
+### Alerts
+
+- GitHub's own failure email on any workflow failure (default behaviour for
+  the repo owner — no extra setup).
+- A **dead-man's-switch** via [healthchecks.io](https://healthchecks.io): the
+  workflow pings a check URL after a successful upload is verified, and
+  separately pings `<url>/fail` immediately if any step in the job fails
+  (connection refused, project paused, dump too small, upload failed, ...) —
+  faster than waiting for the timeout below. healthchecks.io itself alerts by
+  email if **no ping arrives within 36 hours**, which is the case a workflow
+  failure email cannot cover: a run that never starts (schedule misfires,
+  GitHub outage, the workflow file itself breaks) cannot report its own
+  absence from inside the job.
+- If the dump step fails because the project is paused (free-tier projects
+  pause after a week of inactivity) or unreachable, the log says so
+  explicitly rather than failing on an unexplained `psql` error.
+
+### Key rotation
+
+Rotating the age keypair: generate a new one, update the
+`BACKUP_AGE_PUBLIC_KEY` GitHub secret, and keep the **old private key**
+until every backup encrypted with the old public key has aged out of
+retention (13 months covers the longest-lived monthly file) — otherwise
+those older files become permanently unreadable the moment the old key is
+discarded. Rotating the R2/S3 API token or the `SUPABASE_DB_URL` password:
+generate the new credential first, update the GitHub secret, confirm the
+next scheduled or manual run succeeds, then revoke the old credential — in
+that order, so there is never a window with no working credential at all.
+
+### When PITR would be worth it
 
 PITR is a paid add-on and is deliberately **not** enabled — it would blow the
-Rs 0–100/month budget. It becomes worth revisiting when either is true:
+Rs 0–100/month budget this phase targets. It becomes worth revisiting when
+either is true:
 
 - the quarry is busy enough that a day of re-entry is more than a few hours of
   work, or
@@ -791,8 +883,21 @@ Rs 0–100/month budget. It becomes worth revisiting when either is true:
   given to drivers, so a lost day means a ledger that cannot be reconstructed
   from paper.
 
-Until then the exposure is "up to 24 hours of entries", recovered by re-keying
-from the challan book.
+Until then the exposure is "up to 24 hours of entries since the last daily
+export", recovered by re-keying from the challan book.
+
+### Before the first real quarry
+
+- [ ] Upgrade the project to Pro (daily Supabase-side backups; free-tier
+      projects also pause after inactivity, which would otherwise stop both
+      the app and this backup job).
+- [ ] Confirm Supabase's own daily backups are appearing: Dashboard →
+      Database → Backups.
+- [ ] Confirm this workflow has run at least once successfully
+      (`.github/workflows/backup.yml`, Actions tab) and that the
+      healthchecks.io check shows **green/up**, not just "no alert yet".
+- [ ] Confirm at least one restore drill (`docs/restore.md`) has been run
+      and logged.
 
 ---
 
