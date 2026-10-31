@@ -1,0 +1,251 @@
+name: Database backup
+
+# Daily encrypted off-Supabase export — see docs/backend.md §12 and
+# docs/restore.md. Runs on a schedule and on demand; never on push/PR
+# (unlike Supabase's own sample workflow) — this one uploads to external
+# storage rather than committing the dump into the repo, so there is no
+# reason to run it on every change.
+#
+# Secrets used (set in GitHub: Settings > Secrets and variables > Actions —
+# typed in by the repo owner, never pasted into chat, never committed):
+#   SUPABASE_DB_URL         Session pooler connection string (port 5432).
+#                           Dashboard > Connect > "Session pooler" tab.
+#   BACKUP_AGE_PUBLIC_KEY   age public key (age1...). The matching private
+#                           key stays offline — see docs/restore.md.
+#   S3_ENDPOINT_URL         e.g. https://<account_id>.r2.cloudflarestorage.com
+#                           for Cloudflare R2, or any other S3-compatible
+#                           endpoint.
+#   S3_BUCKET               bucket name (private; scoped API token only).
+#   S3_ACCESS_KEY_ID
+#   S3_SECRET_ACCESS_KEY
+#   HEALTHCHECKS_PING_URL   dead-man's-switch ping URL (healthchecks.io).
+#
+# Non-secret repo Variable (Settings > Secrets and variables > Actions >
+# Variables — not Secrets, it isn't sensitive):
+#   S3_REGION               The bucket's region string, e.g. "eu-central-003"
+#                           for a Backblaze B2 bucket. Required for providers
+#                           whose S3-compatible signing actually checks the
+#                           region (B2 does). Defaults to "auto" if unset,
+#                           which is what Cloudflare R2 specifically expects
+#                           instead of a real region name.
+#
+# None of these are ever echoed. No step uses `set -x`. Secrets are always
+# read from `env:`, never interpolated directly into a `run:` string.
+
+on:
+  schedule:
+    # 20:30 UTC = 02:00 IST — a quiet hour for a single small quarry's data.
+    - cron: "30 20 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_AGE_PUBLIC_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+      S3_ENDPOINT_URL: ${{ secrets.S3_ENDPOINT_URL }}
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      # "auto" is correct for Cloudflare R2. Backblaze B2 (and most other
+      # S3-compatible providers) check the region as part of request
+      # signing, so it has to be the bucket's real region there — set the
+      # S3_REGION repo Variable to override the "auto" default.
+      AWS_DEFAULT_REGION: ${{ vars.S3_REGION || 'auto' }}
+      HEALTHCHECKS_PING_URL: ${{ secrets.HEALTHCHECKS_PING_URL }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node (for the retention script)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install age
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age
+          age --version
+
+      - name: Confirm required secrets are set
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -z "${SUPABASE_DB_URL:-}" ] && missing+=("SUPABASE_DB_URL")
+          [ -z "${BACKUP_AGE_PUBLIC_KEY:-}" ] && missing+=("BACKUP_AGE_PUBLIC_KEY")
+          [ -z "${S3_ENDPOINT_URL:-}" ] && missing+=("S3_ENDPOINT_URL")
+          [ -z "${S3_BUCKET:-}" ] && missing+=("S3_BUCKET")
+          [ -z "${AWS_ACCESS_KEY_ID:-}" ] && missing+=("S3_ACCESS_KEY_ID")
+          [ -z "${AWS_SECRET_ACCESS_KEY:-}" ] && missing+=("S3_SECRET_ACCESS_KEY")
+          [ -z "${HEALTHCHECKS_PING_URL:-}" ] && missing+=("HEALTHCHECKS_PING_URL")
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing required secret(s): ${missing[*]}"
+            exit 1
+          fi
+          echo "All required secrets are present (values not shown)."
+
+      # pg_dump must not be older than the server — an older client can
+      # silently fail to dump newer catalog features. This connects with
+      # whatever psql the runner image already ships (new enough for a
+      # trivial SELECT regardless of server version), reads the server's own
+      # reported version, then installs the *matching major version* client
+      # from the official PGDG apt repository — never assumes the runner
+      # image's preinstalled client is new enough.
+      - name: Detect server version and install matching pg_dump
+        id: pgversion
+        run: |
+          set -euo pipefail
+          # The runner image normally ships a psql already; this is only a
+          # fallback so the version-detection query below never depends on
+          # that being true forever.
+          command -v psql >/dev/null 2>&1 || sudo apt-get install -y -qq postgresql-client
+
+          server_version_full="$(psql "$SUPABASE_DB_URL" -At -c 'show server_version;' 2>/tmp/psql_err)" || {
+            echo "::error::Could not connect to the database to detect its version."
+            echo "This usually means the project is paused (free-tier projects pause after a week of inactivity) or the connection string has changed."
+            echo "Check Dashboard > Project Settings > Database, and Dashboard > Project Settings > General for the project's paused/active status."
+            cat /tmp/psql_err || true
+            exit 1
+          }
+          server_major="$(psql "$SUPABASE_DB_URL" -At -c "show server_version_num;" | cut -c1-2)"
+          echo "Server reports: PostgreSQL $server_version_full (major $server_major)"
+
+          sudo apt-get install -y -qq wget gnupg lsb-release
+          wget --quiet -O - https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
+          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "postgresql-client-${server_major}"
+
+          pg_dump_bin="/usr/lib/postgresql/${server_major}/bin/pg_dump"
+          echo "pg_dump installed: $("$pg_dump_bin" --version)"
+          echo "pg_dump_bin=$pg_dump_bin" >> "$GITHUB_OUTPUT"
+
+      - name: Dump auth.users + auth.identities (data only)
+        run: |
+          set -euo pipefail
+          "${{ steps.pgversion.outputs.pg_dump_bin }}" "$SUPABASE_DB_URL" \
+            --table=auth.users --table=auth.identities \
+            --data-only --no-owner --no-privileges \
+            -f auth_data.sql
+          test -s auth_data.sql
+
+      # public + private: full schema (tables, views, RPCs, RLS policies,
+      # triggers, grants) and data. `private` holds the RLS helper functions
+      # and RPC dependencies (private.require_superuser(),
+      # private.current_quarry_id(), ...) that public's policies and RPCs
+      # call directly — without it, restoring `public` alone would leave
+      # every policy and RPC referencing functions that do not exist.
+      #
+      # Deliberately NOT dumped (confirmed by grepping every migration for
+      # CREATE SCHEMA / CREATE EXTENSION / pg_net / pg_cron / vault — none of
+      # which this project uses): every Supabase-managed schema
+      # (storage, extensions, graphql, graphql_public, vault, pgsodium,
+      # realtime, supabase_functions, supabase_migrations, net, pgbouncer, ...)
+      # is platform-provisioned and recreated automatically on a new project;
+      # restoring it risks corrupting a fresh project's own plumbing instead of
+      # helping. `auth`'s other tables (sessions, refresh_tokens, mfa_*,
+      # flow_state, one_time_tokens) are live session/security state, not
+      # data worth keeping — see docs/backend.md §12.
+      #
+      # This step also prints the full schema list from
+      # information_schema.schemata, so the "nothing unexpected showed up"
+      # check does not rely on a point-in-time guess going stale.
+      - name: List all schemas (audit trail for what is / is not backed up)
+        run: |
+          set -euo pipefail
+          echo "Schemas currently in this project:"
+          psql "$SUPABASE_DB_URL" -At -c \
+            "select schema_name from information_schema.schemata order by 1;"
+
+      - name: Dump public + private (schema and data)
+        run: |
+          set -euo pipefail
+          # --no-owner but deliberately NOT --no-privileges: the explicit
+          # GRANT/REVOKE statements migrations 0005-0016 wrote (narrow RPC
+          # EXECUTE grants, revoked default table privileges, ...) are part
+          # of the security model, not incidental — omitting them would
+          # restore a working-looking but under-locked-down database.
+          "${{ steps.pgversion.outputs.pg_dump_bin }}" "$SUPABASE_DB_URL" \
+            --schema=public --schema=private \
+            --no-owner \
+            -f public_private.sql
+          test -s public_private.sql
+
+      - name: Combine, compress, encrypt
+        id: pack
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +'%Y-%m-%dT%H%MZ')"
+          name="laterite-${stamp}.sql.gz.age"
+          # Load order (see docs/restore.md): auth.users/identities first —
+          # public/private's data (profiles, audit_log, ...) has foreign keys
+          # into auth.users, so those rows must exist before it is loaded.
+          cat auth_data.sql public_private.sql | gzip -9 > "${stamp}.sql.gz"
+          age -r "$BACKUP_AGE_PUBLIC_KEY" -o "$name" "${stamp}.sql.gz"
+          rm -f auth_data.sql public_private.sql "${stamp}.sql.gz"
+
+          size=$(stat -c%s "$name")
+          echo "Encrypted backup: $name ($size bytes)"
+          # A real dump of this schema is tens of KB at minimum even with no
+          # rows at all (DDL alone). Anything under 2 KB means something
+          # upstream silently produced an empty or truncated file.
+          if [ "$size" -lt 2048 ]; then
+            echo "::error::Backup file is suspiciously small ($size bytes) — refusing to upload."
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to object storage
+        run: |
+          set -euo pipefail
+          aws s3 cp "${{ steps.pack.outputs.name }}" \
+            "s3://${S3_BUCKET}/${{ steps.pack.outputs.name }}" \
+            --endpoint-url "$S3_ENDPOINT_URL"
+
+      - name: Verify the uploaded object is present and not empty
+        run: |
+          set -euo pipefail
+          remote_size="$(aws s3api head-object \
+            --bucket "$S3_BUCKET" \
+            --key "${{ steps.pack.outputs.name }}" \
+            --endpoint-url "$S3_ENDPOINT_URL" \
+            --query 'ContentLength' --output text)"
+          echo "Remote object size: $remote_size bytes"
+          if [ -z "$remote_size" ] || [ "$remote_size" -lt 2048 ]; then
+            echo "::error::Uploaded object is missing or too small ($remote_size bytes)."
+            exit 1
+          fi
+          local_size="${{ steps.pack.outputs.size }}"
+          if [ "$remote_size" != "$local_size" ]; then
+            echo "::error::Uploaded object size ($remote_size) does not match the local file ($local_size)."
+            exit 1
+          fi
+
+      - name: Prune old backups (keep 30 daily + 12 monthly)
+        run: node scripts/backup/prune-backups.mjs --apply
+
+      - name: Ping healthchecks.io (success)
+        if: success()
+        run: curl -fsS --retry 3 --retry-delay 5 "$HEALTHCHECKS_PING_URL" -o /dev/null
+
+      # Runs regardless of which step above failed. A missed scheduled run
+      # cannot report its own absence (that is what the 36-hour dead-man's
+      # switch is for — see docs/restore.md), but a run that *starts* and
+      # then fails can and should report immediately rather than waiting.
+      - name: Ping healthchecks.io (failure)
+        if: failure()
+        run: curl -fsS --retry 3 --retry-delay 5 "$HEALTHCHECKS_PING_URL/fail" -o /dev/null

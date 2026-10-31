@@ -24,6 +24,8 @@ class RemoteDataSource implements QuarryDataSource {
   static const _trucks = '/trucks';
   static const _loads = '/loads';
   static const _payments = '/payments';
+  static const _expenses = '/expenses';
+  static const _labour = '/labour';
 
   @override
   Future<void> initialize() async {}
@@ -57,10 +59,12 @@ class RemoteDataSource implements QuarryDataSource {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> readProducts() => _readCollection(_products);
+  Future<List<Map<String, dynamic>>> readProducts() =>
+      _readCollection(_products);
 
   @override
-  Future<List<Map<String, dynamic>>> readCustomers() => _readCollection(_customers);
+  Future<List<Map<String, dynamic>>> readCustomers() =>
+      _readCollection(_customers);
 
   @override
   Future<List<Map<String, dynamic>>> readTrucks() => _readCollection(_trucks);
@@ -69,7 +73,15 @@ class RemoteDataSource implements QuarryDataSource {
   Future<List<Map<String, dynamic>>> readLoads() => _readCollection(_loads);
 
   @override
-  Future<List<Map<String, dynamic>>> readPayments() => _readCollection(_payments);
+  Future<List<Map<String, dynamic>>> readPayments() =>
+      _readCollection(_payments);
+
+  @override
+  Future<List<Map<String, dynamic>>> readExpenses() =>
+      _readCollection(_expenses);
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabour() => _readCollection(_labour);
 
   @override
   Future<void> writeProducts(List<Map<String, dynamic>> value) =>
@@ -91,6 +103,14 @@ class RemoteDataSource implements QuarryDataSource {
   Future<void> writePayments(List<Map<String, dynamic>> value) =>
       _writeCollection(_payments, value);
 
+  @override
+  Future<void> writeExpenses(List<Map<String, dynamic>> value) =>
+      _writeCollection(_expenses, value);
+
+  @override
+  Future<void> writeLabour(List<Map<String, dynamic>> value) =>
+      _writeCollection(_labour, value);
+
   // ── Scalar values ────────────────────────────────────────────────────────
   // With a real backend, first-run seeding and challan numbering are server
   // concerns. Report "already seeded" so the client never re-seeds demo data
@@ -105,6 +125,14 @@ class RemoteDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<bool> getDemoPurged() async => true; // nothing to purge on a backend
+
+  @override
+  Future<void> setDemoPurged(bool value) async {
+    // No-op: the backend never holds local demo data to purge.
+  }
+
+  @override
   Future<int> getChallanSeq() async {
     // TODO: fetch the current sequence from the server if it exposes one.
     return 0;
@@ -113,5 +141,78 @@ class RemoteDataSource implements QuarryDataSource {
   @override
   Future<void> setChallanSeq(int value) async {
     // No-op: the server assigns challan numbers when running against the API.
+  }
+
+  // ── Server-authoritative operations ─────────────────────────────────────
+  // This REST stub predates phase 1's Supabase backend and has never been
+  // activated (`ApiConfig.useRemoteApi` stays false — see the class doc
+  // comment). `SupabaseDataSource` is the real implementation of these.
+  // Stubbed here only so this file keeps satisfying `QuarryDataSource`;
+  // reaching any of them would mean `useRemoteApi` was switched on without
+  // actually finishing this class, which should fail loudly rather than
+  // silently do nothing.
+
+  @override
+  Future<Map<String, dynamic>> createLoad(Map<String, dynamic> input) {
+    throw UnimplementedError('RemoteDataSource.createLoad is not implemented.');
+  }
+
+  @override
+  Future<Map<String, dynamic>> recordPayment(Map<String, dynamic> input) {
+    throw UnimplementedError(
+      'RemoteDataSource.recordPayment is not implemented.',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fetchLoad(String id) {
+    throw UnimplementedError('RemoteDataSource.fetchLoad is not implemented.');
+  }
+
+  @override
+  Future<Map<String, dynamic>> recordLabourPayment(Map<String, dynamic> input) {
+    throw UnimplementedError(
+      'RemoteDataSource.recordLabourPayment is not implemented.',
+    );
+  }
+
+  @override
+  Future<void> deleteLabourPayment(String labourId, String paymentId) {
+    throw UnimplementedError(
+      'RemoteDataSource.deleteLabourPayment is not implemented.',
+    );
+  }
+
+  @override
+  Future<void> softDelete(QuarryCollection collection, String id) {
+    throw UnimplementedError('RemoteDataSource.softDelete is not implemented.');
+  }
+
+  // ── Phase 3B: recently deleted, restore, audit log ──────────────────────
+  // Same situation as the server-authoritative operations above: stubbed
+  // only to satisfy the interface, never activated.
+
+  @override
+  Future<List<Map<String, dynamic>>> recentlyDeleted() {
+    throw UnimplementedError(
+      'RemoteDataSource.recentlyDeleted is not implemented.',
+    );
+  }
+
+  @override
+  Future<void> restore(String entity, String id) {
+    throw UnimplementedError('RemoteDataSource.restore is not implemented.');
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readAuditLog({
+    required int limit,
+    required int offset,
+    String? tableName,
+    String? actorId,
+  }) {
+    throw UnimplementedError(
+      'RemoteDataSource.readAuditLog is not implemented.',
+    );
   }
 }

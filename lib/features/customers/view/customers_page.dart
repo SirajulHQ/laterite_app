@@ -5,6 +5,7 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../model/customer.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import 'customer_detail_page.dart';
 import 'customer_form_page.dart';
@@ -23,6 +24,7 @@ class _CustomersPageState extends State<CustomersPage> {
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
+    final canWrite = Permissions.of(context).canWrite;
     final q = _query.trim().toLowerCase();
     final customers =
         repo.customers.where((c) {
@@ -36,15 +38,20 @@ class _CustomersPageState extends State<CustomersPage> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Customers')),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_add_customer',
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const CustomerFormPage()),
-        ),
-        icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Customer'),
-      ),
+      // Hide the bottom-right FAB only when there are no customers at all, so
+      // the centered EmptyState button is the single call to action. Gated on
+      // the unfiltered list so a no-match search still shows the FAB.
+      floatingActionButton: (!canWrite || repo.customers.isEmpty)
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'fab_add_customer',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const CustomerFormPage()),
+              ),
+              icon: const Icon(Icons.person_add_alt_1),
+              label: const Text('Customer'),
+            ),
       body: Column(
         children: [
           Padding(
@@ -67,17 +74,21 @@ class _CustomersPageState extends State<CustomersPage> {
                 ? EmptyState(
                     icon: Icons.people_outline,
                     title: 'No customers found',
-                    message: 'Add a customer to start recording sales.',
-                    action: ElevatedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const CustomerFormPage(),
-                        ),
-                      ),
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add Customer'),
-                    ),
+                    message: canWrite
+                        ? 'Add a customer to start recording sales.'
+                        : null,
+                    action: canWrite
+                        ? ElevatedButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const CustomerFormPage(),
+                              ),
+                            ),
+                            icon: const Icon(Icons.add),
+                            label: const Text('Add Customer'),
+                          )
+                        : null,
                   )
                 : ListView.separated(
                     padding: EdgeInsets.fromLTRB(

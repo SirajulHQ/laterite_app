@@ -4,9 +4,10 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../../core/constants/app_constants.dart';
-import '../../../core/utils/formatters.dart';
-import '../../customers/model/customer.dart';
 import '../../../core/enums/enums.dart';
+import '../../../core/utils/formatters.dart';
+import '../../../core/utils/pdf_fonts.dart';
+import '../../customers/model/customer.dart';
 import '../../loading/model/load_entry.dart';
 import '../../products/model/product.dart';
 import '../../trucks/model/truck.dart';
@@ -21,10 +22,13 @@ class ChallanPdf {
     Truck? truck,
     Product? product,
   }) async {
-    final doc = pw.Document();
     final unit = MeasurementUnit.fromName(load.unit);
     final balance = load.totalAmount - load.paidAmount;
     final accent = PdfColor.fromInt(0xFF0D47A1);
+
+    // Use a bundled font that supports the rupee sign (₹); the default PDF
+    // font (Helvetica) would render it as a blank box. See [PdfFonts].
+    final doc = pw.Document(theme: await PdfFonts.theme());
 
     doc.addPage(
       pw.Page(

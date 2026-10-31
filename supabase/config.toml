@@ -1,0 +1,135 @@
+# Supabase CLI configuration — Laterite Quarry
+#
+# Contains no secrets and is safe to commit. Keys and passwords live in
+# .env (gitignored) and in the Supabase dashboard.
+#
+# The hosted project is in Mumbai (ap-south-1): txzlonfykslnpafzxomh
+
+project_id = "txzlonfykslnpafzxomh"
+
+[api]
+enabled = true
+port = 54321
+# `private` is intentionally absent. The RLS helpers must not be callable as
+# RPCs from the app, and leaving the schema unexposed is what guarantees that.
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 17
+
+[db.pooler]
+enabled = false
+
+[studio]
+enabled = true
+port = 54323
+
+[inbucket]
+enabled = true
+port = 54324
+
+[storage]
+enabled = true
+file_size_limit = "10MiB"
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = []
+
+# Short-lived access tokens. Role and quarry are stamped into the JWT by the
+# access-token hook, so a shorter life means a role change propagates sooner.
+# RLS does not rely on the token anyway (the helpers re-read profiles live), so
+# 30 minutes is about weighing refresh traffic against claim staleness.
+jwt_expiry = 1800
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+
+# No public self-registration. This is the switch that blocks it: it maps to
+# GoTrue's DISABLE_SIGNUP, which closes the /signup endpoint for everyone.
+# The Admin API (/admin/users with the service-role key) is not affected, so
+# create-user, create-quarry and bootstrap-admin.mjs all keep working — that is
+# the only way an account comes into existence here.
+enable_signup = false
+enable_anonymous_sign_ins = false
+enable_manual_linking = false
+
+minimum_password_length = 8
+
+[auth.email]
+# Must be TRUE. Despite the name, this key maps to EXTERNAL_EMAIL_ENABLED: it
+# turns the email provider itself on or off, not just self-registration. With it
+# false, GoTrue rejects every password login with
+#   422 email_provider_disabled — "Email logins are disabled"
+# including admin-created accounts, which is not what the name suggests.
+# See https://github.com/supabase/supabase/issues/40582
+#
+# Public sign-up is blocked by [auth] enable_signup = false above, which is the
+# correct knob for it. These two are not duplicates of each other.
+enable_signup = true
+
+# Logins use a synthetic <phone>@laterite.app address that receives no mail, so
+# confirmation must stay off or no account could ever be used. The Admin API
+# also sets email_confirm: true on every account it creates, so this is belt
+# and braces.
+enable_confirmations = false
+double_confirm_changes = true
+secure_password_change = true
+
+[auth.sms]
+# False here is correct and should stay false. By the same quirk as above this
+# switches the phone provider off entirely — which is what we want: the phone
+# number is only a login *identifier*, mapped to a synthetic email. Nothing
+# sends an SMS, and there is no SMS provider configured or paid for.
+enable_signup = false
+enable_confirmations = false
+
+# Mirrors the hosted setting at Dashboard > Authentication > Hooks.
+# Must be enabled there too; config.toml only covers the local stack.
+[auth.hook.custom_access_token]
+enabled = true
+uri = "pg-functions://postgres/public/custom_access_token_hook"
+
+[edge_runtime]
+enabled = true
+policy = "oneshot"
+inspector_port = 8083
+
+# Every admin function keeps verify_jwt = true (the default, stated explicitly
+# because it matters): a request with a missing or forged token is rejected by
+# the platform before any of our code runs. requireAdmin() then re-checks the
+# token and reads the caller's role from the profiles table, so the role is
+# never taken from the JWT claim.
+[functions.create-quarry]
+verify_jwt = true
+
+[functions.update-quarry]
+verify_jwt = true
+
+[functions.set-quarry-active]
+verify_jwt = true
+
+[functions.create-user]
+verify_jwt = true
+
+[functions.list-quarries]
+verify_jwt = true
+
+[functions.list-users]
+verify_jwt = true
+
+[functions.change-user-role]
+verify_jwt = true
+
+[functions.reset-user-password]
+verify_jwt = true
+
+[functions.set-user-active]
+verify_jwt = true
+
+[analytics]
+enabled = false

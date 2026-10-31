@@ -1,0 +1,321 @@
+-- ============================================================================
+-- Structural guarantees
+-- ----------------------------------------------------------------------------
+-- Run with:  supabase test db
+--
+-- These assertions are about the *shape* of the schema, not about behaviour, so
+-- running them as `postgres` is legitimate — they read the catalog rather than
+-- reading data. The behavioural proofs (tenant isolation, role enforcement,
+-- soft-delete invisibility, the audit log) all have to run as `authenticated`
+-- with a real JWT, which Postgres cannot honestly simulate from inside a
+-- migration test; those live in scripts/test-security.mjs.
+--
+-- What this file is good for is catching the class of mistake that behavioural
+-- tests miss: a future migration adding a table and forgetting to revoke the
+-- Supabase default grants, or adding a view without security_invoker, or
+-- granting UPDATE on deleted_at. A behavioural suite only notices once someone
+-- writes a test for the new table. These checks are blanket: they assert over
+-- *every* table, *every* view and *every* function.
+-- ============================================================================
+
+begin;
+
+create extension if not exists pgtap with schema extensions;
+set local search_path = extensions, public;
+
+select plan(29);
+
+
+-- ── RLS is on, everywhere ───────────────────────────────────────────────────
+select is(
+  (select count(*)::int
+   from pg_class c
+   join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity),
+  0,
+  'every table in public has RLS enabled'
+);
+
+select is(
+  (select count(*)::int
+   from pg_class c
+   join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'r'),
+  12,
+  'public holds exactly 12 tables (8 domain + quarries, profiles, quarry_counters, audit_log)'
+);
+
+
+-- ── No hard deletes, for anyone ─────────────────────────────────────────────
+select is(
+  (select count(*)::int from pg_policies
+   where schemaname = 'public' and cmd in ('DELETE', 'ALL')),
+  0,
+  'no DELETE policy (and no ALL policy) exists on any table'
+);
+
+select is(
+  (select count(*)::int from information_schema.table_privileges
+   where table_schema = 'public'
+     and grantee = 'authenticated'
+     and privilege_type = 'DELETE'),
+  0,
+  'authenticated has no DELETE privilege on any table'
+);
+
+select is(
+  (select count(*)::int from information_schema.table_privileges
+   where table_schema = 'public'
+     and grantee = 'authenticated'
+     and privilege_type = 'TRUNCATE'),
+  0,
+  'authenticated cannot TRUNCATE either'
+);
+
+
+-- ── anon gets nothing at all ────────────────────────────────────────────────
+-- Supabase's default privileges grant ALL on new objects in public to anon, so
+-- this is the check that catches a future migration forgetting to revoke.
+select is(
+  (select count(*)::int from information_schema.table_privileges
+   where table_schema = 'public' and grantee = 'anon'),
+  0,
+  'anon has no privilege on any table or view in public'
+);
+
+select is(
+  (select count(*)::int from information_schema.routine_privileges
+   where routine_schema = 'public' and grantee = 'anon'),
+  0,
+  'anon cannot execute any function in public'
+);
+
+select ok(
+  not has_schema_privilege('anon', 'private', 'USAGE'),
+  'anon cannot reach the private schema'
+);
+
+select ok(
+  has_schema_privilege('authenticated', 'private', 'USAGE'),
+  'authenticated can reach private (policy evaluation needs it)'
+);
+
+
+-- ── Immutable columns ───────────────────────────────────────────────────────
+-- The soft-delete markers being ungranted is what stops a client faking a
+-- delete or quietly un-deleting a row by hand.
+select is(
+  (select count(*)::int from information_schema.column_privileges
+   where table_schema = 'public'
+     and grantee = 'authenticated'
+     and privilege_type = 'UPDATE'
+     and column_name in ('deleted_at', 'deleted_by', 'quarry_id', 'created_at', 'id')),
+  0,
+  'deleted_at, deleted_by, quarry_id, created_at and id are not updatable by authenticated'
+);
+
+select is(
+  (select count(*)::int from information_schema.column_privileges
+   where table_schema = 'public'
+     and table_name = 'loads'
+     and grantee = 'authenticated'
+     and privilege_type = 'UPDATE'
+     and column_name = 'challan_number'),
+  0,
+  'loads.challan_number is frozen after assignment'
+);
+
+
+-- ── Audit log is append-only ────────────────────────────────────────────────
+select is(
+  (select count(*)::int from pg_policies
+   where tablename = 'audit_log' and cmd in ('UPDATE', 'DELETE', 'INSERT', 'ALL')),
+  0,
+  'audit_log has no INSERT, UPDATE, DELETE or ALL policy'
+);
+
+select set_eq(
+  $$select privilege_type::text from information_schema.table_privileges
+    where table_schema = 'public' and table_name = 'audit_log'
+      and grantee = 'authenticated'$$,
+  array['SELECT'],
+  'authenticated holds nothing but SELECT on audit_log'
+);
+
+select is(
+  (select count(*)::int from pg_indexes
+   where tablename = 'audit_log'
+     and indexdef like '%quarry_id%created_at%'),
+  1,
+  'audit_log is indexed on (quarry_id, created_at desc)'
+);
+
+select is(
+  (select count(*)::int from pg_indexes
+   where tablename = 'audit_log'
+     and indexdef like '%table_name%record_id%'),
+  1,
+  'audit_log is indexed on (table_name, record_id)'
+);
+
+
+-- ── quarry_counters is unreachable ──────────────────────────────────────────
+select is(
+  (select count(*)::int from pg_policies where tablename = 'quarry_counters'),
+  0,
+  'quarry_counters has no policies'
+);
+
+select is(
+  (select count(*)::int from information_schema.table_privileges
+   where table_schema = 'public' and table_name = 'quarry_counters'
+     and grantee in ('anon', 'authenticated')),
+  0,
+  'quarry_counters is granted to neither anon nor authenticated'
+);
+
+
+-- ── Every view reads as the caller ──────────────────────────────────────────
+-- Without security_invoker a view runs with its owner's rights and sails past
+-- every policy, which would be a silent cross-tenant leak.
+select is(
+  (select count(*)::int
+   from pg_class c
+   join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public'
+     and c.relkind = 'v'
+     and not coalesce(
+       (select option_value = 'true'
+        from pg_options_to_table(c.reloptions)
+        where option_name = 'security_invoker'),
+       false
+     )),
+  0,
+  'every view in public is declared security_invoker'
+);
+
+
+-- ── Soft delete / restore RPCs ──────────────────────────────────────────────
+select is(
+  (select count(*)::int from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname like 'soft\_delete\_%'),
+  8,
+  'there is a soft_delete_* function for all eight entities'
+);
+
+select is(
+  (select count(*)::int from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname like 'restore\_%'),
+  8,
+  'there is a restore_* function for all eight entities'
+);
+
+-- SECURITY DEFINER is the whole reason these exist, and an empty search_path is
+-- what stops a definer function being redirected at a decoy table.
+select is(
+  (select count(*)::int from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and (p.proname like 'soft\_delete\_%' or p.proname like 'restore\_%')
+     and (not p.prosecdef
+          or p.proconfig is null
+          -- Postgres stores an empty search_path as the literal search_path=""
+          or not ('search_path=""' = any(p.proconfig)))),
+  0,
+  'every soft_delete_*/restore_* is SECURITY DEFINER with an empty search_path'
+);
+
+select is(
+  (select count(*)::int from information_schema.routine_privileges
+   where routine_schema = 'public'
+     and grantee = 'authenticated'
+     and routine_name like 'soft\_delete\_%'),
+  8,
+  'authenticated can call all eight soft_delete_* functions (require_superuser gates them at runtime)'
+);
+
+
+-- ── Challan numbering ───────────────────────────────────────────────────────
+-- A full unique constraint, not a partial index: it has to span soft-deleted
+-- rows so a deleted load keeps its number and the number is never reissued.
+select is(
+  (select count(*)::int from pg_constraint
+   where conname = 'loads_challan_uq' and contype = 'u'),
+  1,
+  'loads has a full unique constraint on (quarry_id, challan_number), covering deleted rows'
+);
+
+select is(
+  (select count(*)::int from pg_trigger
+   where tgname = 'loads_assign_challan_number' and not tgisinternal),
+  1,
+  'loads has the BEFORE INSERT trigger that overwrites challan_number'
+);
+
+
+-- ── Audit trigger on all eight domain tables ────────────────────────────────
+select is(
+  (select count(*)::int from pg_trigger t
+   join pg_class c on c.oid = t.tgrelid
+   join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public'
+     and not t.tgisinternal
+     and t.tgname like '%\_audit'),
+  8,
+  'all eight domain tables carry the audit trigger'
+);
+
+
+-- ── Soft-deleted rows are unreachable through the tables ────────────────────
+-- Permissive policies OR together, so a second superuser-only SELECT policy
+-- admitting deleted rows would make them visible to a plain `select *`. 0015
+-- removed exactly that mistake; this is the regression guard. Each domain table
+-- must have precisely one SELECT policy.
+select is(
+  (select count(*)::int
+   from (
+     select tablename
+     from pg_policies
+     where schemaname = 'public'
+       and cmd = 'SELECT'
+       and tablename in ('products', 'customers', 'trucks', 'labour',
+                         'loads', 'payments', 'expenses', 'salary_payments')
+     group by tablename
+     having count(*) <> 1
+   ) bad),
+  0,
+  'each domain table has exactly one SELECT policy, so nothing can OR deleted rows back in'
+);
+
+select is(
+  (select count(*)::int from pg_policies
+   where schemaname = 'public' and policyname like '%recently\_deleted%'),
+  0,
+  'the OR-ed recently-deleted policy is gone'
+);
+
+-- Reading deleted rows is a deliberate, separately gated call.
+select is(
+  (select count(*)::int from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = 'recently_deleted'
+     and p.prosecdef
+     and 'search_path=""' = any(p.proconfig)),
+  1,
+  'recently_deleted() exists, is SECURITY DEFINER and pins an empty search_path'
+);
+
+
+-- ── Measurement units are exactly the five Dart names ───────────────────────
+select set_eq(
+  $$select unnest(enum_range(null::public.measurement_unit))::text$$,
+  array['pieces', 'truckLoad', 'cubicFeet', 'cubicMetre', 'tonnes'],
+  'measurement_unit holds exactly the five MeasurementUnit names from enums.dart'
+);
+
+
+select * from finish();
+rollback;

@@ -2,26 +2,61 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/data/quarry_data_source.dart';
-import '../../../dummy_data/seed_data.dart';
+import '../../activity_log/model/audit_log_entry.dart';
 import '../../customers/model/customer.dart';
 import '../../../core/enums/enums.dart';
 import '../model/load_entry.dart';
+import '../../auth/model/permissions.dart';
+import '../../expenses/model/expense.dart';
+import '../../labour/model/labour.dart';
 import '../../payments/model/payment.dart';
 import '../../products/model/product.dart';
+import '../../recently_deleted/model/deleted_entry.dart';
 import '../../trucks/model/truck.dart';
 
 /// Single source of operational truth for the whole app.
 ///
-/// Holds all entities in memory, persists them to [LocalStore] as JSON, and
-/// exposes derived values (customer balances, dashboard KPIs, report data)
-/// computed from loads + payments. UI listens via [ChangeNotifier].
+/// Holds all entities in memory, persists them to [QuarryDataSource] as JSON,
+/// and exposes derived values (customer balances, dashboard KPIs, report
+/// data) computed from loads + payments. UI listens via [ChangeNotifier].
+///
+/// Built fresh for every signed-in session (see `AuthenticatedShell`) and
+/// discarded on logout — nothing here is a singleton, so logging out and
+/// signing back in as someone else never carries a stale row across.
 class QuarryRepository extends ChangeNotifier {
-  QuarryRepository(this._dataSource);
+  QuarryRepository(this._dataSource, {this.canWrite = false});
 
-  /// Where data is read from and persisted to. Swappable between local storage
-  /// and a remote API — the repository is agnostic to which one is in use.
+  /// Where data is read from and persisted to. Swappable between local
+  /// storage and Supabase — the repository is agnostic to which one is in
+  /// use, except for the few operations (creating a load, recording a
+  /// payment, deleting anything) that a real backend has to treat
+  /// differently from a bulk collection rewrite; see
+  /// `lib/core/data/quarry_data_source.dart`.
   final QuarryDataSource _dataSource;
   final _uuid = const Uuid();
+
+  /// Captured once at construction from the session that built this
+  /// repository (see `RepositoryGate`) — a read-only user's role cannot
+  /// change without a new session, and a new session gets a new repository.
+  /// Defaults to false (fail closed) so a repository built without this
+  /// param explicitly set never accidentally allows writes.
+  final bool canWrite;
+
+  /// Second line of defence behind UI gating (see
+  /// `lib/features/auth/model/permissions.dart`) and server-side RLS/RPCs
+  /// (docs/backend.md §5–§6). Every mutation calls this first, so a UI
+  /// gating mistake throws a caught, user-facing [PermissionDenied] instead
+  /// of the request ever reaching the data source.
+  void _requireWrite() {
+    if (!canWrite) throw const PermissionDenied();
+  }
+
+  /// Set by [dispose]. An async operation that is still in flight when the
+  /// session ends (logout, or the widget holding this repository torn down)
+  /// must not call `notifyListeners()` on its way out — there is nothing left
+  /// listening, and in a future where something *does* add a disposed-check
+  /// to `ChangeNotifier`, this guard is what keeps that safe. See [_notify].
+  bool _disposed = false;
 
   // ── In-memory collections ─────────────────────────────────────────────
   final List<Product> _products = [];
@@ -29,6 +64,8 @@ class QuarryRepository extends ChangeNotifier {
   final List<Truck> _trucks = [];
   final List<LoadEntry> _loads = [];
   final List<Payment> _payments = [];
+  final List<Expense> _expenses = [];
+  final List<Labour> _labour = [];
 
   List<Product> get products => List.unmodifiable(_products);
   List<Product> get activeProducts => _products.where((p) => p.active).toList();
@@ -36,14 +73,35 @@ class QuarryRepository extends ChangeNotifier {
   List<Truck> get trucks => List.unmodifiable(_trucks);
   List<LoadEntry> get loads => List.unmodifiable(_loads);
   List<Payment> get payments => List.unmodifiable(_payments);
+  List<Expense> get expenses => List.unmodifiable(_expenses);
+  List<Labour> get labour => List.unmodifiable(_labour);
 
   String newId() => _uuid.v4();
 
+  /// Guards every mutation's `notifyListeners()` call. See [_disposed].
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
   Future<void> init() async {
     await _dataSource.initialize();
-    if (!await _dataSource.getSeeded()) {
-      await _seed();
+    // The app no longer ships demo/seed data. Installs created by an earlier
+    // version may still have sample records persisted, so clear them exactly
+    // once. Mark the install as seeded too, so nothing ever tries to re-seed.
+    // (A server-backed data source reports both flags as already-true and
+    // never reaches the purge — there is no legacy local data to clear.)
+    if (!await _dataSource.getDemoPurged()) {
+      if (await _dataSource.getSeeded()) {
+        await _purgeDemoData();
+      }
       await _dataSource.setSeeded(true);
+      await _dataSource.setDemoPurged(true);
     }
     await _load();
   }
@@ -54,6 +112,8 @@ class QuarryRepository extends ChangeNotifier {
     final trucks = await _dataSource.readTrucks();
     final loads = await _dataSource.readLoads();
     final payments = await _dataSource.readPayments();
+    final expenses = await _dataSource.readExpenses();
+    final labour = await _dataSource.readLabour();
 
     _products
       ..clear()
@@ -71,7 +131,17 @@ class QuarryRepository extends ChangeNotifier {
     _payments
       ..clear()
       ..addAll(payments.map(Payment.fromJson));
-    notifyListeners();
+    _expenses
+      ..clear()
+      ..addAll(expenses.map(Expense.fromJson));
+    _expenses.sort((a, b) => b.spentAt.compareTo(a.spentAt));
+    _labour
+      ..clear()
+      ..addAll(labour.map(Labour.fromJson));
+    _labour.sort(
+      (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+    );
+    _notify();
   }
 
   // ── Lookups ─────────────────────────────────────────────────────────────
@@ -84,6 +154,7 @@ class QuarryRepository extends ChangeNotifier {
 
   // ── Products ─────────────────────────────────────────────────────────────
   Future<void> saveProduct(Product product) async {
+    _requireWrite();
     final i = _products.indexWhere((p) => p.id == product.id);
     if (i >= 0) {
       _products[i] = product;
@@ -91,13 +162,17 @@ class QuarryRepository extends ChangeNotifier {
       _products.add(product);
     }
     await _persistProducts();
-    notifyListeners();
+    _notify();
   }
 
+  /// Soft-deletes through the data source first, so a rejected delete (or,
+  /// for a server-backed source, a network failure) leaves memory untouched
+  /// instead of showing the row as gone while it is still live.
   Future<void> deleteProduct(String id) async {
+    _requireWrite();
+    await _dataSource.softDelete(QuarryCollection.products, id);
     _products.removeWhere((p) => p.id == id);
-    await _persistProducts();
-    notifyListeners();
+    _notify();
   }
 
   Future<void> _persistProducts() =>
@@ -105,6 +180,7 @@ class QuarryRepository extends ChangeNotifier {
 
   // ── Customers ────────────────────────────────────────────────────────────
   Future<void> saveCustomer(Customer customer) async {
+    _requireWrite();
     final i = _customers.indexWhere((c) => c.id == customer.id);
     if (i >= 0) {
       _customers[i] = customer;
@@ -112,13 +188,14 @@ class QuarryRepository extends ChangeNotifier {
       _customers.add(customer);
     }
     await _persistCustomers();
-    notifyListeners();
+    _notify();
   }
 
   Future<void> deleteCustomer(String id) async {
+    _requireWrite();
+    await _dataSource.softDelete(QuarryCollection.customers, id);
     _customers.removeWhere((c) => c.id == id);
-    await _persistCustomers();
-    notifyListeners();
+    _notify();
   }
 
   Future<void> _persistCustomers() =>
@@ -126,6 +203,7 @@ class QuarryRepository extends ChangeNotifier {
 
   // ── Trucks ───────────────────────────────────────────────────────────────
   Future<void> saveTruck(Truck truck) async {
+    _requireWrite();
     final i = _trucks.indexWhere((t) => t.id == truck.id);
     if (i >= 0) {
       _trucks[i] = truck;
@@ -133,27 +211,20 @@ class QuarryRepository extends ChangeNotifier {
       _trucks.add(truck);
     }
     await _persistTrucks();
-    notifyListeners();
+    _notify();
   }
 
   Future<void> deleteTruck(String id) async {
+    _requireWrite();
+    await _dataSource.softDelete(QuarryCollection.trucks, id);
     _trucks.removeWhere((t) => t.id == id);
-    await _persistTrucks();
-    notifyListeners();
+    _notify();
   }
 
   Future<void> _persistTrucks() =>
       _dataSource.writeTrucks(_trucks.map((e) => e.toJson()).toList());
 
   // ── Loads ────────────────────────────────────────────────────────────────
-  /// Generates the next challan number, e.g. LQ-2026-0042.
-  Future<String> _nextChallanNumber() async {
-    final seq = await _dataSource.getChallanSeq() + 1;
-    await _dataSource.setChallanSeq(seq);
-    final year = DateTime.now().year;
-    return 'LQ-$year-${seq.toString().padLeft(4, '0')}';
-  }
-
   Future<LoadEntry> createLoad({
     required String customerId,
     required String truckId,
@@ -170,65 +241,68 @@ class QuarryRepository extends ChangeNotifier {
     String notes = '',
     DateTime? loadedAt,
   }) async {
-    final challan = await _nextChallanNumber();
-    final load = LoadEntry(
-      id: newId(),
-      customerId: customerId,
-      truckId: truckId,
-      productId: productId,
-      driverName: driverName,
-      driverPhone: driverPhone,
-      quantity: quantity,
-      unit: unit,
-      rate: rate,
-      totalAmount: totalAmount,
-      paymentStatus: paymentStatus,
-      paymentMethod: paymentMethod,
-      paidAmount: paidAmount,
-      notes: notes,
-      loadedAt: loadedAt ?? DateTime.now(),
-      challanNumber: challan,
-    );
-    _loads.insert(0, load);
+    _requireWrite();
+    final input = {
+      'id': newId(),
+      'customerId': customerId,
+      'truckId': truckId,
+      'productId': productId,
+      'driverName': driverName,
+      'driverPhone': driverPhone,
+      'quantity': quantity,
+      'unit': unit,
+      'rate': rate,
+      'totalAmount': totalAmount,
+      'paymentStatus': paymentStatus.name,
+      'paymentMethod': paymentMethod.name,
+      'paidAmount': paidAmount,
+      'notes': notes,
+      'loadedAt': (loadedAt ?? DateTime.now()).toIso8601String(),
+    };
 
-    // If any money was collected at loading, record it as a payment so the
-    // ledger and collections stay consistent.
+    // The challan number is assigned here — by the `create_load` RPC for a
+    // server-backed source, or by the equivalent local counter — never by
+    // this method. See `QuarryDataSource.createLoad`.
+    final createdRow = await _dataSource.createLoad(input);
+    final load = LoadEntry.fromJson(createdRow);
+    _loads.insert(0, load);
+    _loads.sort((a, b) => b.loadedAt.compareTo(a.loadedAt));
+
+    // If money was collected at loading, the data source already recorded it
+    // as a real payment (server-side inside the same RPC transaction, or
+    // locally inside LocalDataSource) — refetch rather than reconstruct one
+    // by hand, so the in-memory ledger matches whatever was actually
+    // persisted, including its id.
     if (paidAmount > 0 && paymentMethod != PaymentMethod.credit) {
-      _payments.add(
-        Payment(
-          id: newId(),
-          customerId: customerId,
-          loadId: load.id,
-          amount: paidAmount,
-          method: paymentMethod,
-          notes: 'Collected at loading',
-          paidAt: load.loadedAt,
-        ),
-      );
-      await _persistPayments();
+      final rows = await _dataSource.readPayments();
+      _payments
+        ..clear()
+        ..addAll(rows.map(Payment.fromJson));
     }
 
-    await _persistLoads();
-    notifyListeners();
+    _notify();
     return load;
   }
 
   Future<void> updateLoad(LoadEntry load) async {
+    _requireWrite();
     final i = _loads.indexWhere((l) => l.id == load.id);
     if (i >= 0) {
       _loads[i] = load;
       _loads.sort((a, b) => b.loadedAt.compareTo(a.loadedAt));
       await _persistLoads();
-      notifyListeners();
+      _notify();
     }
   }
 
   Future<void> deleteLoad(String id) async {
+    _requireWrite();
+    // Cascades to this load's payments server-side (and in LocalDataSource);
+    // the removals below just bring memory in line with that.
+    await _dataSource.softDelete(QuarryCollection.loads, id);
     _loads.removeWhere((l) => l.id == id);
     _payments.removeWhere((p) => p.loadId == id);
-    await _persistLoads();
-    await _persistPayments();
-    notifyListeners();
+    _notify();
   }
 
   Future<void> _persistLoads() =>
@@ -236,23 +310,275 @@ class QuarryRepository extends ChangeNotifier {
 
   // ── Payments ─────────────────────────────────────────────────────────────
   Future<void> recordPayment(Payment payment) async {
-    _payments.add(payment);
-    await _persistPayments();
-    notifyListeners();
+    _requireWrite();
+    final createdRow = await _dataSource.recordPayment(payment.toJson());
+    final created = Payment.fromJson(createdRow);
+    _payments.add(created);
+    // Re-read the load rather than recompute its status locally — a
+    // server-backed source has already synced it inside the same RPC
+    // transaction that recorded the payment.
+    await _resyncLoad(created.loadId);
+    _notify();
   }
 
   Future<void> deletePayment(String id) async {
+    _requireWrite();
+    final removed = _payments.where((p) => p.id == id).firstOrNull;
+    if (removed == null) return;
+    await _dataSource.softDelete(QuarryCollection.payments, id);
     _payments.removeWhere((p) => p.id == id);
-    await _persistPayments();
-    notifyListeners();
+    await _resyncLoad(removed.loadId);
+    _notify();
   }
 
-  Future<void> _persistPayments() =>
-      _dataSource.writePayments(_payments.map((e) => e.toJson()).toList());
+  /// Replaces one load's in-memory row with whatever the data source
+  /// currently holds for it. No-op for a general balance payment (no
+  /// `loadId`) or if the load isn't loaded in memory.
+  Future<void> _resyncLoad(String loadId) async {
+    if (loadId.isEmpty) return;
+    final row = await _dataSource.fetchLoad(loadId);
+    if (row == null) return;
+    final i = _loads.indexWhere((l) => l.id == loadId);
+    if (i < 0) return;
+    _loads[i] = LoadEntry.fromJson(row);
+  }
 
   List<Payment> paymentsForCustomer(String customerId) =>
       _payments.where((p) => p.customerId == customerId).toList()
         ..sort((a, b) => b.paidAt.compareTo(a.paidAt));
+
+  // ── Expenses ─────────────────────────────────────────────────────────────
+  Expense? expenseById(String id) =>
+      _expenses.where((e) => e.id == id).firstOrNull;
+
+  Future<void> saveExpense(Expense expense) async {
+    _requireWrite();
+    final i = _expenses.indexWhere((e) => e.id == expense.id);
+    if (i >= 0) {
+      _expenses[i] = expense;
+    } else {
+      _expenses.add(expense);
+    }
+    _expenses.sort((a, b) => b.spentAt.compareTo(a.spentAt));
+    await _persistExpenses();
+    // Keep the linked labour salary-history entry in sync with this expense.
+    await _syncSalaryPaymentForExpense(expense);
+    _notify();
+  }
+
+  Future<void> deleteExpense(String id) async {
+    _requireWrite();
+    // A salary expense's mirrored salary-history entry is soft-deleted by the
+    // server's own trigger as part of this same call (docs/backend.md §6);
+    // the bookkeeping below only has to catch up the in-memory copy.
+    await _dataSource.softDelete(QuarryCollection.expenses, id);
+    _expenses.removeWhere((e) => e.id == id);
+    final removed = _removeSalaryPaymentById(id);
+    if (removed) await _persistLabour();
+    _notify();
+  }
+
+  /// Mirrors a salary expense into the target labour's salary history.
+  ///
+  /// The salary payment shares the expense's id, giving a 1:1 link: saving a
+  /// salary expense upserts the matching payment, and switching an expense
+  /// away from the salary category (or to a different labour) drops the stale
+  /// one. Non-salary expenses simply clear any previously linked payment.
+  ///
+  /// This only updates the in-memory copy. For a server-backed source the
+  /// mirror itself is written by a trigger on `expenses`, never by the
+  /// client — `_persistLabour()` below sends only `labour`'s real columns
+  /// (name/phone/salary/ot_hours/ot_rate), which have not changed here, so it
+  /// resolves to nothing being sent at all.
+  Future<void> _syncSalaryPaymentForExpense(Expense expense) async {
+    // Drop any existing mirror first so edits don't leave duplicates or
+    // strand a payment on the wrong labour.
+    final hadExisting = _removeSalaryPaymentById(expense.id);
+
+    final isSalary = expense.category == ExpenseCategory.salary;
+    final targetIndex = expense.labourId.isEmpty
+        ? -1
+        : _labour.indexWhere((l) => l.id == expense.labourId);
+
+    if (isSalary && targetIndex >= 0) {
+      final payment = SalaryPayment(
+        id: expense.id,
+        amount: expense.amount,
+        paidAt: expense.spentAt,
+        note: expense.otHours > 0
+            ? 'Salary expense (incl. OT)'
+            : 'Salary expense',
+      );
+      final updated = [payment, ..._labour[targetIndex].payments]
+        ..sort((a, b) => b.paidAt.compareTo(a.paidAt));
+      _labour[targetIndex] = _labour[targetIndex].copyWith(payments: updated);
+      await _persistLabour();
+    } else if (hadExisting) {
+      await _persistLabour();
+    }
+  }
+
+  /// Removes a salary payment with [paymentId] from whichever labour holds it.
+  /// Returns true if a payment was actually removed (in-memory only; caller
+  /// persists).
+  bool _removeSalaryPaymentById(String paymentId) {
+    var removed = false;
+    for (var j = 0; j < _labour.length; j++) {
+      final payments = _labour[j].payments;
+      if (payments.any((p) => p.id == paymentId)) {
+        _labour[j] = _labour[j].copyWith(
+          payments: payments.where((p) => p.id != paymentId).toList(),
+        );
+        removed = true;
+      }
+    }
+    return removed;
+  }
+
+  Future<void> _persistExpenses() =>
+      _dataSource.writeExpenses(_expenses.map((e) => e.toJson()).toList());
+
+  /// Expenses recorded on a given day.
+  List<Expense> expensesOn(DateTime day) => _expenses.where((e) {
+    return e.spentAt.year == day.year &&
+        e.spentAt.month == day.month &&
+        e.spentAt.day == day.day;
+  }).toList();
+
+  /// Total expenses on a given day.
+  double totalExpensesOn(DateTime day) =>
+      expensesOn(day).fold(0.0, (sum, e) => sum + e.amount);
+
+  /// Grand total of all recorded expenses.
+  double get totalExpenses => _expenses.fold(0.0, (sum, e) => sum + e.amount);
+
+  // ── Labour ───────────────────────────────────────────────────────────────
+  Labour? labourById(String id) => _labour.where((l) => l.id == id).firstOrNull;
+
+  Future<void> saveLabour(Labour labour) async {
+    _requireWrite();
+    final i = _labour.indexWhere((l) => l.id == labour.id);
+    if (i >= 0) {
+      _labour[i] = labour;
+    } else {
+      _labour.add(labour);
+    }
+    _labour.sort(
+      (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+    );
+    await _persistLabour();
+    _notify();
+  }
+
+  Future<void> deleteLabour(String id) async {
+    _requireWrite();
+    // Cascades to this labour's salary history server-side; see
+    // `soft_delete_labour` (docs/backend.md §6).
+    await _dataSource.softDelete(QuarryCollection.labour, id);
+    _labour.removeWhere((l) => l.id == id);
+    _notify();
+  }
+
+  /// Append a salary payment to a labour's history (kept newest-first),
+  /// recorded directly rather than mirrored from an expense — goes through
+  /// `record_labour_payment` for a server-backed source
+  /// (`QuarryDataSource.recordLabourPayment`), which is the one place other
+  /// than the expense-mirror trigger that is allowed to write
+  /// `salary_payments`. No-op if the labour no longer exists.
+  Future<void> recordLabourPayment(
+    String labourId,
+    SalaryPayment payment,
+  ) async {
+    _requireWrite();
+    final i = _labour.indexWhere((l) => l.id == labourId);
+    if (i < 0) return;
+
+    final createdRow = await _dataSource.recordLabourPayment({
+      'id': payment.id,
+      'labourId': labourId,
+      'amount': payment.amount,
+      'paidAt': payment.paidAt.toIso8601String(),
+      'note': payment.note,
+    });
+    final created = SalaryPayment.fromJson(createdRow);
+
+    final updated = [created, ..._labour[i].payments]
+      ..sort((a, b) => b.paidAt.compareTo(a.paidAt));
+    _labour[i] = _labour[i].copyWith(payments: updated);
+    _notify();
+  }
+
+  /// Remove a single salary payment from a labour's history. Lets the data
+  /// source's exception propagate uncaught if the entry is mirrored from a
+  /// salary expense — the server refuses that (delete the expense instead,
+  /// docs/backend.md §6) and the caller should hear about it, not have it
+  /// silently do nothing.
+  Future<void> deleteLabourPayment(String labourId, String paymentId) async {
+    _requireWrite();
+    final i = _labour.indexWhere((l) => l.id == labourId);
+    if (i < 0) return;
+
+    await _dataSource.deleteLabourPayment(labourId, paymentId);
+
+    final updated = _labour[i].payments
+        .where((p) => p.id != paymentId)
+        .toList();
+    _labour[i] = _labour[i].copyWith(payments: updated);
+    _notify();
+  }
+
+  Future<void> _persistLabour() =>
+      _dataSource.writeLabour(_labour.map((e) => e.toJson()).toList());
+
+  /// Combined salary + overtime payout across all labour.
+  double get totalLabourPay => _labour.fold(0.0, (sum, l) => sum + l.totalPay);
+
+  // ── Recently deleted / restore / activity log (phase 3B) ────────────────
+  //
+  // Superuser-only, same as every other `_requireWrite()`-guarded method
+  // above — these aren't mutations, but they are gated the same way because
+  // only a superuser session should ever reach the screens that call them
+  // (the UI hides the entry points for everyone else; see
+  // `ReadOnlyFormGuard` on both screens for the second line of defence).
+
+  Future<List<DeletedEntry>> fetchRecentlyDeleted() async {
+    _requireWrite();
+    final rows = await _dataSource.recentlyDeleted();
+    return rows.map(DeletedEntry.fromRow).toList();
+  }
+
+  /// Restores one row previously returned by [fetchRecentlyDeleted].
+  /// [entity]/[recordId] come straight off that row ([DeletedEntry.entity],
+  /// [DeletedEntry.recordId]). A restore can cascade arbitrarily — a load
+  /// brings back its payments and recomputes payment status server-side, a
+  /// labour brings back its salary history, an expense's mirror trigger
+  /// un-deletes its linked salary payment — so rather than special-case
+  /// which collections each of the 8 entities might touch, this just
+  /// refetches everything afterwards via the same [_load] every session
+  /// start already uses. That is the only way to guarantee the dashboard,
+  /// balances and payment statuses are all correct in every cascade case,
+  /// and it is cheap enough for an action a superuser takes rarely.
+  Future<void> restoreEntity(String entity, String recordId) async {
+    _requireWrite();
+    await _dataSource.restore(entity, recordId);
+    await _load();
+  }
+
+  Future<List<AuditLogEntry>> fetchAuditLog({
+    required int limit,
+    required int offset,
+    String? tableName,
+    String? actorId,
+  }) async {
+    _requireWrite();
+    final rows = await _dataSource.readAuditLog(
+      limit: limit,
+      offset: offset,
+      tableName: tableName,
+      actorId: actorId,
+    );
+    return rows.map(AuditLogEntry.fromRow).toList();
+  }
 
   // ── Derived values ───────────────────────────────────────────────────────
 
@@ -331,6 +657,7 @@ class QuarryRepository extends ChangeNotifier {
       day: day,
       totalLoads: dayLoads.length,
       totalSales: totalSales,
+      totalExpenses: totalExpensesOn(day),
       byProduct: byProduct,
       cashCollected: cash,
       upiCollected: upi,
@@ -356,44 +683,18 @@ class QuarryRepository extends ChangeNotifier {
     return result;
   }
 
-  // ── Seed data ────────────────────────────────────────────────────────────
-  /// Populates first-run demo data from [SeedData] (see lib/dummy_data).
-  Future<void> _seed() async {
-    final now = DateTime.now();
-
-    final products = SeedData.products(newId, now);
-    final customers = SeedData.customers(newId, now);
-    final trucks = SeedData.trucks(newId, now);
-
-    _products.addAll(products);
-    _customers.addAll(customers);
-    _trucks.addAll(trucks);
-
-    await _persistProducts();
-    await _persistCustomers();
-    await _persistTrucks();
-
-    for (final seed in SeedData.loads) {
-      final product = products[seed.productIndex];
-      final customer = customers[seed.customerIndex];
-      final truck = trucks[seed.truckIndex];
-      final total = seed.quantity * product.defaultRate;
-      await createLoad(
-        customerId: customer.id,
-        truckId: truck.id,
-        productId: product.id,
-        driverName: truck.driverName,
-        driverPhone: truck.driverPhone,
-        quantity: seed.quantity,
-        unit: product.unit.name,
-        rate: product.defaultRate,
-        totalAmount: total,
-        paymentStatus: seed.paymentStatus,
-        paymentMethod: seed.paymentMethod,
-        paidAmount: seed.paidFull ? total : 0,
-        loadedAt: now,
-      );
-    }
+  // ── Legacy demo cleanup ────────────────────────────────────────────────
+  /// Clears sample records persisted by an earlier version that shipped demo
+  /// data. Runs at most once (gated by the demo-purged flag in [init]) and
+  /// leaves every collection empty for a clean first-run experience.
+  Future<void> _purgeDemoData() async {
+    await _dataSource.writeProducts(const []);
+    await _dataSource.writeCustomers(const []);
+    await _dataSource.writeTrucks(const []);
+    await _dataSource.writeLoads(const []);
+    await _dataSource.writePayments(const []);
+    await _dataSource.writeExpenses(const []);
+    await _dataSource.writeLabour(const []);
   }
 }
 
@@ -412,6 +713,7 @@ class DailySummary {
     required this.day,
     required this.totalLoads,
     required this.totalSales,
+    required this.totalExpenses,
     required this.byProduct,
     required this.cashCollected,
     required this.upiCollected,
@@ -423,6 +725,7 @@ class DailySummary {
   final DateTime day;
   final int totalLoads;
   final double totalSales;
+  final double totalExpenses;
   final Map<String, ProductBreakdown> byProduct;
   final double cashCollected;
   final double upiCollected;
@@ -432,4 +735,7 @@ class DailySummary {
 
   double get totalCollected =>
       cashCollected + upiCollected + bankCollected + chequeCollected;
+
+  /// Sales minus expenses for the day. Can be negative on a loss day.
+  double get netProfit => totalSales - totalExpenses;
 }

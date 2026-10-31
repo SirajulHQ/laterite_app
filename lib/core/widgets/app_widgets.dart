@@ -56,12 +56,22 @@ class SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
         color: colors.card,
-        borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+        borderRadius: BorderRadius.circular(Dimensions.radius20),
         border: Border.all(color: colors.border),
+        boxShadow: isLight
+            ? [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.06),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ]
+            : null,
       ),
       padding: padding ?? EdgeInsets.all((Dimensions.width10 * 1.6)),
       child: Column(

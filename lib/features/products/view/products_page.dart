@@ -5,6 +5,7 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../model/product.dart';
+import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import 'product_form_page.dart';
 
@@ -15,32 +16,42 @@ class ProductsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
+    final canWrite = Permissions.of(context).canWrite;
     final products = repo.products;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Products / Quality')),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_add_product',
-        onPressed: () => _openForm(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Product'),
-      ),
+      // Hide the bottom-right FAB on the empty list so the centered
+      // EmptyState button is the only call to action.
+      floatingActionButton: (!canWrite || products.isEmpty)
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'fab_add_product',
+              onPressed: () => _openForm(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Product'),
+            ),
       body: products.isEmpty
           ? EmptyState(
               icon: Icons.category_outlined,
               title: 'No products yet',
-              message: 'Add the materials you sell with their unit and rate.',
-              action: ElevatedButton.icon(
-                onPressed: () => _openForm(context),
-                icon: const Icon(Icons.add),
-                label: const Text('Add Product'),
-              ),
+              message: canWrite
+                  ? 'Add the materials you sell with their unit and rate.'
+                  : null,
+              action: canWrite
+                  ? ElevatedButton.icon(
+                      onPressed: () => _openForm(context),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add Product'),
+                    )
+                  : null,
             )
           : ListView.separated(
               padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
               itemCount: products.length,
               separatorBuilder: (_, _) => SizedBox(height: Dimensions.height10),
-              itemBuilder: (context, i) => _ProductTile(product: products[i]),
+              itemBuilder: (context, i) =>
+                  _ProductTile(product: products[i], canWrite: canWrite),
             ),
     );
   }
@@ -54,19 +65,29 @@ class ProductsPage extends StatelessWidget {
 }
 
 class _ProductTile extends StatelessWidget {
-  const _ProductTile({required this.product});
+  const _ProductTile({required this.product, required this.canWrite});
 
   final Product product;
+  final bool canWrite;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     return InkWell(
       borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => ProductFormPage(product: product)),
-      ),
+      // There is no separate read-only product detail page — the row below
+      // already shows every field the form would, and the form itself
+      // always pops immediately for a read-only session (see
+      // ProductFormPage's ReadOnlyFormGuard). Not navigating at all avoids
+      // that pop happening visibly as an open-then-close flash.
+      onTap: canWrite
+          ? () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ProductFormPage(product: product),
+              ),
+            )
+          : null,
       child: SectionCard(
         padding: EdgeInsets.symmetric(
           horizontal: (Dimensions.width10 * 1.6),
@@ -80,7 +101,9 @@ class _ProductTile extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
+                borderRadius: BorderRadius.circular(
+                  (Dimensions.radius15 * 0.8),
+                ),
               ),
               child: const Icon(Icons.landscape, color: AppColors.primary),
             ),

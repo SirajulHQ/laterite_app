@@ -12,6 +12,9 @@ class ThemeController {
   SharedPreferences? _prefs;
 
   /// Current theme mode. Listen to this to rebuild on change.
+  ///
+  /// Defaults to [ThemeMode.light]; the user can switch to dark from the
+  /// Appearance selector in the More tab.
   final ValueNotifier<ThemeMode> mode = ValueNotifier<ThemeMode>(
     ThemeMode.light,
   );
@@ -32,6 +35,9 @@ class ThemeController {
   /// Explicitly set the theme mode.
   void setDark(bool value) => _update(value ? ThemeMode.dark : ThemeMode.light);
 
+  /// Set any theme mode (light / dark / system).
+  void set(ThemeMode value) => _update(value);
+
   void _update(ThemeMode value) {
     if (mode.value == value) return;
     mode.value = value;
@@ -39,13 +45,8 @@ class ThemeController {
   }
 
   ThemeMode _decode(String? value) {
-    switch (value) {
-      case 'dark':
-        return ThemeMode.dark;
-      case 'system':
-        return ThemeMode.system;
-      default:
-        return ThemeMode.light;
-    }
+    // Only light / dark are offered in the UI. Anything else (including a
+    // previously-saved "system") falls back to light.
+    return value == 'dark' ? ThemeMode.dark : ThemeMode.light;
   }
 }

@@ -7,9 +7,17 @@ class AppColors {
   const AppColors._();
 
   // ── Brand colors ────────────────────────────────────────────────────────
+  // Business blue palette: trustworthy and B2B-appropriate, with strong
+  // contrast for the app's data-dense ledger and report screens. The modern
+  // structural styling (pill buttons, rounded cards, floating nav) is kept.
   static const Color primary = Color(0xFF0D47A1);
+  static const Color primaryDark = Color(0xFF093378);
   static const Color primaryLight = Color(0xFF1976D2);
   static const Color accent = Color(0xFF1E88E5);
+
+  /// Pale tint used behind headers / branded surfaces.
+  static const Color brandSoft = Color(0xFFE8F0FB);
+  static const Color brandSofter = Color(0xFFF4F7FC);
 
   // ── Status colors ───────────────────────────────────────────────────────
   static const Color warn = Color(0xFFDC2626);
@@ -120,6 +128,8 @@ class AppTheme {
           brightness: brightness,
         ).copyWith(
           primary: AppColors.primary,
+          // White text/icons sit on the brand blue.
+          onPrimary: Colors.white,
           secondary: AppColors.accent,
           surface: colors.card,
           onSurface: colors.textPrimary,
@@ -165,27 +175,29 @@ class AppTheme {
       popupMenuTheme: PopupMenuThemeData(color: colors.card),
 
       // ── Component themes ──────────────────────────────────────────────
+      // Pill-shaped buttons with white text on the brand blue. The rounded,
+      // modern control shape is retained from the design refresh.
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(30),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.primary,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          side: BorderSide(color: colors.border),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          side: const BorderSide(color: AppColors.primary, width: 1.4),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(30),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
@@ -193,36 +205,43 @@ class AppTheme {
           foregroundColor: AppColors.primary,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(30),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
         ),
       ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        elevation: 2,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      ),
+      // Soft, borderless filled inputs with a pill-ish radius.
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: colors.surfaceLight,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
+          horizontal: 18,
+          vertical: 16,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: colors.border),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: colors.border),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(16),
           borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(16),
           borderSide: const BorderSide(color: AppColors.error),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(16),
           borderSide: const BorderSide(color: AppColors.error, width: 1.5),
         ),
         hintStyle: TextStyle(color: colors.textTertiary),
@@ -230,13 +249,29 @@ class AppTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: colors.surfaceLight,
-        side: BorderSide(color: colors.border),
+        side: BorderSide.none,
         labelStyle: TextStyle(
           color: colors.textPrimary,
           fontSize: 13,
           fontWeight: FontWeight.w500,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+      // Floating nav bar with a blue active indicator pill (white icon when
+      // selected, muted icon otherwise).
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: colors.card,
+        indicatorColor: AppColors.primary,
+        elevation: 0,
+        height: 68,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+        iconTheme: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return IconThemeData(
+            color: selected ? Colors.white : colors.textSecondary,
+            size: 24,
+          );
+        }),
       ),
     );
   }
