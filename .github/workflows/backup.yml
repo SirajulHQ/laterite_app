@@ -20,6 +20,15 @@ name: Database backup
 #   S3_SECRET_ACCESS_KEY
 #   HEALTHCHECKS_PING_URL   dead-man's-switch ping URL (healthchecks.io).
 #
+# Non-secret repo Variable (Settings > Secrets and variables > Actions >
+# Variables — not Secrets, it isn't sensitive):
+#   S3_REGION               The bucket's region string, e.g. "eu-central-003"
+#                           for a Backblaze B2 bucket. Required for providers
+#                           whose S3-compatible signing actually checks the
+#                           region (B2 does). Defaults to "auto" if unset,
+#                           which is what Cloudflare R2 specifically expects
+#                           instead of a real region name.
+#
 # None of these are ever echoed. No step uses `set -x`. Secrets are always
 # read from `env:`, never interpolated directly into a `run:` string.
 
@@ -47,7 +56,11 @@ jobs:
       S3_BUCKET: ${{ secrets.S3_BUCKET }}
       AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: auto
+      # "auto" is correct for Cloudflare R2. Backblaze B2 (and most other
+      # S3-compatible providers) check the region as part of request
+      # signing, so it has to be the bucket's real region there — set the
+      # S3_REGION repo Variable to override the "auto" default.
+      AWS_DEFAULT_REGION: ${{ vars.S3_REGION || 'auto' }}
       HEALTHCHECKS_PING_URL: ${{ secrets.HEALTHCHECKS_PING_URL }}
     steps:
       - name: Checkout
