@@ -1,4 +1,60 @@
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+
+// ── Phone input formatter ─────────────────────────────────────────────────────
+
+/// Strips everything that isn't a digit, normalises common Indian-phone
+/// prefixes on paste (+91 / 91 / 0), then caps the field at 10 digits.
+///
+/// This means a paste of "+91 98470 11111" or "098470 11111" is silently
+/// reduced to "9847011111" in one step, so pasting works naturally alongside
+/// the existing [normalizePhoneDigits] validator (they apply the same rule).
+///
+/// The formatter does NOT validate starting digit or other business rules —
+/// that is left to the form validator so the error message is shown at the
+/// right time.
+class PhoneInputFormatter extends TextInputFormatter {
+  const PhoneInputFormatter();
+
+  static const int _maxDigits = 10;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    // 1. Strip every non-digit character.
+    var digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+
+    // 2. Strip leading country-code / trunk prefixes that arrive on paste
+    //    (mirror of normalizePhoneDigits in phone_normalizer.dart).
+    if (digits.length == 12 && digits.startsWith('91')) {
+      digits = digits.substring(2);
+    } else if (digits.length == 11 && digits.startsWith('0')) {
+      digits = digits.substring(1);
+    }
+
+    // 3. Cap at 10 digits.
+    if (digits.length > _maxDigits) {
+      digits = digits.substring(0, _maxDigits);
+    }
+
+    // 4. If nothing changed from what we already have, return oldValue
+    //    unchanged to avoid pointless cursor jumps.
+    if (digits == oldValue.text) return oldValue;
+
+    return TextEditingValue(
+      text: digits,
+      // Place cursor at end of the new text — natural for append/paste/delete.
+      selection: TextSelection.collapsed(offset: digits.length),
+    );
+  }
+}
+
+/// Singleton instance ready to drop into any `inputFormatters` list.
+const phoneInputFormatter = PhoneInputFormatter();
+
+// ── Currency / date helpers ───────────────────────────────────────────────────
 
 /// Centralized formatting helpers (INR currency, dates, quantities).
 class Fmt {

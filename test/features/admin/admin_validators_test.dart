@@ -43,22 +43,32 @@ void main() {
     });
   });
 
-  group('validateTempPassword', () {
-    test('8 characters exactly is accepted (boundary)', () {
-      expect(validateTempPassword('12345678'), isNull);
+  // validateTempPassword was removed and replaced by validateNewPassword.
+  // Tests for validateNewPassword live in password_validator_test.dart.
+  group('validateNewPassword (admin-set passwords)', () {
+    test('a compliant password is accepted', () {
+      expect(validateNewPassword('Secret@1'), isNull);
     });
 
-    test('shorter than 8 is rejected', () {
-      expect(validateTempPassword('1234567'), isNotNull);
+    test('shorter than 8 characters is rejected', () {
+      expect(validateNewPassword('Ab1!'), isNotNull);
     });
 
-    test('empty is rejected', () {
-      expect(validateTempPassword(''), isNotNull);
-      expect(validateTempPassword(null), isNotNull);
+    test('no symbol is rejected', () {
+      expect(validateNewPassword('Secret123'), isNotNull);
     });
 
-    test('a long password is accepted', () {
-      expect(validateTempPassword('a-very-long-temporary-password-123'), isNull);
+    test('a space is rejected', () {
+      expect(validateNewPassword('Secret 1!'), isNotNull);
+    });
+
+    test('empty / null is rejected', () {
+      expect(validateNewPassword(''), isNotNull);
+      expect(validateNewPassword(null), isNotNull);
+    });
+
+    test('a long compliant password is accepted', () {
+      expect(validateNewPassword('a-very-long-temporary-password-1!'), isNull);
     });
   });
 }

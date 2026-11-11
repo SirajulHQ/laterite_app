@@ -4,6 +4,7 @@ import '../../../core/apptheme/apptheme.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/form_validators.dart';
+import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../admin/view/admin_shell_page.dart';
 import '../../main_navigation/view/main_navigation_page.dart';
@@ -139,6 +140,7 @@ class _LoginPageState extends State<LoginPage> {
                     TextFormField(
                       controller: _phoneController,
                       keyboardType: TextInputType.phone,
+                      inputFormatters: const [phoneInputFormatter],
                       textInputAction: TextInputAction.next,
                       enabled: !_submitting,
                       autofillHints: const [AutofillHints.telephoneNumber],

@@ -3,24 +3,16 @@ import 'package:flutter/services.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
-import '../../../core/utils/secure_screen.dart';
 import '../../../core/utils/toastification_helper.dart';
 
 /// Shows [phone]/[tempPassword] exactly once, right after `create-quarry`,
 /// `create-user`, or `reset-user-password` succeeds — the server never
 /// returns either again after this.
 ///
-/// While open, Android's `FLAG_SECURE` is set ([SecureScreen]) so the
-/// credentials can't be captured by a screenshot or screen recording, and
-/// show as blank in the recent-apps preview; it's cleared again as soon as
-/// the dialog closes, success or not, via the `finally`.
-///
 /// `phone`/`tempPassword` live only as this function's parameters and the
 /// dialog widget's constructor fields — never a `TextEditingController`,
 /// never assigned to any `State` field on the calling screen. Once
-/// [showCredentialsDialog] returns, nothing in the app still holds them;
-/// Dart's garbage collector is free to reclaim the strings exactly when a
-/// screenshot/log would otherwise have outlived the dialog.
+/// [showCredentialsDialog] returns, nothing in the app still holds them.
 Future<void> showCredentialsDialog(
   BuildContext context, {
   required String title,
@@ -28,25 +20,17 @@ Future<void> showCredentialsDialog(
   required String tempPassword,
   String? extraWarning,
 }) async {
-  await SecureScreen.enable();
-  if (!context.mounted) {
-    await SecureScreen.disable();
-    return;
-  }
-  try {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _CredentialsDialogContent(
-        title: title,
-        phone: phone,
-        tempPassword: tempPassword,
-        extraWarning: extraWarning,
-      ),
-    );
-  } finally {
-    await SecureScreen.disable();
-  }
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _CredentialsDialogContent(
+      title: title,
+      phone: phone,
+      tempPassword: tempPassword,
+      extraWarning: extraWarning,
+    ),
+  );
 }
 
 class _CredentialsDialogContent extends StatelessWidget {
@@ -77,7 +61,16 @@ class _CredentialsDialogContent extends StatelessWidget {
             _credentialRow(context, 'Temp password', tempPassword),
             SizedBox(height: (Dimensions.height10 * 1.4)),
             Text(
-              'Share this with the owner now; it will not be shown again.',
+              'Share this with the user now — it will not be shown again.',
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: (Dimensions.font16 * 0.8125),
+              ),
+            ),
+            SizedBox(height: (Dimensions.height10 * 0.6)),
+            Text(
+              'Ask them to change the temporary password after their first '
+              'sign-in.',
               style: TextStyle(
                 color: colors.textSecondary,
                 fontSize: (Dimensions.font16 * 0.8125),

@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
+import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../auth/model/permissions.dart';
 import '../controller/admin_api.dart';
@@ -50,6 +51,7 @@ class _QuarryFormPageState extends State<QuarryFormPage>
   final _superuserPassword = TextEditingController();
 
   bool _submitting = false;
+  bool _obscureSuperuserPassword = true;
 
   bool get _isEdit => widget.editing != null;
 
@@ -165,6 +167,7 @@ class _QuarryFormPageState extends State<QuarryFormPage>
               TextFormField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
+                inputFormatters: const [phoneInputFormatter],
                 enabled: !_submitting,
                 decoration: const InputDecoration(
                   labelText: 'Contact phone (optional)',
@@ -215,6 +218,7 @@ class _QuarryFormPageState extends State<QuarryFormPage>
                 TextFormField(
                   controller: _superuserPhone,
                   keyboardType: TextInputType.phone,
+                  inputFormatters: const [phoneInputFormatter],
                   enabled: !_submitting,
                   decoration: const InputDecoration(labelText: 'Owner phone *'),
                   validator: validateRequiredAdminPhone,
@@ -222,12 +226,27 @@ class _QuarryFormPageState extends State<QuarryFormPage>
                 SizedBox(height: (Dimensions.height10 * 1.4)),
                 TextFormField(
                   controller: _superuserPassword,
+                  obscureText: _obscureSuperuserPassword,
                   enabled: !_submitting,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Temporary password *',
+                    prefixIcon: const Icon(Icons.lock_outline),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscureSuperuserPassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                      onPressed: () => setState(
+                        () => _obscureSuperuserPassword =
+                            !_obscureSuperuserPassword,
+                      ),
+                    ),
                   ),
-                  validator: validateTempPassword,
+                  validator: validateNewPassword,
                 ),
+                SizedBox(height: (Dimensions.height10 * 0.6)),
+                PasswordChecklist(controller: _superuserPassword),
               ],
               SizedBox(height: (Dimensions.height10 * 2.4)),
               ElevatedButton(

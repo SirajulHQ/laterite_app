@@ -21,7 +21,7 @@ void main() {
                 context,
                 title: 'User added',
                 phone: '9876543210',
-                tempPassword: 'TempPass123',
+                tempPassword: 'TempPass1!',
               ),
               child: const Text('Open'),
             ),
@@ -37,7 +37,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('9876543210'), findsOneWidget);
-    expect(find.text('TempPass123'), findsOneWidget);
+    expect(find.text('TempPass1!'), findsOneWidget);
+  });
+
+  testWidgets('shows the "ask them to change" prompt', (tester) async {
+    await pumpHost(tester);
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Ask them to change the temporary password'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -46,13 +57,13 @@ void main() {
       await pumpHost(tester);
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      expect(find.text('TempPass123'), findsOneWidget);
+      expect(find.text('TempPass1!'), findsOneWidget);
 
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
 
       expect(find.text('9876543210'), findsNothing);
-      expect(find.text('TempPass123'), findsNothing);
+      expect(find.text('TempPass1!'), findsNothing);
     },
   );
 

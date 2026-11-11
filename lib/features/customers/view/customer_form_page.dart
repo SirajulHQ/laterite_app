@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
+import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../model/customer.dart';
 import '../../auth/model/permissions.dart';
@@ -107,6 +108,7 @@ class _CustomerFormPageState extends State<CustomerFormPage>
               TextFormField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
+                inputFormatters: const [phoneInputFormatter],
                 decoration: const InputDecoration(labelText: 'Phone'),
               ),
               SizedBox(height: (Dimensions.height10 * 1.4)),

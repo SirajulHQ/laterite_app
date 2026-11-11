@@ -354,6 +354,7 @@ class _LoadFormPageState extends State<LoadFormPage>
                     child: TextFormField(
                       controller: _driverPhone,
                       keyboardType: TextInputType.phone,
+                      inputFormatters: const [phoneInputFormatter],
                       decoration: const InputDecoration(labelText: 'Phone'),
                     ),
                   ),

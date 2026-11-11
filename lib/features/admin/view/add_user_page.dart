@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
+import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../auth/model/permissions.dart';
 import '../controller/admin_api.dart';
@@ -36,6 +37,7 @@ class _AddUserPageState extends State<AddUserPage>
   final _password = TextEditingController();
   String _role = 'superuser';
   bool _submitting = false;
+  bool _obscurePassword = true;
 
   @override
   void dispose() {
@@ -99,6 +101,7 @@ class _AddUserPageState extends State<AddUserPage>
               TextFormField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
+                inputFormatters: const [phoneInputFormatter],
                 enabled: !_submitting,
                 decoration: const InputDecoration(labelText: 'Phone *'),
                 validator: validateRequiredAdminPhone,
@@ -106,12 +109,25 @@ class _AddUserPageState extends State<AddUserPage>
               SizedBox(height: (Dimensions.height10 * 1.4)),
               TextFormField(
                 controller: _password,
+                obscureText: _obscurePassword,
                 enabled: !_submitting,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Temporary password *',
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
+                  ),
                 ),
-                validator: validateTempPassword,
+                validator: validateNewPassword,
               ),
+              SizedBox(height: (Dimensions.height10 * 0.6)),
+              PasswordChecklist(controller: _password),
               SizedBox(height: (Dimensions.height10 * 1.6)),
               Text(
                 'Role',

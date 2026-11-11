@@ -103,45 +103,71 @@ class _UserActionsSheetState extends State<UserActionsSheet> {
     try {
       return await showDialog<String>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Reset password'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'This signs "${widget.user.name}" out on every device. They '
-                'will need the new password to sign in again.',
-                style: TextStyle(color: dialogContext.colors.textSecondary),
-              ),
-              SizedBox(height: (Dimensions.height10 * 1.2)),
-              TextField(
-                controller: controller,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'New temporary password',
+        builder: (dialogContext) {
+          // StatefulBuilder gives us setState inside the dialog without a
+          // dedicated widget class — just the obscure toggle.
+          bool obscure = true;
+          return StatefulBuilder(
+            builder: (dialogContext, setDialogState) => AlertDialog(
+              title: const Text('Reset password'),
+              // SingleChildScrollView keeps the content reachable when the
+              // keyboard is up (checklist can otherwise be pushed off screen).
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'This signs "${widget.user.name}" out on every device. '
+                      'They will need the new password to sign in again.',
+                      style: TextStyle(
+                        color: dialogContext.colors.textSecondary,
+                      ),
+                    ),
+                    SizedBox(height: (Dimensions.height10 * 1.2)),
+                    PasswordChecklist(controller: controller),
+                    SizedBox(height: (Dimensions.height10 * 1.2)),
+                    TextField(
+                      controller: controller,
+                      autofocus: true,
+                      obscureText: obscure,
+                      decoration: InputDecoration(
+                        labelText: 'New temporary password',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscure
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                          onPressed: () =>
+                              setDialogState(() => obscure = !obscure),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                TextButton(
+                  onPressed: () {
+                    final error = validateNewPassword(controller.text);
+                    if (error != null) {
+                      ToastificationHelper.showWarning(dialogContext, error);
+                      return;
+                    }
+                    Navigator.pop(dialogContext, controller.text);
+                  },
+                  child: const Text('Reset'),
+                ),
+              ],
             ),
-            TextButton(
-              onPressed: () {
-                final error = validateTempPassword(controller.text);
-                if (error != null) {
-                  ToastificationHelper.showWarning(dialogContext, error);
-                  return;
-                }
-                Navigator.pop(dialogContext, controller.text);
-              },
-              child: const Text('Reset'),
-            ),
-          ],
-        ),
+          );
+        },
       );
     } finally {
       controller.dispose();

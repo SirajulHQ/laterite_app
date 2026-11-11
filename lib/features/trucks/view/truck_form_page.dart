@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
+import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../model/truck.dart';
 import '../../auth/model/permissions.dart';
@@ -127,6 +128,7 @@ class _TruckFormPageState extends State<TruckFormPage>
               TextFormField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
+                inputFormatters: const [phoneInputFormatter],
                 decoration: const InputDecoration(labelText: 'Driver phone'),
               ),
               SizedBox(height: (Dimensions.height10 * 1.4)),

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
+import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/model/permissions.dart';
@@ -144,6 +145,7 @@ class _LabourFormPageState extends State<LabourFormPage>
               TextFormField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
+                inputFormatters: const [phoneInputFormatter],
                 decoration: const InputDecoration(
                   labelText: 'Phone number',
                   prefixIcon: Icon(Icons.phone_outlined),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/toastification_helper.dart';
+import '../../admin/utils/admin_validators.dart';
 import '../controller/auth_controller.dart';
 import '../controller/auth_scope.dart';
 import '../utils/password_validator.dart';
@@ -100,8 +101,8 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
               ),
               SizedBox(height: (Dimensions.height10 * 0.4)),
               Text(
-                'At least $kMinPasswordLength characters, different from your '
-                'current password.',
+                'Must be at least 8 characters with a letter, digit, and '
+                'symbol — different from your current password.',
                 style: TextStyle(
                   color: context.colors.textSecondary,
                   fontSize: (Dimensions.font16 * 0.8125),
@@ -126,14 +127,12 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                 obscure: _obscureNew,
                 onToggle: () => setState(() => _obscureNew = !_obscureNew),
                 autofillHint: AutofillHints.newPassword,
-                validator: (v) {
-                  if (v == null || v.isEmpty) return 'Enter a new password';
-                  if (v.length < kMinPasswordLength) {
-                    return 'At least $kMinPasswordLength characters';
-                  }
-                  return null;
-                },
+                // Full strength check — same rule as the admin-set temp
+                // password, centralised in validateNewPassword.
+                validator: validateNewPassword,
               ),
+              SizedBox(height: (Dimensions.height10 * 0.6)),
+              PasswordChecklist(controller: _newController),
               SizedBox(height: (Dimensions.height10 * 1.4)),
               _passwordField(
                 controller: _confirmController,
