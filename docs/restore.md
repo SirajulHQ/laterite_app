@@ -99,6 +99,41 @@ fine. A `FATAL` or repeated `ERROR` is not — stop and read it before
 continuing; the most common cause is the connection string pointing at the
 wrong project.
 
+### Known limitation: default privileges for _future_ objects
+
+Expect roughly a dozen `ERROR: permission denied to change default
+privileges` lines, all for `ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN
+SCHEMA public ...` statements. These come from migration
+`0016_close_grant_gaps.sql`, which hardens what privileges a **new** object
+in `public` gets automatically (nothing for `anon`/`authenticated`, instead
+of Supabase's permissive default). `pg_dump` captures that setting and tries
+to replay it; Supabase's hosted `postgres` role is not permitted to change
+schema `public`'s default-privilege baseline on a project it didn't
+provision from scratch via migrations, so the replay is refused.
+
+**This does not affect anything that already exists.** Every table, view,
+and RPC's actual grants — the three reporting views' `REVOKE`/`GRANT`, the
+three write RPCs' `anon` revoke — are ordinary object-level ACLs, not
+default-privilege rules, and they restore correctly. The errors above refer
+only to objects that don't exist yet.
+
+**Why it still matters for a real recovery (not this drill):** if this
+restored project ever becomes production and a _future_ migration adds a
+table or function without an explicit `GRANT`/`REVOKE`, it will arrive with
+Supabase's permissive default — reachable by the shipped `anon` key —
+instead of our hardened "nothing granted" default. For a drill, inert
+(nothing new gets created). For a real disaster recovery, re-run `0016`'s
+three `alter default privileges ...` statements by hand afterward (try the
+Supabase SQL Editor if a direct `psql` connection refuses them too), and
+treat every migration added after a real restore with the same discipline
+the project already follows — explicit grants, never relying on the
+default.
+
+**The smoke test (step 4d) does not cover this gap.** It only checks grants
+on objects that already exist, which is exactly what restored correctly —
+a clean smoke-test run is evidence those are fine, not evidence the
+default-privilege baseline came back too. The two are unrelated checks.
+
 ---
 
 ## 4. Re-apply what the dump does not carry
@@ -121,18 +156,18 @@ looks healthy and the app does not. See `docs/backend.md` §4/§14.
 
 Same table as `docs/backend.md` §14 step 4, applied to the new project:
 
-| Where                                               | Setting                             | Value             |
-| ---------------------------------------------------- | ------------------------------------ | ------------------ |
-| Authentication → Sign In / Providers → Email        | Enable email provider               | **ON**            |
-| Authentication → Sign In / Providers → Email        | Confirm email                       | **OFF**           |
-| Authentication → Sign In / Providers → User Signups | Allow new users to sign up          | **OFF**           |
-| Authentication → Sign In / Providers → Phone        | Enable phone provider               | **OFF**           |
-| Authentication → Sign In / Providers                | Allow anonymous sign-ins            | **OFF**           |
-| Authentication → Sessions                           | Access token (JWT) expiry           | **1800** seconds  |
+| Where                                               | Setting                    | Value            |
+| --------------------------------------------------- | -------------------------- | ---------------- |
+| Authentication → Sign In / Providers → Email        | Enable email provider      | **ON**           |
+| Authentication → Sign In / Providers → Email        | Confirm email              | **OFF**          |
+| Authentication → Sign In / Providers → User Signups | Allow new users to sign up | **OFF**          |
+| Authentication → Sign In / Providers → Phone        | Enable phone provider      | **OFF**          |
+| Authentication → Sign In / Providers                | Allow anonymous sign-ins   | **OFF**          |
+| Authentication → Sessions                           | Access token (JWT) expiry  | **1800** seconds |
 
 ### 4c. Deploy the Edge Functions
 
-The dump restores the *database* — it never touches Edge Functions, which
+The dump restores the _database_ — it never touches Edge Functions, which
 live outside Postgres entirely.
 
 ```powershell
@@ -186,14 +221,14 @@ and surface area for nothing.
 ## Restoring from a Supabase Pro daily backup instead (Pro only)
 
 This is a different, simpler recovery path for a narrower set of problems: it
-only helps for *in-project* corruption (a bad migration, an accidental mass
+only helps for _in-project_ corruption (a bad migration, an accidental mass
 update/delete) within the last 7 days, on Pro. It does **not** help if the
 problem is the Supabase account or project itself (deleted, locked,
 inaccessible) — that is exactly what the off-Supabase export above exists
 for.
 
 Dashboard → Database → Backups → pick a daily backup → **Restore**. This
-restores *in place*, into the same project — there is no "restore to a new
+restores _in place_, into the same project — there is no "restore to a new
 project" option for a dashboard backup on Pro (that requires the
 paid PITR add-on's point-in-time restore, which is deliberately not enabled;
 see `docs/backend.md` §12). Because it's in-place, it is also destructive to
@@ -210,6 +245,6 @@ Repeat quarterly. Each row should be filled in honestly, including a failed
 attempt — a drill that reveals a problem with the process is the point of
 doing it before a real emergency.
 
-| Date | Backup file used | Target | Row counts matched production? | Spot-checked | Result | Notes |
-| ---- | ----------------- | ------ | -------------------------------- | ------------- | ------ | ----- |
-| _pending_ | — | second free project | — | — | — | First drill scheduled for right after this document is written — see the phase 5 walkthrough. |
+| Date       | Backup file used                       | Target                                                  | Row counts matched production?                                                                                                                                                                                                                                                                                                                                                                        | Spot-checked                                                                                                                                                                       | Result  | Notes                                                                                                                                                                                                                                                                               |
+| ---------- | -------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-11 | `laterite-2026-10-31T1442Z.sql.gz.age` | `ctjxaotnamhxukuxyjqa` (laterite-restore-drill, Mumbai) | ✅ Yes — exact match for all rows created before backup time (2026-10-31 14:42 UTC): quarries 3/3, customers 1/1, loads 2/2, expenses 0/0, labour 0/0, audit_log 38/38, auth.users 5/5, latest challan LQ-2026-0002/LQ-2026-0002. Post-backup-only differences accounted for (Churumala quarry: 12 loads, 6 customers, 7 expenses, 2 labour, 96 audit entries, 2 new accounts — all after 14:42 UTC). | 3 quarries with correct users/superusers; LQ-2026-0002 challan in both; `list-quarries` and `list-users` returning correct data; access-token hook confirmed via `user_role` claim | ✅ Pass | Smoke test: 50/50 passed, 0 failed (all 4 groups: auth config, anon lock-out, 9 Edge Functions, admin path). 12 expected `permission denied to change default privileges` errors during `psql` restore — known limitation (§3 above); no other errors. Drill project deleted after. |
