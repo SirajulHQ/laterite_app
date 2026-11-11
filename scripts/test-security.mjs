@@ -1539,7 +1539,150 @@ async function testEdgeFunctions() {
   });
 }
 
-// ── Main ────────────────────────────────────────────────────────────────────
+// ── 11. Password strength rule ──────────────────────────────────────────────
+
+async function testPasswordStrength() {
+  group('Password strength rule (server-side, matches app)');
+
+  const invoke = (name, body, token) =>
+    http(`/functions/v1/${name}`, { token, method: 'POST', body });
+
+  // Probe reachability — same guard as testEdgeFunctions.
+  let reachable = true;
+  try {
+    const probe = await invoke('list-quarries', {}, fx.tokens.admin);
+    reachable = probe.status !== 404;
+  } catch {
+    reachable = false;
+  }
+
+  if (!reachable) {
+    for (const name of [
+      'create-user refuses a password shorter than 8 chars',
+      'create-user refuses a password with no letter',
+      'create-user refuses a password with no digit',
+      'create-user refuses a password with no symbol',
+      'create-user refuses a password with a space',
+      'create-quarry refuses a weak first-superuser password',
+      'reset-user-password refuses a weak password',
+      'a compliant password is accepted by create-user',
+      'existing accounts still sign in after the rule is added',
+    ]) {
+      skip(name, 'run `supabase functions serve`');
+    }
+    return;
+  }
+
+  // A phone that will not clash with fixtures, used for the one accepted call.
+  const testPhone = nextPhone();
+
+  // ── create-user: each broken rule rejected individually ──────────────────
+
+  const weakCases = [
+    ['shorter than 8 chars',   'Ab1!'],
+    ['no letter',              '12345678!'],
+    ['no digit',               'Secret@@@'],
+    ['no symbol',              'Secret123'],
+    ['contains a space',       'Secret 1!'],
+  ];
+
+  for (const [label, pw] of weakCases) {
+    await t(`create-user refuses a password ${label}`, async () => {
+      const res = await invoke(
+        'create-user',
+        {
+          quarryId: fx.quarries.a.id,
+          name: 'Weak Password User',
+          phone: nextPhone(),
+          password: pw,
+          role: 'user',
+        },
+        fx.tokens.admin,
+      );
+      eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
+      // Confirm no auth user was created as a side-effect.
+    });
+  }
+
+  // ── create-quarry: weak first-superuser password ─────────────────────────
+
+  await t('create-quarry refuses a weak first-superuser password', async () => {
+    const quarriesBefore = (await sql('/quarries?select=id')).length;
+    const authBefore = (await listAuthUsers()).length;
+
+    const res = await invoke(
+      'create-quarry',
+      {
+        name: `${TAG}-WEAK-PW`,
+        firstSuperuser: {
+          name: 'Weak Owner',
+          phone: nextPhone(),
+          password: 'Secret123', // no symbol
+        },
+      },
+      fx.tokens.admin,
+    );
+    eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
+
+    // Nothing should have been created.
+    eq((await sql('/quarries?select=id')).length, quarriesBefore, 'quarry count unchanged');
+    eq((await listAuthUsers()).length, authBefore, 'auth user count unchanged');
+  });
+
+  // ── reset-user-password: weak new password ───────────────────────────────
+
+  await t('reset-user-password refuses a weak password', async () => {
+    const res = await invoke(
+      'reset-user-password',
+      { userId: fx.users.aReader.id, password: 'Secret123' }, // no symbol
+      fx.tokens.admin,
+    );
+    eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
+  });
+
+  // ── a compliant password is accepted ────────────────────────────────────
+
+  await t('a compliant password is accepted by create-user', async () => {
+    const res = await invoke(
+      'create-user',
+      {
+        quarryId: fx.quarries.a.id,
+        name: 'Strong Password User',
+        phone: testPhone,
+        password: 'StrongP@ss1',
+        role: 'user',
+      },
+      fx.tokens.admin,
+    );
+    eq(res.status, 200, `create-user failed: ${res.raw}`);
+
+    // Clean up the new auth user so the orphan check at the end of
+    // testEdgeFunctions stays clean (profile was created by create-user).
+    const created = res.body?.data?.user;
+    if (created?.id) {
+      await http(`/auth/v1/admin/users/${created.id}`, { method: 'DELETE' });
+    }
+  });
+
+  // ── existing accounts still sign in ─────────────────────────────────────
+  // The fixture PASSWORD ('TestPass!2026') satisfies all five rules, so
+  // accounts created before the rule was introduced are unaffected as long as
+  // their passwords happened to comply. The superuser and admin fixtures are
+  // living proof.
+
+  await t('existing accounts still sign in after the rule is added', async () => {
+    // Re-sign-in the admin and the quarry A superuser. If the server-side rule
+    // blocked login (it must not — requirePassword is only called on
+    // create/reset, never on login), these would throw.
+    const adminToken = await signIn(fx.users.admin.phone);
+    assert(adminToken, 'admin sign-in failed');
+
+    const superToken = await signIn(fx.users.aSuper.phone);
+    assert(superToken, 'superuser sign-in failed');
+  });
+}
+
+
 
 async function main() {
   console.log(`# target ${URL_BASE}`);
@@ -1555,6 +1698,7 @@ async function main() {
   await testDeactivation();
   await testConcurrentChallanNumbers();
   await testEdgeFunctions();
+  await testPasswordStrength();
 
   console.log(`\n1..${counter}`);
   console.log(

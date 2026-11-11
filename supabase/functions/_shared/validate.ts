@@ -1,4 +1,4 @@
-import { badRequest } from './http.ts';
+import { badRequest } from "./http.ts";
 
 // Every field an admin function accepts goes through here. Nothing is passed
 // to the database on trust, and no error message ever contains a password.
@@ -13,7 +13,7 @@ export function requireString(
 ): string {
   const { min = 1, max = 200, label = key } = opts;
   const raw = body[key];
-  if (typeof raw !== 'string') throw badRequest(`${label} is required`);
+  if (typeof raw !== "string") throw badRequest(`${label} is required`);
   const value = raw.trim();
   if (value.length < min) throw badRequest(`${label} is required`);
   if (value.length > max) {
@@ -28,8 +28,8 @@ export function optionalString(
   max = 200,
 ): string {
   const raw = body[key];
-  if (raw === undefined || raw === null) return '';
-  if (typeof raw !== 'string') throw badRequest(`${key} must be text`);
+  if (raw === undefined || raw === null) return "";
+  if (typeof raw !== "string") throw badRequest(`${key} must be text`);
   const value = raw.trim();
   if (value.length > max) {
     throw badRequest(`${key} must be ${max} characters or fewer`);
@@ -52,7 +52,8 @@ export function requireBoolean(
   key: string,
 ): boolean {
   const raw = body[key];
-  if (typeof raw !== 'boolean') throw badRequest(`${key} must be true or false`);
+  if (typeof raw !== "boolean")
+    throw badRequest(`${key} must be true or false`);
   return raw;
 }
 
@@ -65,16 +66,16 @@ export function requireBoolean(
  */
 export function requirePhone(
   body: Record<string, unknown>,
-  key = 'phone',
+  key = "phone",
 ): string {
-  const raw = requireString(body, key, { label: 'Phone number', max: 20 });
-  let digits = raw.replace(/\D/g, '');
+  const raw = requireString(body, key, { label: "Phone number", max: 20 });
+  let digits = raw.replace(/\D/g, "");
 
-  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
-  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
 
   if (!/^[0-9]{10}$/.test(digits)) {
-    throw badRequest('Enter a 10-digit mobile number');
+    throw badRequest("Enter a 10-digit mobile number");
   }
   return digits;
 }
@@ -86,26 +87,35 @@ export function syntheticEmail(phone: string): string {
 
 export function requirePassword(
   body: Record<string, unknown>,
-  key = 'password',
+  key = "password",
 ): string {
   const raw = body[key];
-  if (typeof raw !== 'string') throw badRequest('Password is required');
+  if (typeof raw !== "string") throw badRequest("Password is required");
   // Not trimmed: a leading or trailing space is a legitimate character and
   // silently removing it would lock the owner out of an account they were told
   // the password for.
   if (raw.length < 8) {
-    throw badRequest('Password must be at least 8 characters');
+    throw badRequest("At least 8 characters");
   }
   if (raw.length > 72) {
     // bcrypt ignores anything past 72 bytes, so a longer password would be
     // silently truncated and the extra characters would not actually protect
     // anything.
-    throw badRequest('Password must be 72 characters or fewer');
+    throw badRequest("Password must be 72 characters or fewer");
   }
+  // These rules match the app-side validateNewPassword in
+  // lib/features/admin/utils/admin_validators.dart exactly, so the two
+  // surfaces agree and a password the app accepts is always one the server
+  // will store. Applied to passwords set by an admin (create-quarry,
+  // create-user, reset-user-password) — not to login, which never calls this.
+  if (/\s/.test(raw)) throw badRequest("No spaces");
+  if (!/[a-zA-Z]/.test(raw)) throw badRequest("At least one letter");
+  if (!/[0-9]/.test(raw)) throw badRequest("At least one digit");
+  if (!/[^a-zA-Z0-9\s]/.test(raw)) throw badRequest("At least one symbol");
   return raw;
 }
 
-export type QuarryRole = 'superuser' | 'user';
+export type QuarryRole = "superuser" | "user";
 
 /**
  * Only the two quarry roles are assignable. `admin` is deliberately not
@@ -115,21 +125,21 @@ export type QuarryRole = 'superuser' | 'user';
  */
 export function requireQuarryRole(
   body: Record<string, unknown>,
-  key = 'role',
+  key = "role",
 ): QuarryRole {
-  const value = requireString(body, key, { label: 'Role', max: 20 });
-  if (value !== 'superuser' && value !== 'user') {
-    throw badRequest('Role must be superuser or user');
+  const value = requireString(body, key, { label: "Role", max: 20 });
+  if (value !== "superuser" && value !== "user") {
+    throw badRequest("Role must be superuser or user");
   }
   return value;
 }
 
 export function requireChallanPrefix(body: Record<string, unknown>): string {
-  const raw = optionalString(body, 'challanPrefix', 6);
-  if (raw === '') return 'LQ';
+  const raw = optionalString(body, "challanPrefix", 6);
+  if (raw === "") return "LQ";
   const value = raw.toUpperCase();
   if (!/^[A-Z][A-Z0-9]{1,5}$/.test(value)) {
-    throw badRequest('Challan prefix must be 2 to 6 letters or digits');
+    throw badRequest("Challan prefix must be 2 to 6 letters or digits");
   }
   return value;
 }
