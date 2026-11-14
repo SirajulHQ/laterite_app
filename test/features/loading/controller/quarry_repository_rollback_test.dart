@@ -1,0 +1,510 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:laterite_app/core/data/quarry_data_source.dart';
+import 'package:laterite_app/core/enums/enums.dart';
+import 'package:laterite_app/features/customers/model/customer.dart';
+import 'package:laterite_app/features/expenses/model/expense.dart';
+import 'package:laterite_app/features/labour/model/labour.dart';
+import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/model/load_entry.dart';
+import 'package:laterite_app/features/products/model/product.dart';
+import 'package:laterite_app/features/trucks/model/truck.dart';
+
+import '../../../helpers/failing_data_source.dart';
+
+// ── Fixtures ─────────────────────────────────────────────────────────────────
+
+final _now = DateTime(2026, 11, 11);
+
+Product _product({String id = 'p1', String name = 'Stone'}) => Product(
+  id: id,
+  name: name,
+  unit: MeasurementUnit.truckLoad,
+  defaultRate: 100,
+  createdAt: _now,
+);
+
+Customer _customer({String id = 'c1', String name = 'Alice'}) =>
+    Customer(id: id, name: name, createdAt: _now);
+
+Truck _truck({String id = 't1', String number = 'KL-01'}) =>
+    Truck(id: id, number: number, createdAt: _now);
+
+Expense _expense({
+  String id = 'e1',
+  ExpenseCategory category = ExpenseCategory.fuel,
+  double amount = 500,
+}) => Expense(
+  id: id,
+  category: category,
+  amount: amount,
+  spentAt: _now,
+  createdAt: _now,
+);
+
+Labour _labour({String id = 'lab1', String name = 'Bob'}) =>
+    Labour(id: id, name: name, createdAt: _now);
+
+LoadEntry buildLoad({String id = 'l1', double totalAmount = 1000}) => LoadEntry(
+  id: id,
+  customerId: 'c1',
+  truckId: 't1',
+  productId: 'p1',
+  quantity: 10,
+  unit: 'truckLoad',
+  rate: 100,
+  totalAmount: totalAmount,
+  paymentStatus: PaymentStatus.credit,
+  loadedAt: _now,
+);
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+/// Builds a repo with one item of each kind already successfully saved.
+/// Returns the repo and the data source so tests can flip shouldFail.
+Future<(dynamic, FailingDataSource)> _buildSeededRepo() async {
+  final (repo, ds) = await buildFailingRepository(canWrite: true);
+
+  // Seed one of each entity so edit-then-fail tests have something to roll
+  // back to.
+  await repo.saveProduct(_product());
+  await repo.saveCustomer(_customer());
+  await repo.saveTruck(_truck());
+  await repo.saveExpense(_expense());
+  await repo.saveLabour(_labour());
+
+  // Seed a load via createLoad (which goes through the data source directly,
+  // not through saveX, so it is already pessimistic).
+  await repo.createLoad(
+    customerId: 'c1',
+    truckId: 't1',
+    productId: 'p1',
+    driverName: '',
+    driverPhone: '',
+    quantity: 10,
+    unit: 'truckLoad',
+    rate: 100,
+    totalAmount: 1000,
+    paymentStatus: PaymentStatus.credit,
+    paymentMethod: PaymentMethod.cash,
+    paidAmount: 0,
+  );
+
+  return (repo, ds);
+}
+
+void main() {
+  // ── saveExpense ───────────────────────────────────────────────────────────
+
+  group('saveExpense — failing data source', () {
+    test(
+      'a NEW expense is not added to the list when the server rejects it',
+      () async {
+        final (repo, ds) = await buildFailingRepository(canWrite: true);
+        ds.shouldFail = true;
+
+        await expectLater(
+          repo.saveExpense(_expense()),
+          throwsA(isA<StateError>()),
+        );
+
+        expect(
+          repo.expenses,
+          isEmpty,
+          reason: 'no row should appear in the list when the write fails',
+        );
+      },
+    );
+
+    test(
+      'an EDIT is rolled back to the original value when the server rejects',
+      () async {
+        final (repo, ds) = await _buildSeededRepo();
+
+        final original = repo.expenseById('e1')!;
+        expect(original.amount, 500); // confirm seed value
+
+        ds.shouldFail = true;
+        final edited = original.copyWith(amount: 9999.0);
+
+        await expectLater(repo.saveExpense(edited), throwsA(isA<StateError>()));
+
+        expect(
+          repo.expenseById('e1')?.amount,
+          500,
+          reason: 'the old value must be restored after a failed edit',
+        );
+        expect(repo.expenses.length, 1, reason: 'no extra row should appear');
+      },
+    );
+
+    test('a successful save IS reflected in the list', () async {
+      final (repo, _) = await buildFailingRepository(canWrite: true);
+      await repo.saveExpense(_expense());
+      expect(repo.expenses.length, 1);
+      expect(repo.expenses.first.id, 'e1');
+    });
+  });
+
+  // ── saveCustomer ─────────────────────────────────────────────────────────
+
+  group('saveCustomer — failing data source', () {
+    test('a NEW customer is not added when the write fails', () async {
+      final (repo, ds) = await buildFailingRepository(canWrite: true);
+      ds.shouldFail = true;
+
+      await expectLater(
+        repo.saveCustomer(_customer()),
+        throwsA(isA<StateError>()),
+      );
+      expect(repo.customers, isEmpty);
+    });
+
+    test('an EDIT is rolled back when the write fails', () async {
+      final (repo, ds) = await _buildSeededRepo();
+      expect(repo.customerById('c1')?.name, 'Alice');
+
+      ds.shouldFail = true;
+      await expectLater(
+        repo.saveCustomer(_customer(name: 'Changed')),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(repo.customerById('c1')?.name, 'Alice');
+      expect(repo.customers.length, 1);
+    });
+  });
+
+  // ── saveProduct ───────────────────────────────────────────────────────────
+
+  group('saveProduct — failing data source', () {
+    test('a NEW product is not added when the write fails', () async {
+      final (repo, ds) = await buildFailingRepository(canWrite: true);
+      ds.shouldFail = true;
+
+      await expectLater(
+        repo.saveProduct(_product()),
+        throwsA(isA<StateError>()),
+      );
+      expect(repo.products, isEmpty);
+    });
+
+    test('an EDIT is rolled back when the write fails', () async {
+      final (repo, ds) = await _buildSeededRepo();
+      expect(repo.productById('p1')?.defaultRate, 100);
+
+      ds.shouldFail = true;
+      await expectLater(
+        repo.saveProduct(_product(name: 'Changed')),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(repo.productById('p1')?.name, 'Stone');
+      expect(repo.products.length, 1);
+    });
+  });
+
+  // ── saveTruck ────────────────────────────────────────────────────────────
+
+  group('saveTruck — failing data source', () {
+    test('a NEW truck is not added when the write fails', () async {
+      final (repo, ds) = await buildFailingRepository(canWrite: true);
+      ds.shouldFail = true;
+
+      await expectLater(repo.saveTruck(_truck()), throwsA(isA<StateError>()));
+      expect(repo.trucks, isEmpty);
+    });
+
+    test('an EDIT is rolled back when the write fails', () async {
+      final (repo, ds) = await _buildSeededRepo();
+      expect(repo.truckById('t1')?.number, 'KL-01');
+
+      ds.shouldFail = true;
+      await expectLater(
+        repo.saveTruck(_truck(number: 'KL-99')),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(repo.truckById('t1')?.number, 'KL-01');
+      expect(repo.trucks.length, 1);
+    });
+  });
+
+  // ── saveLabour ───────────────────────────────────────────────────────────
+
+  group('saveLabour — failing data source', () {
+    test('a NEW labour is not added when the write fails', () async {
+      final (repo, ds) = await buildFailingRepository(canWrite: true);
+      ds.shouldFail = true;
+
+      await expectLater(repo.saveLabour(_labour()), throwsA(isA<StateError>()));
+      expect(repo.labour, isEmpty);
+    });
+
+    test('an EDIT is rolled back when the write fails', () async {
+      final (repo, ds) = await _buildSeededRepo();
+      expect(repo.labourById('lab1')?.name, 'Bob');
+
+      ds.shouldFail = true;
+      await expectLater(
+        repo.saveLabour(_labour(name: 'Changed')),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(repo.labourById('lab1')?.name, 'Bob');
+      expect(repo.labour.length, 1);
+    });
+  });
+
+  // ── updateLoad ───────────────────────────────────────────────────────────
+
+  group('updateLoad — failing data source', () {
+    test('an EDIT is rolled back when the write fails', () async {
+      final (repo, ds) = await _buildSeededRepo();
+      final originalLoad = repo.loads.first;
+      expect(originalLoad.totalAmount, 1000);
+
+      ds.shouldFail = true;
+      await expectLater(
+        repo.updateLoad(originalLoad.copyWith(totalAmount: 9999.0)),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(
+        repo.loads.first.totalAmount,
+        1000,
+        reason: 'the old total must be restored',
+      );
+      expect(repo.loads.length, 1);
+    });
+  });
+
+  // ── Listener is not notified on failure ───────────────────────────────────
+
+  test('failed save does not notify listeners', () async {
+    final (repo, ds) = await buildFailingRepository(canWrite: true);
+    int notifyCount = 0;
+    repo.addListener(() => notifyCount++);
+
+    ds.shouldFail = true;
+    try {
+      await repo.saveExpense(_expense());
+    } catch (_) {
+      // expected
+    }
+
+    expect(
+      notifyCount,
+      0,
+      reason: 'no listener should be called when the write fails',
+    );
+    repo.removeListener(() {});
+  });
+
+  // ── Padhaar-specific: quantity and rate survive a successful save ─────────
+
+  test(
+    'saveExpense with Padhaar: quantity and rate survive round-trip',
+    () async {
+      final (repo, _) = await buildFailingRepository(canWrite: true);
+      final e = Expense(
+        id: 'e2',
+        category: ExpenseCategory.padhaar,
+        amount: 1000,
+        quantity: 5,
+        rate: 200,
+        spentAt: _now,
+        createdAt: _now,
+      );
+      await repo.saveExpense(e);
+      final saved = repo.expenseById('e2')!;
+      expect(saved.quantity, 5);
+      expect(saved.rate, 200);
+      expect(saved.amount, 1000);
+    },
+  );
+
+  // ── Failed refresh leaves lists unchanged ────────────────────────────────
+
+  group('refresh — failing data source', () {
+    test('a failing refresh throws and leaves all lists unchanged', () async {
+      final (repo, ds) = await _buildSeededRepo();
+
+      // Make ALL operations fail — including reads, so refresh() throws.
+      final failDs = FailingReadDataSource(ds);
+      final repo2 = QuarryRepository(failDs, canWrite: true);
+      // Seed repo2 identically by directly seeding failDs from the already-
+      // seeded ds contents, then do a successful init.
+      failDs.shouldFailReads = false;
+      await repo2.init();
+      // Now make reads fail so refresh() throws.
+      failDs.shouldFailReads = true;
+
+      int notifyCount = 0;
+      repo2.addListener(() => notifyCount++);
+
+      await expectLater(
+        repo2.refresh(),
+        throwsA(isA<StateError>()),
+        reason: 'refresh should propagate the data source error',
+      );
+
+      // Lists must be unchanged (still populated from the successful init).
+      expect(
+        repo2.expenses.length,
+        greaterThan(0),
+        reason: 'expenses must not be cleared by a failed refresh',
+      );
+      expect(
+        repo2.customers.length,
+        greaterThan(0),
+        reason: 'customers must not be cleared by a failed refresh',
+      );
+      expect(
+        notifyCount,
+        0,
+        reason: 'listeners must not be called when refresh fails',
+      );
+
+      repo2.dispose();
+    });
+
+    test('a successful refresh does notify listeners', () async {
+      final (repo, _) = await _buildSeededRepo();
+      int notifyCount = 0;
+      repo.addListener(() => notifyCount++);
+      await repo.refresh();
+      expect(notifyCount, greaterThan(0));
+      repo.removeListener(() {});
+    });
+  });
+}
+
+// ── FailingReadDataSource ─────────────────────────────────────────────────────
+// A thin wrapper around FailingDataSource that can also fail reads, so we can
+// test that a mid-refresh failure leaves the in-memory lists untouched.
+
+class FailingReadDataSource implements QuarryDataSource {
+  FailingReadDataSource(this._inner);
+
+  final FailingDataSource _inner;
+  bool shouldFailReads = false;
+
+  void _checkRead() {
+    if (shouldFailReads) throw StateError('simulated read failure');
+  }
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<List<Map<String, dynamic>>> readProducts() async {
+    _checkRead();
+    return _inner.readProducts();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readCustomers() async {
+    _checkRead();
+    return _inner.readCustomers();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readTrucks() async {
+    _checkRead();
+    return _inner.readTrucks();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLoads() async {
+    _checkRead();
+    return _inner.readLoads();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readPayments() async {
+    _checkRead();
+    return _inner.readPayments();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readExpenses() async {
+    _checkRead();
+    return _inner.readExpenses();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabour() async {
+    _checkRead();
+    return _inner.readLabour();
+  }
+
+  // All writes, scalars, and server ops delegate to inner unchanged.
+  @override
+  Future<void> writeProducts(List<Map<String, dynamic>> v) =>
+      _inner.writeProducts(v);
+  @override
+  Future<void> writeCustomers(List<Map<String, dynamic>> v) =>
+      _inner.writeCustomers(v);
+  @override
+  Future<void> writeTrucks(List<Map<String, dynamic>> v) =>
+      _inner.writeTrucks(v);
+  @override
+  Future<void> writeLoads(List<Map<String, dynamic>> v) => _inner.writeLoads(v);
+  @override
+  Future<void> writePayments(List<Map<String, dynamic>> v) =>
+      _inner.writePayments(v);
+  @override
+  Future<void> writeExpenses(List<Map<String, dynamic>> v) =>
+      _inner.writeExpenses(v);
+  @override
+  Future<void> writeLabour(List<Map<String, dynamic>> v) =>
+      _inner.writeLabour(v);
+  @override
+  Future<bool> getSeeded() => _inner.getSeeded();
+  @override
+  Future<void> setSeeded(bool v) => _inner.setSeeded(v);
+  @override
+  Future<bool> getDemoPurged() => _inner.getDemoPurged();
+  @override
+  Future<void> setDemoPurged(bool v) => _inner.setDemoPurged(v);
+  @override
+  Future<int> getChallanSeq() => _inner.getChallanSeq();
+  @override
+  Future<void> setChallanSeq(int v) => _inner.setChallanSeq(v);
+  @override
+  Future<Map<String, dynamic>> createLoad(Map<String, dynamic> input) =>
+      _inner.createLoad(input);
+  @override
+  Future<Map<String, dynamic>> recordPayment(Map<String, dynamic> input) =>
+      _inner.recordPayment(input);
+  @override
+  Future<Map<String, dynamic>?> fetchLoad(String id) => _inner.fetchLoad(id);
+  @override
+  Future<Map<String, dynamic>> recordLabourPayment(
+    Map<String, dynamic> input,
+  ) => _inner.recordLabourPayment(input);
+  @override
+  Future<void> deleteLabourPayment(String labourId, String paymentId) =>
+      _inner.deleteLabourPayment(labourId, paymentId);
+  @override
+  Future<List<Map<String, dynamic>>> recentlyDeleted() =>
+      _inner.recentlyDeleted();
+  @override
+  Future<void> restore(String entity, String id) => _inner.restore(entity, id);
+  @override
+  Future<List<Map<String, dynamic>>> readAuditLog({
+    required int limit,
+    required int offset,
+    String? tableName,
+    String? actorId,
+  }) => _inner.readAuditLog(
+    limit: limit,
+    offset: offset,
+    tableName: tableName,
+    actorId: actorId,
+  );
+  @override
+  Future<void> softDelete(QuarryCollection collection, String id) =>
+      _inner.softDelete(collection, id);
+}

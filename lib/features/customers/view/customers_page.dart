@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../model/customer.dart';
 import '../../auth/model/permissions.dart';
@@ -71,38 +73,71 @@ class _CustomersPageState extends State<CustomersPage> {
           ),
           Expanded(
             child: customers.isEmpty
-                ? EmptyState(
-                    icon: Icons.people_outline,
-                    title: 'No customers found',
-                    message: canWrite
-                        ? 'Add a customer to start recording sales.'
-                        : null,
-                    action: canWrite
-                        ? ElevatedButton.icon(
-                            onPressed: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const CustomerFormPage(),
-                              ),
-                            ),
-                            icon: const Icon(Icons.add),
-                            label: const Text('Add Customer'),
-                          )
-                        : null,
-                  )
-                : ListView.separated(
-                    padding: EdgeInsets.fromLTRB(
-                      (Dimensions.width10 * 1.6),
-                      (Dimensions.height10 * 0.4),
-                      (Dimensions.width10 * 1.6),
-                      (Dimensions.height10 * 9.6),
+                ? RefreshIndicator(
+                    onRefresh: () async {
+                      try {
+                        await RepositoryScope.read(context).refresh();
+                      } catch (error) {
+                        if (context.mounted) {
+                          ToastificationHelper.showError(
+                            context,
+                            friendlyErrorMessage(error),
+                          );
+                        }
+                      }
+                    },
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        EmptyState(
+                          icon: Icons.people_outline,
+                          title: 'No customers found',
+                          message: canWrite
+                              ? 'Add a customer to start recording sales.'
+                              : null,
+                          action: canWrite
+                              ? ElevatedButton.icon(
+                                  onPressed: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => const CustomerFormPage(),
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.add),
+                                  label: const Text('Add Customer'),
+                                )
+                              : null,
+                        ),
+                      ],
                     ),
-                    itemCount: customers.length,
-                    separatorBuilder: (_, _) =>
-                        SizedBox(height: Dimensions.height10),
-                    itemBuilder: (context, i) => _CustomerTile(
-                      customer: customers[i],
-                      outstanding: repo.outstandingBalance(customers[i].id),
+                  )
+                : RefreshIndicator(
+                    onRefresh: () async {
+                      try {
+                        await RepositoryScope.read(context).refresh();
+                      } catch (error) {
+                        if (context.mounted) {
+                          ToastificationHelper.showError(
+                            context,
+                            friendlyErrorMessage(error),
+                          );
+                        }
+                      }
+                    },
+                    child: ListView.separated(
+                      padding: EdgeInsets.fromLTRB(
+                        (Dimensions.width10 * 1.6),
+                        (Dimensions.height10 * 0.4),
+                        (Dimensions.width10 * 1.6),
+                        (Dimensions.height10 * 9.6),
+                      ),
+                      itemCount: customers.length,
+                      separatorBuilder: (_, _) =>
+                          SizedBox(height: Dimensions.height10),
+                      itemBuilder: (context, i) => _CustomerTile(
+                        customer: customers[i],
+                        outstanding: repo.outstandingBalance(customers[i].id),
+                      ),
                     ),
                   ),
           ),

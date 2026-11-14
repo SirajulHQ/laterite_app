@@ -106,6 +106,14 @@ class QuarryRepository extends ChangeNotifier {
     await _load();
   }
 
+  /// Re-fetches every collection from the data source and notifies listeners.
+  ///
+  /// Called by pull-to-refresh gestures on list pages. For a Supabase-backed
+  /// source this hits the database; for a local source it re-reads
+  /// SharedPreferences. Any error propagates to the caller (the
+  /// RefreshIndicator will show it and leave the existing lists untouched).
+  Future<void> refresh() => _load();
+
   Future<void> _load() async {
     final products = await _dataSource.readProducts();
     final customers = await _dataSource.readCustomers();
@@ -155,13 +163,27 @@ class QuarryRepository extends ChangeNotifier {
   // ── Products ─────────────────────────────────────────────────────────────
   Future<void> saveProduct(Product product) async {
     _requireWrite();
+    // Pessimistic: persist first. Memory and listeners are only updated after
+    // the data source confirms the write. If the write throws the in-memory
+    // list is untouched and the exception propagates to the UI.
     final i = _products.indexWhere((p) => p.id == product.id);
+    final previous = i >= 0 ? _products[i] : null;
     if (i >= 0) {
       _products[i] = product;
     } else {
       _products.add(product);
     }
-    await _persistProducts();
+    try {
+      await _persistProducts();
+    } catch (e) {
+      // Roll back so the list reflects what the server actually holds.
+      if (i >= 0) {
+        _products[i] = previous!;
+      } else {
+        _products.removeWhere((p) => p.id == product.id);
+      }
+      rethrow;
+    }
     _notify();
   }
 
@@ -182,12 +204,22 @@ class QuarryRepository extends ChangeNotifier {
   Future<void> saveCustomer(Customer customer) async {
     _requireWrite();
     final i = _customers.indexWhere((c) => c.id == customer.id);
+    final previous = i >= 0 ? _customers[i] : null;
     if (i >= 0) {
       _customers[i] = customer;
     } else {
       _customers.add(customer);
     }
-    await _persistCustomers();
+    try {
+      await _persistCustomers();
+    } catch (e) {
+      if (i >= 0) {
+        _customers[i] = previous!;
+      } else {
+        _customers.removeWhere((c) => c.id == customer.id);
+      }
+      rethrow;
+    }
     _notify();
   }
 
@@ -205,12 +237,22 @@ class QuarryRepository extends ChangeNotifier {
   Future<void> saveTruck(Truck truck) async {
     _requireWrite();
     final i = _trucks.indexWhere((t) => t.id == truck.id);
+    final previous = i >= 0 ? _trucks[i] : null;
     if (i >= 0) {
       _trucks[i] = truck;
     } else {
       _trucks.add(truck);
     }
-    await _persistTrucks();
+    try {
+      await _persistTrucks();
+    } catch (e) {
+      if (i >= 0) {
+        _trucks[i] = previous!;
+      } else {
+        _trucks.removeWhere((t) => t.id == truck.id);
+      }
+      rethrow;
+    }
     _notify();
   }
 
@@ -287,12 +329,20 @@ class QuarryRepository extends ChangeNotifier {
   Future<void> updateLoad(LoadEntry load) async {
     _requireWrite();
     final i = _loads.indexWhere((l) => l.id == load.id);
-    if (i >= 0) {
-      _loads[i] = load;
-      _loads.sort((a, b) => b.loadedAt.compareTo(a.loadedAt));
+    if (i < 0) return;
+    final previous = _loads[i];
+    _loads[i] = load;
+    _loads.sort((a, b) => b.loadedAt.compareTo(a.loadedAt));
+    try {
       await _persistLoads();
-      _notify();
+    } catch (e) {
+      // Restore the old row; re-sort to restore the previous order.
+      final j = _loads.indexWhere((l) => l.id == load.id);
+      if (j >= 0) _loads[j] = previous;
+      _loads.sort((a, b) => b.loadedAt.compareTo(a.loadedAt));
+      rethrow;
     }
+    _notify();
   }
 
   Future<void> deleteLoad(String id) async {
@@ -353,16 +403,31 @@ class QuarryRepository extends ChangeNotifier {
 
   Future<void> saveExpense(Expense expense) async {
     _requireWrite();
+    // Pessimistic: stage the change in memory, persist, roll back on failure.
     final i = _expenses.indexWhere((e) => e.id == expense.id);
+    final previous = i >= 0 ? _expenses[i] : null;
+    // Stage: apply to memory so _persistExpenses sees the full correct list.
     if (i >= 0) {
       _expenses[i] = expense;
     } else {
       _expenses.add(expense);
     }
     _expenses.sort((a, b) => b.spentAt.compareTo(a.spentAt));
-    await _persistExpenses();
-    // Keep the linked labour salary-history entry in sync with this expense.
-    await _syncSalaryPaymentForExpense(expense);
+    try {
+      await _persistExpenses();
+      // Keep the linked labour salary-history entry in sync with this expense.
+      await _syncSalaryPaymentForExpense(expense);
+    } catch (e) {
+      // Roll back the expense list to exactly what it was before the stage.
+      if (i >= 0) {
+        final j = _expenses.indexWhere((ex) => ex.id == expense.id);
+        if (j >= 0) _expenses[j] = previous!;
+      } else {
+        _expenses.removeWhere((ex) => ex.id == expense.id);
+      }
+      _expenses.sort((a, b) => b.spentAt.compareTo(a.spentAt));
+      rethrow;
+    }
     _notify();
   }
 
@@ -458,6 +523,7 @@ class QuarryRepository extends ChangeNotifier {
   Future<void> saveLabour(Labour labour) async {
     _requireWrite();
     final i = _labour.indexWhere((l) => l.id == labour.id);
+    final previous = i >= 0 ? _labour[i] : null;
     if (i >= 0) {
       _labour[i] = labour;
     } else {
@@ -466,7 +532,20 @@ class QuarryRepository extends ChangeNotifier {
     _labour.sort(
       (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
     );
-    await _persistLabour();
+    try {
+      await _persistLabour();
+    } catch (e) {
+      if (i >= 0) {
+        final j = _labour.indexWhere((l) => l.id == labour.id);
+        if (j >= 0) _labour[j] = previous!;
+      } else {
+        _labour.removeWhere((l) => l.id == labour.id);
+      }
+      _labour.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+      rethrow;
+    }
     _notify();
   }
 

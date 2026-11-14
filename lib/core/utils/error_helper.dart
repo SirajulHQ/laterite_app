@@ -1,3 +1,5 @@
+import 'dart:io' show SocketException;
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/auth/model/permissions.dart';
@@ -27,11 +29,63 @@ const Map<String, String> knownPostgrestErrorMessages = {
   '22023': 'That action is not allowed right now.',
 };
 
+/// Shown for any network-level failure (no connectivity, DNS failure, socket
+/// closed, request timeout) regardless of which layer throws it — see
+/// [_isNetworkError].
+const String _networkErrorMessage =
+    'No internet connection — please check and try again.';
+
+/// Returns true if [error] represents a network-level failure rather than a
+/// server-side rejection. Checks in order:
+///  * [SocketException] — the direct `dart:io` throw on Android when there is
+///    no route to the host (airplane mode, Wi-Fi off).
+///  * [PostgrestException] whose `.message` contains network keywords — the
+///    Supabase SDK wraps HTTP-transport failures in a `PostgrestException`
+///    with a message like "Failed to fetch" or an empty message and null
+///    code when the request never reached the server.
+///  * Any [Exception] whose `toString()` contains network keywords — catches
+///    platform HTTP client errors (e.g. `ClientException`) that don't share
+///    a common base type with the above.
+bool _isNetworkError(Object error) {
+  if (error is SocketException) return true;
+
+  // PostgrestException with a network-related message or no message at all
+  // (null code + empty message means the request never reached PostgREST).
+  if (error is PostgrestException) {
+    final msg = error.message.toLowerCase();
+    if (msg.isEmpty && error.code == null) return true;
+    if (_networkKeywords.any(msg.contains)) return true;
+  }
+
+  // Fallback: check the raw string for anything the HTTP client throws that
+  // isn't one of the typed exceptions above.
+  final text = error.toString().toLowerCase();
+  return _networkKeywords.any(text.contains);
+}
+
+const List<String> _networkKeywords = [
+  'failed to fetch',
+  'network request failed',
+  'connection failed',
+  'connection refused',
+  'connection reset',
+  'connection timed out',
+  'network is unreachable',
+  'host lookup failed',
+  'software caused connection abort',
+  'timeout',
+  'socket',
+  'no address associated with hostname',
+];
+
 /// Turns a caught error into a short, user-facing sentence for a toast.
 ///
 /// `PermissionDenied` is the repository's own second-line-of-defence guard
 /// (lib/features/auth/model/permissions.dart) — reaching it means a UI gating
 /// check was missed somewhere, so it is checked first.
+/// Network failures (no connectivity, DNS failure, timeout) are caught next
+/// so the user sees a clear, actionable message instead of a raw
+/// `SocketException` or `Failed to fetch` dump.
 /// `StateError` covers the data layer's own clear-text failures — an RPC's
 /// `raise exception '<message>'` surfaces as a `StateError` with that exact
 /// message (see `SupabaseDataSource._throwRpcError`), e.g. "This salary
@@ -45,6 +99,7 @@ const Map<String, String> knownPostgrestErrorMessages = {
 /// what the toast shows.
 String friendlyErrorMessage(Object error) {
   if (error is PermissionDenied) return error.toString();
+  if (_isNetworkError(error)) return _networkErrorMessage;
   if (error is StateError) return error.message;
   if (error is PostgrestException) {
     final message = error.message.trim();

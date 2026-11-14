@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
@@ -50,24 +52,43 @@ class _LabourPageState extends State<LabourPage> {
               label: const Text('Labour'),
             ),
       body: repo.labour.isEmpty
-          ? EmptyState(
-              icon: Icons.engineering_outlined,
-              title: 'No labour yet',
-              message: canWrite
-                  ? 'Add workers with their salary and overtime details.'
-                  : null,
-              action: canWrite
-                  ? ElevatedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const LabourFormPage(),
-                        ),
-                      ),
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add Labour'),
-                    )
-                  : null,
+          ? RefreshIndicator(
+              onRefresh: () async {
+                try {
+                  await RepositoryScope.read(context).refresh();
+                } catch (error) {
+                  if (context.mounted) {
+                    ToastificationHelper.showError(
+                      context,
+                      friendlyErrorMessage(error),
+                    );
+                  }
+                }
+              },
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  EmptyState(
+                    icon: Icons.engineering_outlined,
+                    title: 'No labour yet',
+                    message: canWrite
+                        ? 'Add workers with their salary and overtime details.'
+                        : null,
+                    action: canWrite
+                        ? ElevatedButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const LabourFormPage(),
+                              ),
+                            ),
+                            icon: const Icon(Icons.add),
+                            label: const Text('Add Labour'),
+                          )
+                        : null,
+                  ),
+                ],
+              ),
             )
           : Column(
               children: [
@@ -141,18 +162,32 @@ class _LabourPageState extends State<LabourPage> {
                             style: TextStyle(color: colors.textSecondary),
                           ),
                         )
-                      : ListView.separated(
-                          padding: EdgeInsets.fromLTRB(
-                            (Dimensions.width10 * 1.6),
-                            (Dimensions.height10 * 0.4),
-                            (Dimensions.width10 * 1.6),
-                            (Dimensions.height10 * 9.6),
+                      : RefreshIndicator(
+                          onRefresh: () async {
+                            try {
+                              await RepositoryScope.read(context).refresh();
+                            } catch (error) {
+                              if (context.mounted) {
+                                ToastificationHelper.showError(
+                                  context,
+                                  friendlyErrorMessage(error),
+                                );
+                              }
+                            }
+                          },
+                          child: ListView.separated(
+                            padding: EdgeInsets.fromLTRB(
+                              (Dimensions.width10 * 1.6),
+                              (Dimensions.height10 * 0.4),
+                              (Dimensions.width10 * 1.6),
+                              (Dimensions.height10 * 9.6),
+                            ),
+                            itemCount: labour.length,
+                            separatorBuilder: (_, _) =>
+                                SizedBox(height: Dimensions.height10),
+                            itemBuilder: (context, i) =>
+                                _LabourTile(labour: labour[i]),
                           ),
-                          itemCount: labour.length,
-                          separatorBuilder: (_, _) =>
-                              SizedBox(height: Dimensions.height10),
-                          itemBuilder: (context, i) =>
-                              _LabourTile(labour: labour[i]),
                         ),
                 ),
               ],

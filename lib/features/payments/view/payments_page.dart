@@ -108,10 +108,29 @@ class PaymentsPage extends StatelessWidget {
             )
           : null,
       body: payments.isEmpty
-          ? const EmptyState(
-              icon: Icons.payments_outlined,
-              title: 'No payments yet',
-              message: 'Payments collected on loads appear here.',
+          ? RefreshIndicator(
+              onRefresh: () async {
+                try {
+                  await RepositoryScope.read(context).refresh();
+                } catch (error) {
+                  if (context.mounted) {
+                    ToastificationHelper.showError(
+                      context,
+                      friendlyErrorMessage(error),
+                    );
+                  }
+                }
+              },
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  const EmptyState(
+                    icon: Icons.payments_outlined,
+                    title: 'No payments yet',
+                    message: 'Payments collected on loads appear here.',
+                  ),
+                ],
+              ),
             )
           : Column(
               children: [
@@ -154,148 +173,163 @@ class PaymentsPage extends StatelessWidget {
                   ),
                 ),
                 Expanded(
-                  child: ListView.separated(
-                    padding: EdgeInsets.fromLTRB(
-                      (Dimensions.width10 * 1.6),
-                      0,
-                      (Dimensions.width10 * 1.6),
-                      (Dimensions.height10 * 2.4),
-                    ),
-                    itemCount: payments.length,
-                    separatorBuilder: (_, _) =>
-                        SizedBox(height: Dimensions.height10),
-                    itemBuilder: (context, i) {
-                      final p = payments[i];
-                      final customer = repo.customerById(p.customerId);
+                  child: RefreshIndicator(
+                    onRefresh: () async {
+                      try {
+                        await RepositoryScope.read(context).refresh();
+                      } catch (error) {
+                        if (context.mounted) {
+                          ToastificationHelper.showError(
+                            context,
+                            friendlyErrorMessage(error),
+                          );
+                        }
+                      }
+                    },
+                    child: ListView.separated(
+                      padding: EdgeInsets.fromLTRB(
+                        (Dimensions.width10 * 1.6),
+                        0,
+                        (Dimensions.width10 * 1.6),
+                        (Dimensions.height10 * 2.4),
+                      ),
+                      itemCount: payments.length,
+                      separatorBuilder: (_, _) =>
+                          SizedBox(height: Dimensions.height10),
+                      itemBuilder: (context, i) {
+                        final p = payments[i];
+                        final customer = repo.customerById(p.customerId);
 
-                      final tile = InkWell(
-                        borderRadius: BorderRadius.circular(
-                          (Dimensions.radius15 * 0.933333),
-                        ),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                CustomerDetailPage(customerId: p.customerId),
+                        final tile = InkWell(
+                          borderRadius: BorderRadius.circular(
+                            (Dimensions.radius15 * 0.933333),
                           ),
-                        ),
-                        child: SectionCard(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: (Dimensions.width10 * 1.4),
-                            vertical: (Dimensions.height10 * 1.2),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: (Dimensions.radius15 * 2.666667),
-                                height: (Dimensions.radius15 * 2.666667),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: AppColors.ok.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(
-                                    (Dimensions.radius15 * 0.666667),
-                                  ),
-                                ),
-                                child: Icon(
-                                  Icons.south_west,
-                                  color: AppColors.ok,
-                                  size: Dimensions.radius20,
-                                ),
-                              ),
-                              SizedBox(width: (Dimensions.width10 * 1.2)),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      customer?.name ?? 'Customer',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        color: colors.textPrimary,
-                                      ),
-                                    ),
-                                    Text(
-                                      '${p.method.label} · ${Fmt.date(p.paidAt)}',
-                                      style: TextStyle(
-                                        color: colors.textTertiary,
-                                        fontSize: (Dimensions.font16 * 0.75),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Text(
-                                Fmt.money(p.amount),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.ok,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-
-                      // A read-only session gets the plain tile with no
-                      // Dismissible wrapper at all — not a Dismissible whose
-                      // onDismissed/confirmDismiss is guarded, which would
-                      // still let the swipe gesture play out before refusing
-                      // it. Removing the widget from the tree is the only
-                      // way to also remove the gesture itself.
-                      if (!canWrite) return tile;
-
-                      return Dismissible(
-                        key: ValueKey(p.id),
-                        direction: DismissDirection.endToStart,
-                        confirmDismiss: (_) => confirmDialog(
-                          context,
-                          title: 'Delete payment?',
-                          message:
-                              'Delete the ${Fmt.money(p.amount)} payment from '
-                              '${customer?.name ?? 'this customer'}? Their '
-                              'outstanding balance will increase accordingly. '
-                              '$recentlyDeletedNote',
-                        ),
-                        onDismissed: (_) async {
-                          // Dismissible has already animated the row away by
-                          // the time this runs. If the delete is refused
-                          // (server rejects it, or a network drop), nothing
-                          // removed the row from `repo.payments` — the next
-                          // rebuild brings it back rather than silently
-                          // losing data — but the owner still needs to be
-                          // told why the swipe didn't actually do anything.
-                          try {
-                            await RepositoryScope.read(
-                              context,
-                            ).deletePayment(p.id);
-                          } catch (error) {
-                            if (context.mounted) {
-                              ToastificationHelper.showError(
-                                context,
-                                friendlyErrorMessage(error),
-                              );
-                            }
-                          }
-                        },
-                        background: Container(
-                          alignment: Alignment.centerRight,
-                          padding: EdgeInsets.only(
-                            right: (Dimensions.width10 * 2),
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.warn.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(
-                              (Dimensions.radius15 * 0.933333),
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  CustomerDetailPage(customerId: p.customerId),
                             ),
                           ),
-                          child: const Icon(
-                            Icons.delete_outline,
-                            color: AppColors.warn,
+                          child: SectionCard(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: (Dimensions.width10 * 1.4),
+                              vertical: (Dimensions.height10 * 1.2),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: (Dimensions.radius15 * 2.666667),
+                                  height: (Dimensions.radius15 * 2.666667),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.ok.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(
+                                      (Dimensions.radius15 * 0.666667),
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    Icons.south_west,
+                                    color: AppColors.ok,
+                                    size: Dimensions.radius20,
+                                  ),
+                                ),
+                                SizedBox(width: (Dimensions.width10 * 1.2)),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        customer?.name ?? 'Customer',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          color: colors.textPrimary,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${p.method.label} · ${Fmt.date(p.paidAt)}',
+                                        style: TextStyle(
+                                          color: colors.textTertiary,
+                                          fontSize: (Dimensions.font16 * 0.75),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  Fmt.money(p.amount),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.ok,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        child: tile,
-                      );
-                    },
+                        );
+
+                        // A read-only session gets the plain tile with no
+                        // Dismissible wrapper at all — not a Dismissible whose
+                        // onDismissed/confirmDismiss is guarded, which would
+                        // still let the swipe gesture play out before refusing
+                        // it. Removing the widget from the tree is the only
+                        // way to also remove the gesture itself.
+                        if (!canWrite) return tile;
+
+                        return Dismissible(
+                          key: ValueKey(p.id),
+                          direction: DismissDirection.endToStart,
+                          confirmDismiss: (_) => confirmDialog(
+                            context,
+                            title: 'Delete payment?',
+                            message:
+                                'Delete the ${Fmt.money(p.amount)} payment from '
+                                '${customer?.name ?? 'this customer'}? Their '
+                                'outstanding balance will increase accordingly. '
+                                '$recentlyDeletedNote',
+                          ),
+                          onDismissed: (_) async {
+                            // Dismissible has already animated the row away by
+                            // the time this runs. If the delete is refused
+                            // (server rejects it, or a network drop), nothing
+                            // removed the row from `repo.payments` — the next
+                            // rebuild brings it back rather than silently
+                            // losing data — but the owner still needs to be
+                            // told why the swipe didn't actually do anything.
+                            try {
+                              await RepositoryScope.read(
+                                context,
+                              ).deletePayment(p.id);
+                            } catch (error) {
+                              if (context.mounted) {
+                                ToastificationHelper.showError(
+                                  context,
+                                  friendlyErrorMessage(error),
+                                );
+                              }
+                            }
+                          },
+                          background: Container(
+                            alignment: Alignment.centerRight,
+                            padding: EdgeInsets.only(
+                              right: (Dimensions.width10 * 2),
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.warn.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(
+                                (Dimensions.radius15 * 0.933333),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.delete_outline,
+                              color: AppColors.warn,
+                            ),
+                          ),
+                          child: tile,
+                        );
+                      },
+                    ),
                   ),
                 ),
               ],

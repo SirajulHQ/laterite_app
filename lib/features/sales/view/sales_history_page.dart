@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/enums/enums.dart';
 import '../../auth/model/permissions.dart';
@@ -140,36 +142,69 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
           ),
           Expanded(
             child: loads.isEmpty
-                ? EmptyState(
-                    icon: Icons.history,
-                    title: 'No matching loads',
-                    message: canWrite
-                        ? 'Adjust filters or record a new load.'
-                        : 'Adjust filters to see other loads.',
-                    action: canWrite
-                        ? ElevatedButton.icon(
-                            onPressed: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const LoadFormPage(),
-                              ),
-                            ),
-                            icon: const Icon(Icons.add),
-                            label: const Text('New Load'),
-                          )
-                        : null,
-                  )
-                : ListView.separated(
-                    padding: EdgeInsets.fromLTRB(
-                      (Dimensions.width10 * 1.6),
-                      (Dimensions.height10 * 0.4),
-                      (Dimensions.width10 * 1.6),
-                      (Dimensions.height10 * 9.6),
+                ? RefreshIndicator(
+                    onRefresh: () async {
+                      try {
+                        await RepositoryScope.read(context).refresh();
+                      } catch (error) {
+                        if (context.mounted) {
+                          ToastificationHelper.showError(
+                            context,
+                            friendlyErrorMessage(error),
+                          );
+                        }
+                      }
+                    },
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        EmptyState(
+                          icon: Icons.history,
+                          title: 'No matching loads',
+                          message: canWrite
+                              ? 'Adjust filters or record a new load.'
+                              : 'Adjust filters to see other loads.',
+                          action: canWrite
+                              ? ElevatedButton.icon(
+                                  onPressed: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => const LoadFormPage(),
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.add),
+                                  label: const Text('New Load'),
+                                )
+                              : null,
+                        ),
+                      ],
                     ),
-                    itemCount: loads.length,
-                    separatorBuilder: (_, _) =>
-                        SizedBox(height: Dimensions.height10),
-                    itemBuilder: (_, i) => LoadListTile(load: loads[i]),
+                  )
+                : RefreshIndicator(
+                    onRefresh: () async {
+                      try {
+                        await RepositoryScope.read(context).refresh();
+                      } catch (error) {
+                        if (context.mounted) {
+                          ToastificationHelper.showError(
+                            context,
+                            friendlyErrorMessage(error),
+                          );
+                        }
+                      }
+                    },
+                    child: ListView.separated(
+                      padding: EdgeInsets.fromLTRB(
+                        (Dimensions.width10 * 1.6),
+                        (Dimensions.height10 * 0.4),
+                        (Dimensions.width10 * 1.6),
+                        (Dimensions.height10 * 9.6),
+                      ),
+                      itemCount: loads.length,
+                      separatorBuilder: (_, _) =>
+                          SizedBox(height: Dimensions.height10),
+                      itemBuilder: (_, i) => LoadListTile(load: loads[i]),
+                    ),
                   ),
           ),
         ],

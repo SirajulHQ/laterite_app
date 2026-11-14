@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
@@ -40,24 +42,45 @@ class ExpensesPage extends StatelessWidget {
               label: const Text('Expense'),
             ),
       body: expenses.isEmpty
-          ? EmptyState(
-              icon: Icons.account_balance_wallet_outlined,
-              title: 'No expenses yet',
-              message: canWrite
-                  ? 'Record fuel, spares, food, tipper, JCB and other costs here.'
-                  : null,
-              action: canWrite
-                  ? ElevatedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const ExpenseFormPage(),
-                        ),
-                      ),
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add Expense'),
-                    )
-                  : null,
+          ? RefreshIndicator(
+              onRefresh: () async {
+                try {
+                  await RepositoryScope.read(context).refresh();
+                } catch (error) {
+                  if (context.mounted) {
+                    ToastificationHelper.showError(
+                      context,
+                      friendlyErrorMessage(error),
+                    );
+                  }
+                }
+              },
+              child: ListView(
+                // AlwaysScrollableScrollPhysics lets the user pull even when
+                // the list is empty so the RefreshIndicator is reachable.
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  EmptyState(
+                    icon: Icons.account_balance_wallet_outlined,
+                    title: 'No expenses yet',
+                    message: canWrite
+                        ? 'Record fuel, spares, food, tipper, JCB and other costs here.'
+                        : null,
+                    action: canWrite
+                        ? ElevatedButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const ExpenseFormPage(),
+                              ),
+                            ),
+                            icon: const Icon(Icons.add),
+                            label: const Text('Add Expense'),
+                          )
+                        : null,
+                  ),
+                ],
+              ),
             )
           : Column(
               children: [
@@ -106,18 +129,32 @@ class ExpensesPage extends StatelessWidget {
                   ),
                 ),
                 Expanded(
-                  child: ListView.separated(
-                    padding: EdgeInsets.fromLTRB(
-                      (Dimensions.width10 * 1.6),
-                      (Dimensions.height10 * 1.2),
-                      (Dimensions.width10 * 1.6),
-                      (Dimensions.height10 * 9.6),
+                  child: RefreshIndicator(
+                    onRefresh: () async {
+                      try {
+                        await RepositoryScope.read(context).refresh();
+                      } catch (error) {
+                        if (context.mounted) {
+                          ToastificationHelper.showError(
+                            context,
+                            friendlyErrorMessage(error),
+                          );
+                        }
+                      }
+                    },
+                    child: ListView.separated(
+                      padding: EdgeInsets.fromLTRB(
+                        (Dimensions.width10 * 1.6),
+                        (Dimensions.height10 * 1.2),
+                        (Dimensions.width10 * 1.6),
+                        (Dimensions.height10 * 9.6),
+                      ),
+                      itemCount: expenses.length,
+                      separatorBuilder: (_, _) =>
+                          SizedBox(height: Dimensions.height10),
+                      itemBuilder: (context, i) =>
+                          _ExpenseTile(expense: expenses[i], colors: colors),
                     ),
-                    itemCount: expenses.length,
-                    separatorBuilder: (_, _) =>
-                        SizedBox(height: Dimensions.height10),
-                    itemBuilder: (context, i) =>
-                        _ExpenseTile(expense: expenses[i], colors: colors),
                   ),
                 ),
               ],
