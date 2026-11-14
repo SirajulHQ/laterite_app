@@ -86,11 +86,7 @@ class SupabaseRowMapper {
   static Map<String, dynamic> productInsertRow(
     Map<String, dynamic> json,
     String quarryId,
-  ) => {
-    'id': json['id'],
-    'quarry_id': quarryId,
-    ...productUpdateRow(json),
-  };
+  ) => {'id': json['id'], 'quarry_id': quarryId, ...productUpdateRow(json)};
 
   static Map<String, dynamic> productUpdateRow(Map<String, dynamic> json) => {
     'name': json['name'],
@@ -115,11 +111,7 @@ class SupabaseRowMapper {
   static Map<String, dynamic> customerInsertRow(
     Map<String, dynamic> json,
     String quarryId,
-  ) => {
-    'id': json['id'],
-    'quarry_id': quarryId,
-    ...customerUpdateRow(json),
-  };
+  ) => {'id': json['id'], 'quarry_id': quarryId, ...customerUpdateRow(json)};
 
   static Map<String, dynamic> customerUpdateRow(Map<String, dynamic> json) => {
     'name': json['name'],
@@ -146,11 +138,7 @@ class SupabaseRowMapper {
   static Map<String, dynamic> truckInsertRow(
     Map<String, dynamic> json,
     String quarryId,
-  ) => {
-    'id': json['id'],
-    'quarry_id': quarryId,
-    ...truckUpdateRow(json),
-  };
+  ) => {'id': json['id'], 'quarry_id': quarryId, ...truckUpdateRow(json)};
 
   static Map<String, dynamic> truckUpdateRow(Map<String, dynamic> json) => {
     'number': json['number'],
@@ -180,11 +168,7 @@ class SupabaseRowMapper {
   static Map<String, dynamic> labourInsertRow(
     Map<String, dynamic> json,
     String quarryId,
-  ) => {
-    'id': json['id'],
-    'quarry_id': quarryId,
-    ...labourUpdateRow(json),
-  };
+  ) => {'id': json['id'], 'quarry_id': quarryId, ...labourUpdateRow(json)};
 
   /// Deliberately excludes `payments`: that key is the embedded salary
   /// history, which lives in `salary_payments` and is never written by
@@ -200,12 +184,13 @@ class SupabaseRowMapper {
     'ot_rate': json['otRate'],
   };
 
-  static Map<String, dynamic> salaryPaymentFromRow(Map<String, dynamic> row) => {
-    'id': row['id'],
-    'amount': row['amount'],
-    'paidAt': _localIso(row['paid_at']),
-    'note': _nullToEmpty(row['note']),
-  };
+  static Map<String, dynamic> salaryPaymentFromRow(Map<String, dynamic> row) =>
+      {
+        'id': row['id'],
+        'amount': row['amount'],
+        'paidAt': _localIso(row['paid_at']),
+        'note': _nullToEmpty(row['note']),
+      };
 
   static Map<String, dynamic> recordLabourPaymentRpcArgs(
     Map<String, dynamic> json,
@@ -302,18 +287,17 @@ class SupabaseRowMapper {
     'paid_at': _utcIso(json['paidAt']),
   };
 
-  static Map<String, dynamic> recordPaymentRpcArgs(
-    Map<String, dynamic> json,
-  ) => {
-    'p_id': json['id'],
-    'p_customer_id': json['customerId'],
-    'p_amount': json['amount'],
-    'p_method': json['method'],
-    'p_load_id': _emptyToNull(json['loadId']),
-    'p_reference': _str(json['reference']),
-    'p_notes': _str(json['notes']),
-    'p_paid_at': _utcIso(json['paidAt']),
-  };
+  static Map<String, dynamic> recordPaymentRpcArgs(Map<String, dynamic> json) =>
+      {
+        'p_id': json['id'],
+        'p_customer_id': json['customerId'],
+        'p_amount': json['amount'],
+        'p_method': json['method'],
+        'p_load_id': _emptyToNull(json['loadId']),
+        'p_reference': _str(json['reference']),
+        'p_notes': _str(json['notes']),
+        'p_paid_at': _utcIso(json['paidAt']),
+      };
 
   // ── expenses ────────────────────────────────────────────────────────────
 
@@ -330,16 +314,14 @@ class SupabaseRowMapper {
     'createdAt': _localIso(row['created_at']),
     'labourId': _nullToEmpty(row['labour_id']),
     'otHours': row['ot_hours'],
+    'quantity': row['quantity'],
+    'rate': row['rate'],
   };
 
   static Map<String, dynamic> expenseInsertRow(
     Map<String, dynamic> json,
     String quarryId,
-  ) => {
-    'id': json['id'],
-    'quarry_id': quarryId,
-    ...expenseUpdateRow(json),
-  };
+  ) => {'id': json['id'], 'quarry_id': quarryId, ...expenseUpdateRow(json)};
 
   static Map<String, dynamic> expenseUpdateRow(Map<String, dynamic> json) => {
     'category': json['category'],
@@ -352,5 +334,7 @@ class SupabaseRowMapper {
     'spent_at': _utcIso(json['spentAt']),
     'labour_id': _emptyToNull(json['labourId']),
     'ot_hours': json['otHours'],
+    'quantity': json['quantity'],
+    'rate': json['rate'],
   };
 }

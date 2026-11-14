@@ -45,9 +45,11 @@ void main() {
   );
   Expense expense() => Expense(
     id: 'e1',
-    category: ExpenseCategory.fuel,
+    category: ExpenseCategory.padhaar,
     spentAt: now,
     createdAt: now,
+    quantity: 5,
+    rate: 200,
   );
   Labour labour() => Labour(id: 'lab1', name: 'Worker', createdAt: now);
   SalaryPayment salaryPayment() =>

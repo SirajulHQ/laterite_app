@@ -31,10 +31,7 @@ void main() {
         tableName: 'loads',
         newData: {'challan_number': 'LQ-2026-0012'},
       );
-      expect(
-        describeAuditLogEntry(entry),
-        'Siraj created load LQ-2026-0012',
-      );
+      expect(describeAuditLogEntry(entry), 'Siraj created load LQ-2026-0012');
     });
 
     test('restore on customers reads the name', () {
@@ -52,10 +49,7 @@ void main() {
         tableName: 'payments',
         oldData: {'amount': 5000},
       );
-      expect(
-        describeAuditLogEntry(entry),
-        'Siraj deleted payment of Rs 5,000',
-      );
+      expect(describeAuditLogEntry(entry), 'Siraj deleted payment of Rs 5,000');
     });
 
     test('update on trucks reads the number', () {
@@ -64,10 +58,7 @@ void main() {
         tableName: 'trucks',
         newData: {'number': 'KL-01-AB-1234'},
       );
-      expect(
-        describeAuditLogEntry(entry),
-        'Siraj updated truck KL-01-AB-1234',
-      );
+      expect(describeAuditLogEntry(entry), 'Siraj updated truck KL-01-AB-1234');
     });
 
     test('expense with amount and category combines both', () {
@@ -79,6 +70,18 @@ void main() {
       expect(
         describeAuditLogEntry(entry),
         'Siraj created expense of Rs 1,200 (fuel)',
+      );
+    });
+
+    test('padhaar expense formats like any other category', () {
+      final entry = _entry(
+        action: AuditAction.insert,
+        tableName: 'expenses',
+        newData: {'amount': 2500, 'category': 'padhaar'},
+      );
+      expect(
+        describeAuditLogEntry(entry),
+        'Siraj created expense of Rs 2,500 (padhaar)',
       );
     });
 
@@ -122,10 +125,7 @@ void main() {
         tableName: 'customers',
         newData: {'phone': '9000000000'}, // no 'name' key at all
       );
-      expect(
-        describeAuditLogEntry(entry),
-        'Siraj updated a customer record.',
-      );
+      expect(describeAuditLogEntry(entry), 'Siraj updated a customer record.');
     });
 
     test('null old_data and new_data falls back to a generic sentence', () {
@@ -144,24 +144,17 @@ void main() {
     test('a wrong-typed amount (not a number) does not crash', () {
       final entry = _entry(
         tableName: 'payments',
-        newData: {'amount': {'nested': 'value'}},
+        newData: {
+          'amount': {'nested': 'value'},
+        },
       );
       // Falls back to the generic phrasing rather than throwing.
-      expect(
-        describeAuditLogEntry(entry),
-        'Siraj updated a payment record.',
-      );
+      expect(describeAuditLogEntry(entry), 'Siraj updated a payment record.');
     });
 
     test('a stringified numeric amount still formats correctly', () {
-      final entry = _entry(
-        tableName: 'payments',
-        newData: {'amount': '2500'},
-      );
-      expect(
-        describeAuditLogEntry(entry),
-        'Siraj updated payment of Rs 2,500',
-      );
+      final entry = _entry(tableName: 'payments', newData: {'amount': '2500'});
+      expect(describeAuditLogEntry(entry), 'Siraj updated payment of Rs 2,500');
     });
 
     test('a long name is truncated with an ellipsis', () {
@@ -230,8 +223,12 @@ void main() {
     test('never renders a nested map/list as raw JSON', () {
       final entry = _entry(
         action: AuditAction.update,
-        oldData: {'meta': {'a': 1}},
-        newData: {'meta': {'a': 2}},
+        oldData: {
+          'meta': {'a': 1},
+        },
+        newData: {
+          'meta': {'a': 2},
+        },
       );
       final changes = auditLogChangedFields(entry);
       expect(changes.single.oldValue, '(complex value)');

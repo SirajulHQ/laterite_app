@@ -196,6 +196,8 @@ Map<String, String> _buildCsvFiles(QuarryRepository repo) {
         'spent_at',
         'labour_id',
         'ot_hours',
+        'quantity',
+        'rate',
       ],
       [
         for (final e in repo.expenses)
@@ -210,6 +212,8 @@ Map<String, String> _buildCsvFiles(QuarryRepository repo) {
             e.spentAt.toIso8601String(),
             e.labourId,
             e.otHours,
+            e.quantity ?? '',
+            e.rate ?? '',
           ],
       ],
     ),

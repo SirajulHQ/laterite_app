@@ -6,7 +6,8 @@ import '../../../core/apptheme/apptheme.dart';
 ///
 /// Two of them — [tipper] and [jcb] — are billed by the hour, so an expense in
 /// those categories is captured as `hours × hourlyRate` instead of a single
-/// lump amount. The rest are plain amounts.
+/// lump amount. [padhaar] records goods taken on credit: quantity × rate.
+/// The rest are plain amounts.
 enum ExpenseCategory {
   fuel('Fuel', false),
   spare('Spare', false),
@@ -14,7 +15,8 @@ enum ExpenseCategory {
   tipper('Tipper', true),
   jcb('JCB', true),
   salary('Salary', false),
-  others('Others', false);
+  others('Others', false),
+  padhaar('Padhaar', false);
 
   const ExpenseCategory(this.label, this.hourlyRated);
 
@@ -23,6 +25,10 @@ enum ExpenseCategory {
 
   /// Whether this category is calculated from an hourly rate (hours × rate).
   final bool hourlyRated;
+
+  /// Whether this category is calculated from quantity × rate (goods on
+  /// credit). Mutually exclusive with [hourlyRated].
+  bool get quantityRated => this == ExpenseCategory.padhaar;
 
   static ExpenseCategory fromName(String? name) {
     return ExpenseCategory.values.firstWhere(
@@ -51,6 +57,8 @@ extension ExpenseCategoryUi on ExpenseCategory {
         return Icons.badge_outlined;
       case ExpenseCategory.others:
         return Icons.more_horiz;
+      case ExpenseCategory.padhaar:
+        return Icons.shopping_bag_outlined;
     }
   }
 
@@ -72,6 +80,8 @@ extension ExpenseCategoryUi on ExpenseCategory {
         return const Color(0xFF6A1B9A); // purple
       case ExpenseCategory.others:
         return AppColors.statusDraft; // neutral grey
+      case ExpenseCategory.padhaar:
+        return const Color(0xFFBF360C); // deep orange
     }
   }
 }
@@ -79,8 +89,8 @@ extension ExpenseCategoryUi on ExpenseCategory {
 /// A single operating-expense entry.
 ///
 /// For hourly-rated categories (tipper, JCB) the [amount] is derived from
-/// [hours] × [hourlyRate]; for all other categories [amount] is entered
-/// directly and [hours]/[hourlyRate] stay at 0.
+/// [hours] × [hourlyRate]; for Padhaar (goods on credit) it is derived from
+/// [quantity] × [rate]; for all other categories [amount] is entered directly.
 ///
 /// [billImagePath] optionally points at a photo of the bill — a local file
 /// path (camera/gallery) or a remote URL once a backend is wired up.
@@ -103,6 +113,13 @@ class Expense {
   /// rate. The resolved [amount] already includes this OT pay.
   final double otHours;
 
+  /// Padhaar category only: quantity of goods taken on credit.
+  final double? quantity;
+
+  /// Padhaar category only: price per unit of goods. The resolved total is
+  /// stored in [amount].
+  final double? rate;
+
   const Expense({
     required this.id,
     required this.category,
@@ -116,20 +133,31 @@ class Expense {
     required this.createdAt,
     this.labourId = '',
     this.otHours = 0,
+    this.quantity,
+    this.rate,
   });
 
   bool get hasBillImage => billImagePath.isNotEmpty;
 
   bool get isSalary => category == ExpenseCategory.salary;
 
-  /// Computes the amount for hourly categories, otherwise returns [amount].
+  bool get isPadhaar => category == ExpenseCategory.padhaar;
+
+  /// Computes the amount for derived-value categories:
+  /// - hourly (tipper/JCB): hours × hourlyRate
+  /// - padhaar: quantity × rate
+  /// - all others: plain [amount]
   static double computeAmount({
     required ExpenseCategory category,
     required double amount,
     required double hours,
     required double hourlyRate,
+    double? quantity,
+    double? rate,
   }) {
-    return category.hourlyRated ? hours * hourlyRate : amount;
+    if (category.hourlyRated) return hours * hourlyRate;
+    if (category.quantityRated) return (quantity ?? 0) * (rate ?? 0);
+    return amount;
   }
 
   Expense copyWith({
@@ -143,6 +171,10 @@ class Expense {
     DateTime? spentAt,
     String? labourId,
     double? otHours,
+    // Nullable sentinel: use a boxed value so callers can explicitly pass null
+    // to clear quantity/rate when switching away from Padhaar.
+    Object? quantity = _keep,
+    Object? rate = _keep,
   }) {
     return Expense(
       id: id,
@@ -157,6 +189,10 @@ class Expense {
       createdAt: createdAt,
       labourId: labourId ?? this.labourId,
       otHours: otHours ?? this.otHours,
+      quantity: identical(quantity, _keep)
+          ? this.quantity
+          : quantity as double?,
+      rate: identical(rate, _keep) ? this.rate : rate as double?,
     );
   }
 
@@ -173,6 +209,8 @@ class Expense {
     'createdAt': createdAt.toIso8601String(),
     'labourId': labourId,
     'otHours': otHours,
+    'quantity': quantity,
+    'rate': rate,
   };
 
   factory Expense.fromJson(Map<String, dynamic> json) => Expense(
@@ -190,5 +228,11 @@ class Expense {
         DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
     labourId: json['labourId'] as String? ?? '',
     otHours: (json['otHours'] as num?)?.toDouble() ?? 0,
+    quantity: (json['quantity'] as num?)?.toDouble(),
+    rate: (json['rate'] as num?)?.toDouble(),
   );
 }
+
+/// Sentinel object for `copyWith` so callers can pass `quantity: null` to
+/// explicitly clear the field rather than relying on "no argument = keep".
+const Object _keep = Object();

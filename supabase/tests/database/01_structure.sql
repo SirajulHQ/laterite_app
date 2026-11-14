@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(29);
+select plan(30);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -314,6 +314,11 @@ select set_eq(
   $$select unnest(enum_range(null::public.measurement_unit))::text$$,
   array['pieces', 'truckLoad', 'cubicFeet', 'cubicMetre', 'tonnes'],
   'measurement_unit holds exactly the five MeasurementUnit names from enums.dart'
+);
+
+select ok(
+  'padhaar' = any(enum_range(null::public.expense_category)::text[]),
+  'expense_category enum contains padhaar (added in 0017)'
 );
 
 

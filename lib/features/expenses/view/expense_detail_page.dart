@@ -141,6 +141,16 @@ class ExpenseDetailPage extends StatelessWidget {
                     value: Fmt.money(expense.hourlyRate),
                   ),
                 ],
+                if (expense.isPadhaar && expense.quantity != null) ...[
+                  DetailRow(
+                    label: 'Quantity',
+                    value: Fmt.qty(expense.quantity!),
+                  ),
+                  DetailRow(
+                    label: 'Rate / unit',
+                    value: Fmt.money(expense.rate ?? 0),
+                  ),
+                ],
                 if (expense.isSalary) ...[
                   DetailRow(label: 'Labour', value: _labourName(repo, expense)),
                   DetailRow(

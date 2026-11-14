@@ -36,7 +36,9 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
   late final TextEditingController _title;
   late final TextEditingController _amount;
   late final TextEditingController _hours;
-  late final TextEditingController _rate;
+  late final TextEditingController _rate; // hourly categories: rate/hr
+  late final TextEditingController _padhaarRate; // Padhaar: price per unit
+  late final TextEditingController _padhaarQty; // Padhaar: quantity
   late final TextEditingController _notes;
 
   late final TextEditingController _otHours;
@@ -50,6 +52,7 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
   bool get _isEdit => widget.expense != null;
   bool get _isHourly => _category.hourlyRated;
   bool get _isSalary => _category == ExpenseCategory.salary;
+  bool get _isPadhaar => _category == ExpenseCategory.padhaar;
 
   @override
   void initState() {
@@ -72,6 +75,12 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
           ? e.hourlyRate.toStringAsFixed(0)
           : '',
     );
+    _padhaarQty = TextEditingController(
+      text: (e != null && e.quantity != null) ? Fmt.qty(e.quantity!) : '',
+    );
+    _padhaarRate = TextEditingController(
+      text: (e != null && e.rate != null) ? e.rate!.toStringAsFixed(0) : '',
+    );
     _notes = TextEditingController(text: e?.notes ?? '');
     _otHours = TextEditingController(
       text: (e != null && e.otHours != 0) ? Fmt.qty(e.otHours) : '',
@@ -85,6 +94,8 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
     _amount.dispose();
     _hours.dispose();
     _rate.dispose();
+    _padhaarQty.dispose();
+    _padhaarRate.dispose();
     _notes.dispose();
     _otHours.dispose();
     super.dispose();
@@ -108,6 +119,8 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
       amount: double.tryParse(_amount.text.trim()) ?? 0,
       hours: double.tryParse(_hours.text.trim()) ?? 0,
       hourlyRate: double.tryParse(_rate.text.trim()) ?? 0,
+      quantity: double.tryParse(_padhaarQty.text.trim()),
+      rate: double.tryParse(_padhaarRate.text.trim()),
     );
   }
 
@@ -214,6 +227,14 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
               spentAt: _spentAt,
               labourId: _isSalary ? _labourId : '',
               otHours: _isSalary ? otHours : 0,
+              // Padhaar: store quantity and rate for the breakdown view;
+              // clear them for all other categories so old data never leaks.
+              quantity: _isPadhaar
+                  ? double.tryParse(_padhaarQty.text.trim())
+                  : null,
+              rate: _isPadhaar
+                  ? double.tryParse(_padhaarRate.text.trim())
+                  : null,
             );
 
     // Persist the resolved total so hourly/salary entries store their value.
@@ -378,7 +399,7 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
               ),
               SizedBox(height: (Dimensions.height10 * 1.6)),
 
-              if (!_isSalary) ...[
+              if (!_isSalary && !_isPadhaar) ...[
                 TextFormField(
                   controller: _title,
                   textCapitalization: TextCapitalization.sentences,
@@ -427,6 +448,54 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
                         onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
                           labelText: 'Rate / hr *',
+                          prefixText: '₹ ',
+                        ),
+                        validator: (v) {
+                          final n = double.tryParse((v ?? '').trim());
+                          if (n == null || n <= 0) return 'Enter rate';
+                          return null;
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: (Dimensions.height10 * 1.2)),
+                _TotalPreview(amount: _computedAmount),
+              ] else if (_isPadhaar) ...[
+                // Padhaar (goods taken on credit): quantity × rate → total.
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _padhaarQty,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: onlyDigits,
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Quantity *',
+                          hintText: 'e.g. 5',
+                        ),
+                        validator: (v) {
+                          final n = double.tryParse((v ?? '').trim());
+                          if (n == null || n <= 0) return 'Enter quantity';
+                          return null;
+                        },
+                      ),
+                    ),
+                    SizedBox(width: (Dimensions.width10 * 1.2)),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _padhaarRate,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: onlyDigits,
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Rate / unit *',
                           prefixText: '₹ ',
                         ),
                         validator: (v) {
