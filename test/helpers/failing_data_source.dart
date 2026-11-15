@@ -346,6 +346,45 @@ class FailingDataSource implements QuarryDataSource {
           'total_collected': collected,
         };
       }).toList();
+
+  @override
+  Future<List<Map<String, dynamic>>> readLoadsPage({
+    required int offset,
+    required int limit,
+    String? customerId,
+    String? productId,
+    String? paymentStatus,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) async {
+    var rows = List<Map<String, dynamic>>.from(_loads);
+    if (customerId != null) {
+      rows = rows.where((l) => l['customerId'] == customerId).toList();
+    }
+    if (productId != null) {
+      rows = rows.where((l) => l['productId'] == productId).toList();
+    }
+    if (paymentStatus != null) {
+      rows = rows.where((l) => l['paymentStatus'] == paymentStatus).toList();
+    }
+    if (searchQuery != null && searchQuery.trim().isNotEmpty) {
+      final q = searchQuery.trim().toLowerCase();
+      rows = rows.where((l) {
+        final challan = (l['challanNumber'] as String? ?? '').toLowerCase();
+        final driver = (l['driverName'] as String? ?? '').toLowerCase();
+        return challan.contains(q) || driver.contains(q);
+      }).toList();
+    }
+    rows.sort((a, b) {
+      final ta = a['loadedAt'] as String? ?? '';
+      final tb = b['loadedAt'] as String? ?? '';
+      final cmp = tb.compareTo(ta);
+      if (cmp != 0) return cmp;
+      return ((b['id'] as String?) ?? '').compareTo((a['id'] as String?) ?? '');
+    });
+    return rows.skip(offset).take(limit + 1).toList();
+  }
 }
 
 /// Builds a [QuarryRepository] backed by a [FailingDataSource].

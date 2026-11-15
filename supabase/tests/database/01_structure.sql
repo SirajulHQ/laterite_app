@@ -84,10 +84,18 @@ select is(
 );
 
 select is(
-  (select count(*)::int from information_schema.routine_privileges
-   where routine_schema = 'public' and grantee = 'anon'),
+  (select count(*)::int from information_schema.routine_privileges rp
+   join pg_proc p on p.proname = rp.routine_name
+   join pg_namespace n on n.oid = p.pronamespace and n.nspname = rp.routine_schema
+   where rp.routine_schema = 'public'
+     and rp.grantee = 'anon'
+     -- Exclude functions that belong to extensions (pg_trgm etc.)
+     and p.oid not in (
+       select objid from pg_depend
+       where deptype = 'e' and classid = 'pg_proc'::regclass
+     )),
   0,
-  'anon cannot execute any function in public'
+  'anon cannot execute any non-extension function in public'
 );
 
 select ok(

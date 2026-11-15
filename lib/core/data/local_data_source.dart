@@ -497,4 +497,63 @@ class LocalDataSource implements QuarryDataSource {
       };
     }).toList();
   }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLoadsPage({
+    required int offset,
+    required int limit,
+    String? customerId,
+    String? productId,
+    String? paymentStatus,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) async {
+    var rows = await readLoads();
+
+    // Apply filters.
+    if (customerId != null) {
+      rows = rows.where((l) => l['customerId'] == customerId).toList();
+    }
+    if (productId != null) {
+      rows = rows.where((l) => l['productId'] == productId).toList();
+    }
+    if (paymentStatus != null) {
+      rows = rows.where((l) => l['paymentStatus'] == paymentStatus).toList();
+    }
+    if (dateFrom != null) {
+      rows = rows.where((l) {
+        final dt = DateTime.tryParse(l['loadedAt'] as String? ?? '');
+        return dt != null && !dt.isBefore(dateFrom);
+      }).toList();
+    }
+    if (dateTo != null) {
+      final end = dateTo.add(const Duration(days: 1));
+      rows = rows.where((l) {
+        final dt = DateTime.tryParse(l['loadedAt'] as String? ?? '');
+        return dt != null && dt.isBefore(end);
+      }).toList();
+    }
+    if (searchQuery != null && searchQuery.trim().isNotEmpty) {
+      final q = searchQuery.trim().toLowerCase();
+      rows = rows.where((l) {
+        final challan = (l['challanNumber'] as String? ?? '').toLowerCase();
+        final driver = (l['driverName'] as String? ?? '').toLowerCase();
+        return challan.contains(q) || driver.contains(q);
+      }).toList();
+    }
+
+    // Sort: loadedAt desc, id desc.
+    rows.sort((a, b) {
+      final ta = a['loadedAt'] as String? ?? '';
+      final tb = b['loadedAt'] as String? ?? '';
+      final cmp = tb.compareTo(ta);
+      if (cmp != 0) return cmp;
+      return ((b['id'] as String?) ?? '').compareTo((a['id'] as String?) ?? '');
+    });
+
+    // Offset + limit+1.
+    final paged = rows.skip(offset).take(limit + 1).toList();
+    return paged;
+  }
 }

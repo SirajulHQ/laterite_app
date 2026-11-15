@@ -174,6 +174,34 @@ abstract class QuarryDataSource {
   /// All rows from `v_customer_balances` for the caller's quarry:
   /// `[{customer_id, name, outstanding, total_billed, total_collected, ...}, ...]`.
   Future<List<Map<String, dynamic>>> readCustomerBalances();
+
+  // ── Phase 5F: server-side paged reads ────────────────────────────────────
+
+  /// A page of live loads, newest first (loaded_at desc, id desc), with
+  /// optional server-side filters. Returns [limit]+1 rows so the caller can
+  /// detect end-of-list without a separate count query: if fewer than
+  /// [limit]+1 rows are returned, there are no more pages. The caller keeps
+  /// only the first [limit] rows and sets `hasMore = false`.
+  ///
+  /// [offset] is the number of rows already loaded (used for offset paging).
+  /// All filter params are optional; omitting one means "no filter on that
+  /// column".
+  ///
+  /// [searchQuery] is matched case-insensitively against challan_number and
+  /// driver_name server-side (ILIKE '%query%'). Customer/product name search
+  /// is resolved to IDs by the caller (in-memory master data) and passed as
+  /// [customerId]/[productId]. Truck number search is done the same way (the
+  /// caller resolves truck IDs from the in-memory truck list).
+  Future<List<Map<String, dynamic>>> readLoadsPage({
+    required int offset,
+    required int limit,
+    String? customerId,
+    String? productId,
+    String? paymentStatus,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  });
 }
 
 /// Identifies each collection for sources that key on a name (e.g. local

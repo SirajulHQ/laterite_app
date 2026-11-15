@@ -504,4 +504,56 @@ class SupabaseDataSource implements QuarryDataSource {
         .map((row) => Map<String, dynamic>.from(row as Map))
         .toList();
   }
+
+  // ── Phase 5F: server-side paged reads ────────────────────────────────────
+
+  @override
+  Future<List<Map<String, dynamic>>> readLoadsPage({
+    required int offset,
+    required int limit,
+    String? customerId,
+    String? productId,
+    String? paymentStatus,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) async {
+    // Fetch limit+1 so the caller can detect end-of-list.
+    var builder = _client.from('loads').select();
+
+    if (customerId != null) {
+      builder = builder.eq('customer_id', customerId);
+    }
+    if (productId != null) {
+      builder = builder.eq('product_id', productId);
+    }
+    if (paymentStatus != null) {
+      builder = builder.eq('payment_status', paymentStatus);
+    }
+    if (dateFrom != null) {
+      builder = builder.gte('loaded_at', dateFrom.toUtc().toIso8601String());
+    }
+    if (dateTo != null) {
+      // End of day inclusive: shift to start of next day.
+      final endExclusive = dateTo.add(const Duration(days: 1));
+      builder = builder.lt('loaded_at', endExclusive.toUtc().toIso8601String());
+    }
+    if (searchQuery != null && searchQuery.trim().isNotEmpty) {
+      final pattern = '%${searchQuery.trim()}%';
+      // Match against challan_number OR driver_name (case-insensitive).
+      // Customer/product/truck names are resolved to IDs by the caller.
+      builder = builder.or(
+        'challan_number.ilike.$pattern,driver_name.ilike.$pattern',
+      );
+    }
+
+    final rows = await builder
+        .order('loaded_at', ascending: false)
+        .order('id', ascending: false)
+        .range(offset, offset + limit); // limit+1 rows (0-indexed, inclusive)
+
+    return (rows as List)
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
+  }
 }

@@ -809,6 +809,38 @@ class QuarryRepository extends ChangeNotifier {
   Future<List<Map<String, dynamic>>> fetchCustomerBalances() =>
       _dataSource.readCustomerBalances();
 
+  /// Returns one page of loads from the server, newest first, with optional
+  /// server-side filters. Returns up to [limit]+1 items so the caller can
+  /// detect end-of-list (fewer than [limit]+1 means no more pages).
+  ///
+  /// [searchQuery] is matched server-side against challan_number and
+  /// driver_name (case-insensitive). Customer/product/truck name search is
+  /// resolved to IDs by the caller (the in-memory master data for those
+  /// entities is already full-load; matching IDs are passed as
+  /// [customerId]/[productId] to narrow server results).
+  Future<List<LoadEntry>> fetchLoadsPage({
+    required int offset,
+    required int limit,
+    String? customerId,
+    String? productId,
+    String? paymentStatus,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) async {
+    final rows = await _dataSource.readLoadsPage(
+      offset: offset,
+      limit: limit,
+      customerId: customerId,
+      productId: productId,
+      paymentStatus: paymentStatus,
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+      searchQuery: searchQuery,
+    );
+    return rows.map((r) => LoadEntry.fromJson(r)).toList();
+  }
+
   // ── Legacy demo cleanup ────────────────────────────────────────────────
 
   /// Clears sample records persisted by an earlier version that shipped demo
