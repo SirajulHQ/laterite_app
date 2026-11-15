@@ -16,24 +16,72 @@ import '../../sales/view/load_detail_page.dart';
 import 'customer_form_page.dart';
 
 /// Customer ledger: profile, outstanding balance, loads and payments.
-class CustomerDetailPage extends StatelessWidget {
+///
+/// The outstanding balance is read from v_customer_balances (server view) rather
+/// than computed from the in-memory loads/payments lists, so it stays correct
+/// once transaction lists are paginated in a later step.
+///
+/// The merged ledger still uses in-memory data for now; it will be converted to
+/// a server-side paginated RPC (migration 0020) in Step 5.
+class CustomerDetailPage extends StatefulWidget {
   const CustomerDetailPage({super.key, required this.customerId});
 
   final String customerId;
 
   @override
+  State<CustomerDetailPage> createState() => _CustomerDetailPageState();
+}
+
+class _CustomerDetailPageState extends State<CustomerDetailPage> {
+  double? _outstanding;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _loadBalance();
+  }
+
+  Future<void> _loadBalance() async {
+    final repo = RepositoryScope.read(context);
+    try {
+      final rows = await repo.fetchCustomerBalances();
+      if (!mounted) return;
+      final row = rows
+          .where((r) => r['customer_id'] == widget.customerId)
+          .firstOrNull;
+      if (!mounted) return;
+      setState(() {
+        _outstanding =
+            (row?['outstanding'] as num?)?.toDouble() ??
+            // Fall back to in-memory calc if the view returned nothing.
+            repo.outstandingBalance(widget.customerId);
+      });
+    } catch (_) {
+      if (!mounted) return;
+      // Fall back to in-memory calc on error so the page still shows.
+      setState(() {
+        _outstanding = RepositoryScope.read(
+          context,
+        ).outstandingBalance(widget.customerId);
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
     final canWrite = Permissions.of(context).canWrite;
-    final customer = repo.customerById(customerId);
+    final customer = repo.customerById(widget.customerId);
     if (customer == null) {
       return const Scaffold(body: Center(child: Text('Customer not found')));
     }
 
-    final loads = repo.loadsForCustomer(customerId)
+    final loads = repo.loadsForCustomer(widget.customerId)
       ..sort((a, b) => b.loadedAt.compareTo(a.loadedAt));
-    final payments = repo.paymentsForCustomer(customerId);
-    final outstanding = repo.outstandingBalance(customerId);
+    final payments = repo.paymentsForCustomer(widget.customerId);
+    // Use server balance if loaded, otherwise fall back to in-memory.
+    final outstanding =
+        _outstanding ?? repo.outstandingBalance(widget.customerId);
     final colors = context.colors;
 
     // Merge loads + payments into a single chronological ledger.
@@ -94,7 +142,7 @@ class CustomerDetailPage extends StatelessWidget {
                     try {
                       await RepositoryScope.read(
                         context,
-                      ).deleteCustomer(customerId);
+                      ).deleteCustomer(widget.customerId);
                       if (context.mounted) Navigator.pop(context);
                     } catch (error) {
                       if (context.mounted) {
@@ -115,7 +163,8 @@ class CustomerDetailPage extends StatelessWidget {
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => PaymentFormPage(customerId: customerId),
+                  builder: (_) =>
+                      PaymentFormPage(customerId: widget.customerId),
                 ),
               ),
               icon: const Icon(Icons.payments_outlined),
@@ -143,7 +192,7 @@ class CustomerDetailPage extends StatelessWidget {
                       context,
                       MaterialPageRoute(
                         builder: (_) =>
-                            LoadFormPage(initialCustomerId: customerId),
+                            LoadFormPage(initialCustomerId: widget.customerId),
                       ),
                     ),
                     icon: Icon(

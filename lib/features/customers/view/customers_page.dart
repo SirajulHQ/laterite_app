@@ -13,6 +13,10 @@ import 'customer_detail_page.dart';
 import 'customer_form_page.dart';
 
 /// Customer master list with search and outstanding balance indicators.
+///
+/// Balance figures come from v_customer_balances (via repo.fetchCustomerBalances)
+/// rather than from scanning the in-memory loads/payments lists, so they stay
+/// correct once loads and payments are paginated.
 class CustomersPage extends StatefulWidget {
   const CustomersPage({super.key});
 
@@ -22,6 +26,39 @@ class CustomersPage extends StatefulWidget {
 
 class _CustomersPageState extends State<CustomersPage> {
   String _query = '';
+
+  /// customer_id → outstanding balance from v_customer_balances.
+  Map<String, double> _balances = {};
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _loadBalances();
+  }
+
+  Future<void> _loadBalances() async {
+    final repo = RepositoryScope.read(context);
+    try {
+      final rows = await repo.fetchCustomerBalances();
+      if (!mounted) return;
+      setState(() {
+        _balances = {
+          for (final row in rows)
+            row['customer_id'] as String:
+                (row['outstanding'] as num?)?.toDouble() ?? 0,
+        };
+      });
+    } catch (_) {
+      // Balance fetch failure is non-fatal: the list still shows, tiles just
+      // show 0. The error will surface on the next pull-to-refresh.
+    }
+  }
+
+  Future<void> _refresh() async {
+    final repo = RepositoryScope.read(context);
+    // Refresh the master list (customers collection) and the balances together.
+    await Future.wait([repo.refresh(), _loadBalances()]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,9 +77,6 @@ class _CustomersPageState extends State<CustomersPage> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Customers')),
-      // Hide the bottom-right FAB only when there are no customers at all, so
-      // the centered EmptyState button is the single call to action. Gated on
-      // the unfiltered list so a no-match search still shows the FAB.
       floatingActionButton: (!canWrite || repo.customers.isEmpty)
           ? null
           : FloatingActionButton.extended(
@@ -76,7 +110,7 @@ class _CustomersPageState extends State<CustomersPage> {
                 ? RefreshIndicator(
                     onRefresh: () async {
                       try {
-                        await RepositoryScope.read(context).refresh();
+                        await _refresh();
                       } catch (error) {
                         if (context.mounted) {
                           ToastificationHelper.showError(
@@ -114,7 +148,7 @@ class _CustomersPageState extends State<CustomersPage> {
                 : RefreshIndicator(
                     onRefresh: () async {
                       try {
-                        await RepositoryScope.read(context).refresh();
+                        await _refresh();
                       } catch (error) {
                         if (context.mounted) {
                           ToastificationHelper.showError(
@@ -136,7 +170,7 @@ class _CustomersPageState extends State<CustomersPage> {
                           SizedBox(height: Dimensions.height10),
                       itemBuilder: (context, i) => _CustomerTile(
                         customer: customers[i],
-                        outstanding: repo.outstandingBalance(customers[i].id),
+                        outstanding: _balances[customers[i].id] ?? 0,
                       ),
                     ),
                   ),

@@ -507,4 +507,20 @@ class FailingReadDataSource implements QuarryDataSource {
   @override
   Future<void> softDelete(QuarryCollection collection, String id) =>
       _inner.softDelete(collection, id);
+
+  @override
+  Future<Map<String, dynamic>?> readDailySummary(String isoDay) =>
+      _inner.readDailySummary(isoDay);
+  @override
+  Future<List<Map<String, dynamic>>> readProductBreakdown(String isoDay) =>
+      _inner.readProductBreakdown(isoDay);
+  @override
+  Future<List<Map<String, dynamic>>> readSalesTrend(int days) =>
+      _inner.readSalesTrend(days);
+  @override
+  Future<Map<String, dynamic>> readDashboardTotals() =>
+      _inner.readDashboardTotals();
+  @override
+  Future<List<Map<String, dynamic>>> readCustomerBalances() =>
+      _inner.readCustomerBalances();
 }

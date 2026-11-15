@@ -447,4 +447,61 @@ class SupabaseDataSource implements QuarryDataSource {
       ).removeWhere((_, row) => row['load_id'] == id);
     }
   }
+
+  // ── Phase 5F: server-side aggregate reads ────────────────────────────────
+
+  @override
+  Future<Map<String, dynamic>?> readDailySummary(String isoDay) async {
+    final rows = await _client
+        .from('v_daily_summary')
+        .select()
+        .eq('day', isoDay);
+    if (rows.isEmpty) return null;
+    return Map<String, dynamic>.from(rows.first as Map);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readProductBreakdown(String isoDay) async {
+    final rows = await _client
+        .from('v_product_daily_breakdown')
+        .select()
+        .eq('day', isoDay);
+    return (rows as List)
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readSalesTrend(int days) async {
+    final result = await _client.rpc('sales_trend', params: {'p_days': days});
+    return (result as List)
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>> readDashboardTotals() async {
+    final result = await _client.rpc('quarry_dashboard');
+    if (result is List) {
+      if (result.isEmpty) {
+        return {
+          'total_outstanding': 0,
+          'total_expenses': 0,
+          'total_labour_pay': 0,
+          'total_loads': 0,
+          'total_sales': 0,
+        };
+      }
+      return Map<String, dynamic>.from(result.first as Map);
+    }
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readCustomerBalances() async {
+    final rows = await _client.from('v_customer_balances').select();
+    return (rows as List)
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
+  }
 }

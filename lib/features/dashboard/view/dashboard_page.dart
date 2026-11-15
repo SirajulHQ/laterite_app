@@ -3,29 +3,92 @@ import 'package:flutter/material.dart';
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_controller.dart';
 import '../../loading/controller/repository_provider.dart';
+import '../../loading/model/load_entry.dart';
 import '../../loading/view/load_form_page.dart';
 import '../../sales/view/sales_history_page.dart';
 
 /// Owner's at-a-glance view of the day (product plan §2).
-class DashboardPage extends StatelessWidget {
+///
+/// KPIs, product split, collections, outstanding balance, and the 7-day sales
+/// trend are read from server-side views/RPCs (v_daily_summary,
+/// v_product_daily_breakdown, sales_trend, quarry_dashboard) rather than
+/// computed from the in-memory lists, so they stay correct once the
+/// transaction lists are paginated. Recent loads still come from the
+/// repository (first 6, newest first) — that stays correct as long as loads
+/// are loaded newest-first.
+class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key, this.onSeeAll});
 
-  /// Optional callback to switch to the sales tab in the app shell.
   final VoidCallback? onSeeAll;
+
+  @override
+  State<DashboardPage> createState() => _DashboardPageState();
+}
+
+class _DashboardPageState extends State<DashboardPage> {
+  Map<String, dynamic>? _summary;
+  List<Map<String, dynamic>> _productBreakdown = const [];
+  List<MapEntry<DateTime, double>> _trend = const [];
+  Map<String, dynamic>? _totals;
+  String? _error;
+  bool _loading = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final repo = RepositoryScope.read(context);
+    final today = DateTime.now();
+    try {
+      final results = await Future.wait([
+        repo.fetchDailySummary(today),
+        repo.fetchProductBreakdown(today),
+        repo.fetchSalesTrend(7),
+        repo.fetchDashboardTotals(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _summary = results[0] as Map<String, dynamic>;
+        _productBreakdown = results[1] as List<Map<String, dynamic>>;
+        _trend = (results[2] as List<Map<String, dynamic>>).map((row) {
+          final day =
+              DateTime.tryParse(row['day'] as String? ?? '') ?? DateTime.now();
+          return MapEntry(day, (row['total'] as num?)?.toDouble() ?? 0);
+        }).toList();
+        _totals = results[3] as Map<String, dynamic>;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = friendlyErrorMessage(e);
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
     final today = DateTime.now();
-    final summary = repo.summaryFor(today);
     final colors = context.colors;
-    final recent = repo.loads.take(6).toList();
     final canWrite = Permissions.of(context).canWrite;
+    final recent = repo.loads.take(6).toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -61,90 +124,129 @@ class DashboardPage extends StatelessWidget {
               label: const Text('New Load'),
             )
           : null,
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          (Dimensions.width10 * 1.6),
-          (Dimensions.height10 * 0.8),
-          (Dimensions.width10 * 1.6),
-          (Dimensions.height10 * 9.6),
-        ),
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: _kpi(
-                  context,
-                  "Today's Trucks",
-                  '${summary.totalLoads}',
-                  Icons.local_shipping,
-                  AppColors.primary,
-                ),
-              ),
-              SizedBox(width: (Dimensions.width10 * 1.2)),
-              Expanded(
-                child: _kpi(
-                  context,
-                  "Today's Sales",
-                  Fmt.money(summary.totalSales),
-                  Icons.trending_up,
-                  AppColors.success,
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: (Dimensions.height10 * 1.2)),
-          _productSplit(context, repo, summary),
-          SizedBox(height: (Dimensions.height10 * 1.2)),
-          _collections(context, summary),
-          SizedBox(height: (Dimensions.height10 * 1.2)),
-          _outstanding(context, repo),
-          SizedBox(height: (Dimensions.height10 * 1.2)),
-          _trend(context, repo),
-          SizedBox(height: (Dimensions.height10 * 1.6)),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Recent loads',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: (Dimensions.font16 * 0.9375),
-                    color: colors.textPrimary,
+      body: RefreshIndicator(
+        onRefresh: () async {
+          try {
+            await _loadData();
+          } catch (error) {
+            if (context.mounted) {
+              ToastificationHelper.showError(
+                context,
+                friendlyErrorMessage(error),
+              );
+            }
+          }
+        },
+        child: _loading && _summary == null
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null && _summary == null
+            ? ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  SizedBox(height: Dimensions.height10 * 6),
+                  EmptyState(
+                    icon: Icons.error_outline,
+                    title: 'Could not load',
+                    message: _error,
                   ),
-                ),
-              ),
-              TextButton(
-                onPressed:
-                    onSeeAll ??
-                    () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const SalesHistoryPage(),
-                      ),
-                    ),
-                child: const Text('See all'),
-              ),
-            ],
-          ),
-          SizedBox(height: (Dimensions.height10 * 0.4)),
-          if (recent.isEmpty)
-            SectionCard(
-              child: Text(
-                canWrite
-                    ? 'No loads recorded yet. Tap "New Load" to begin.'
-                    : 'No loads recorded yet.',
-                style: TextStyle(color: colors.textSecondary),
-              ),
-            )
-          else
-            ...recent.map(
-              (l) => Padding(
-                padding: EdgeInsets.only(bottom: Dimensions.height10),
-                child: LoadListTile(load: l),
+                ],
+              )
+            : _buildBody(context, repo, colors, canWrite, recent),
+      ),
+    );
+  }
+
+  Widget _buildBody(
+    BuildContext context,
+    QuarryRepository repo,
+    AppThemeColors colors,
+    bool canWrite,
+    List<LoadEntry> recent,
+  ) {
+    final summary = _summary!;
+    final totals = _totals!;
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(
+        (Dimensions.width10 * 1.6),
+        (Dimensions.height10 * 0.8),
+        (Dimensions.width10 * 1.6),
+        (Dimensions.height10 * 9.6),
+      ),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _kpi(
+                context,
+                "Today's Trucks",
+                '${summary['total_loads'] ?? 0}',
+                Icons.local_shipping,
+                AppColors.primary,
               ),
             ),
-        ],
-      ),
+            SizedBox(width: (Dimensions.width10 * 1.2)),
+            Expanded(
+              child: _kpi(
+                context,
+                "Today's Sales",
+                Fmt.money((summary['total_sales'] as num?)?.toDouble() ?? 0),
+                Icons.trending_up,
+                AppColors.success,
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: (Dimensions.height10 * 1.2)),
+        _productSplit(context, repo),
+        SizedBox(height: (Dimensions.height10 * 1.2)),
+        _collections(context, summary),
+        SizedBox(height: (Dimensions.height10 * 1.2)),
+        _outstanding(context, totals),
+        SizedBox(height: (Dimensions.height10 * 1.2)),
+        _trendChart(context),
+        SizedBox(height: (Dimensions.height10 * 1.6)),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Recent loads',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: (Dimensions.font16 * 0.9375),
+                  color: colors.textPrimary,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed:
+                  widget.onSeeAll ??
+                  () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const SalesHistoryPage()),
+                  ),
+              child: const Text('See all'),
+            ),
+          ],
+        ),
+        SizedBox(height: (Dimensions.height10 * 0.4)),
+        if (recent.isEmpty)
+          SectionCard(
+            child: Text(
+              canWrite
+                  ? 'No loads recorded yet. Tap "New Load" to begin.'
+                  : 'No loads recorded yet.',
+              style: TextStyle(color: colors.textSecondary),
+            ),
+          )
+        else
+          ...recent.map(
+            (l) => Padding(
+              padding: EdgeInsets.only(bottom: Dimensions.height10),
+              child: LoadListTile(load: l),
+            ),
+          ),
+      ],
     );
   }
 
@@ -194,20 +296,19 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
-  Widget _productSplit(
-    BuildContext context,
-    QuarryRepository repo,
-    DailySummary summary,
-  ) {
+  Widget _productSplit(BuildContext context, QuarryRepository repo) {
     final colors = context.colors;
     final products = repo.products;
+    final byId = {
+      for (final row in _productBreakdown) row['product_id'] as String: row,
+    };
     return SectionCard(
       title: "Today's product split",
       child: Column(
         children: products.map((p) {
-          final b = summary.byProduct[p.id];
-          final loads = b?.loads ?? 0;
-          final amount = b?.amount ?? 0;
+          final b = byId[p.id];
+          final loads = b != null ? (b['loads'] as num?)?.toInt() ?? 0 : 0;
+          final amount = b != null ? (b['amount'] as num?)?.toDouble() ?? 0 : 0;
           return Padding(
             padding: EdgeInsets.symmetric(
               vertical: (Dimensions.height10 * 0.5),
@@ -250,23 +351,34 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
-  Widget _collections(BuildContext context, DailySummary summary) {
+  Widget _collections(BuildContext context, Map<String, dynamic> summary) {
     return SectionCard(
       title: "Today's collections",
       child: Row(
         children: [
-          _collectionCell(context, 'Cash', summary.cashCollected, AppColors.ok),
-          _collectionCell(context, 'UPI', summary.upiCollected, AppColors.info),
+          _collectionCell(
+            context,
+            'Cash',
+            (summary['cash_collected'] as num?)?.toDouble() ?? 0,
+            AppColors.ok,
+          ),
+          _collectionCell(
+            context,
+            'UPI',
+            (summary['upi_collected'] as num?)?.toDouble() ?? 0,
+            AppColors.info,
+          ),
           _collectionCell(
             context,
             'Bank/Cheque',
-            summary.bankCollected + summary.chequeCollected,
+            ((summary['bank_collected'] as num?)?.toDouble() ?? 0) +
+                ((summary['cheque_collected'] as num?)?.toDouble() ?? 0),
             AppColors.primaryLight,
           ),
           _collectionCell(
             context,
             'Credit',
-            summary.creditOutstanding,
+            (summary['credit_outstanding'] as num?)?.toDouble() ?? 0,
             AppColors.warn,
           ),
         ],
@@ -302,12 +414,10 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
-  Widget _outstanding(BuildContext context, QuarryRepository repo) {
-    final total = repo.totalOutstanding;
+  Widget _outstanding(BuildContext context, Map<String, dynamic> totals) {
+    final total = (totals['total_outstanding'] as num?)?.toDouble() ?? 0;
     if (total <= 0.5) return const SizedBox.shrink();
-    final overdue = repo.customers
-        .where((c) => repo.outstandingBalance(c.id) > 0.5)
-        .length;
+    final overdue = _customersWithBalance(context);
     return Container(
       padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
       decoration: BoxDecoration(
@@ -345,17 +455,24 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
-  Widget _trend(BuildContext context, QuarryRepository repo) {
-    final trend = repo.salesTrend(7);
-    final maxVal = trend.fold<double>(1, (m, e) => e.value > m ? e.value : m);
+  /// Counts how many customers have an outstanding balance.
+  int _customersWithBalance(BuildContext context) {
+    final repo = RepositoryScope.of(context);
+    return repo.customers
+        .where((c) => repo.outstandingBalance(c.id) > 0.5)
+        .length;
+  }
+
+  Widget _trendChart(BuildContext context) {
     final colors = context.colors;
+    final maxVal = _trend.fold<double>(1, (m, e) => e.value > m ? e.value : m);
     return SectionCard(
       title: 'Sales · last 7 days',
       child: SizedBox(
         height: (Dimensions.height10 * 12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
-          children: trend.map((e) {
+          children: _trend.map((e) {
             final frac = (e.value / maxVal).clamp(0.0, 1.0);
             return Expanded(
               child: Column(

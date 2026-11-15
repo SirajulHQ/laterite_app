@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(30);
+select plan(33);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -319,6 +319,41 @@ select set_eq(
 select ok(
   'padhaar' = any(enum_range(null::public.expense_category)::text[]),
   'expense_category enum contains padhaar (added in 0017)'
+);
+
+
+-- ── quarry_dashboard() exists, is SECURITY INVOKER, and is callable ─────────
+select is(
+  (select count(*)::int
+   from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = 'quarry_dashboard'
+     and not p.prosecdef   -- SECURITY INVOKER (not DEFINER)
+  ),
+  1,
+  'quarry_dashboard() exists and is SECURITY INVOKER'
+);
+
+select is(
+  (select count(*)::int
+   from information_schema.routine_privileges
+   where routine_schema = 'public'
+     and routine_name = 'quarry_dashboard'
+     and grantee = 'authenticated'
+     and privilege_type = 'EXECUTE'),
+  1,
+  'authenticated can call quarry_dashboard()'
+);
+
+select is(
+  (select count(*)::int
+   from information_schema.routine_privileges
+   where routine_schema = 'public'
+     and routine_name = 'quarry_dashboard'
+     and grantee = 'anon'),
+  0,
+  'anon cannot call quarry_dashboard()'
 );
 
 

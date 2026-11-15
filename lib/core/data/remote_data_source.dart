@@ -188,6 +188,43 @@ class RemoteDataSource implements QuarryDataSource {
     throw UnimplementedError('RemoteDataSource.softDelete is not implemented.');
   }
 
+  // ── Phase 5F: server-side aggregate reads (stubbed, never activated) ────
+
+  @override
+  Future<Map<String, dynamic>?> readDailySummary(String isoDay) {
+    throw UnimplementedError(
+      'RemoteDataSource.readDailySummary is not implemented.',
+    );
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readProductBreakdown(String isoDay) {
+    throw UnimplementedError(
+      'RemoteDataSource.readProductBreakdown is not implemented.',
+    );
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readSalesTrend(int days) {
+    throw UnimplementedError(
+      'RemoteDataSource.readSalesTrend is not implemented.',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> readDashboardTotals() {
+    throw UnimplementedError(
+      'RemoteDataSource.readDashboardTotals is not implemented.',
+    );
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readCustomerBalances() {
+    throw UnimplementedError(
+      'RemoteDataSource.readCustomerBalances is not implemented.',
+    );
+  }
+
   // ── Phase 3B: recently deleted, restore, audit log ──────────────────────
   // Same situation as the server-authoritative operations above: stubbed
   // only to satisfy the interface, never activated.

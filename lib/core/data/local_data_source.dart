@@ -305,4 +305,196 @@ class LocalDataSource implements QuarryDataSource {
         await writePayments(rows);
     }
   }
+
+  // ── Phase 5F: local aggregate reads (compute from stored data) ───────────
+
+  /// True if a stored timestamp's date (in local time) matches [isoDay].
+  bool _dayMatches(dynamic ts, DateTime day) {
+    if (ts is! String) return false;
+    final dt = DateTime.tryParse(ts);
+    if (dt == null) return false;
+    return dt.year == day.year && dt.month == day.month && dt.day == day.day;
+  }
+
+  DateTime _parseDay(String isoDay) {
+    final parts = isoDay.split('-');
+    return DateTime(
+      int.parse(parts[0]),
+      int.parse(parts[1]),
+      int.parse(parts[2]),
+    );
+  }
+
+  double _num(dynamic v) => (v as num?)?.toDouble() ?? 0;
+
+  @override
+  Future<Map<String, dynamic>?> readDailySummary(String isoDay) async {
+    final day = _parseDay(isoDay);
+    final loads = await readLoads();
+    final payments = await readPayments();
+    final expenses = await readExpenses();
+
+    final dayLoads = loads
+        .where((l) => _dayMatches(l['loadedAt'], day))
+        .toList();
+    final dayPayments = payments
+        .where((p) => _dayMatches(p['paidAt'], day))
+        .toList();
+    final dayExpenses = expenses
+        .where((e) => _dayMatches(e['spentAt'], day))
+        .toList();
+
+    final totalLoads = dayLoads.length;
+    final totalSales = dayLoads.fold(0.0, (s, l) => s + _num(l['totalAmount']));
+    final totalExpensesVal = dayExpenses.fold(
+      0.0,
+      (s, e) => s + _num(e['amount']),
+    );
+
+    double cash = 0, upi = 0, bank = 0, cheque = 0;
+    for (final p in dayPayments) {
+      switch (p['method'] as String? ?? 'cash') {
+        case 'cash':
+          cash += _num(p['amount']);
+        case 'upi':
+          upi += _num(p['amount']);
+        case 'bank':
+          bank += _num(p['amount']);
+        case 'cheque':
+          cheque += _num(p['amount']);
+      }
+    }
+
+    final credit = dayLoads
+        .where((l) => (l['paymentStatus'] as String? ?? 'credit') != 'paid')
+        .fold(
+          0.0,
+          (s, l) => s + _num(l['totalAmount']) - _num(l['paidAmount']),
+        );
+
+    return {
+      'day': isoDay,
+      'total_loads': totalLoads,
+      'total_sales': totalSales,
+      'total_expenses': totalExpensesVal,
+      'cash_collected': cash,
+      'upi_collected': upi,
+      'bank_collected': bank,
+      'cheque_collected': cheque,
+      'total_collected': cash + upi + bank + cheque,
+      'credit_outstanding': credit,
+      'net_profit': totalSales - totalExpensesVal,
+    };
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readProductBreakdown(String isoDay) async {
+    final day = _parseDay(isoDay);
+    final loads = await readLoads();
+    final dayLoads = loads.where((l) => _dayMatches(l['loadedAt'], day));
+
+    final byProduct = <String, Map<String, dynamic>>{};
+    for (final l in dayLoads) {
+      final pid = l['productId'] as String? ?? '';
+      final b = byProduct.putIfAbsent(
+        pid,
+        () => {
+          'day': isoDay,
+          'product_id': pid,
+          'loads': 0,
+          'quantity': 0.0,
+          'amount': 0.0,
+        },
+      );
+      b['loads'] = (b['loads'] as int) + 1;
+      b['quantity'] = _num(b['quantity']) + _num(l['quantity']);
+      b['amount'] = _num(b['amount']) + _num(l['totalAmount']);
+    }
+    return byProduct.values.toList();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readSalesTrend(int days) async {
+    final now = DateTime.now();
+    final loads = await readLoads();
+    final result = <Map<String, dynamic>>[];
+    for (int i = days - 1; i >= 0; i--) {
+      final day = DateTime(now.year, now.month, now.day - i);
+      final dayLoads = loads.where((l) => _dayMatches(l['loadedAt'], day));
+      final total = dayLoads.fold(0.0, (s, l) => s + _num(l['totalAmount']));
+      result.add({
+        'day':
+            '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}',
+        'total': total,
+      });
+    }
+    return result;
+  }
+
+  @override
+  Future<Map<String, dynamic>> readDashboardTotals() async {
+    final customers = await readCustomers();
+    final loads = await readLoads();
+    final payments = await readPayments();
+    final expenses = await readExpenses();
+    final labour = await readLabour();
+
+    double totalOutstanding = 0;
+    for (final c in customers) {
+      final opening = _num(c['openingBalance']);
+      final billed = loads
+          .where((l) => l['customerId'] == c['id'])
+          .fold(0.0, (s, l) => s + _num(l['totalAmount']));
+      final collected = payments
+          .where((p) => p['customerId'] == c['id'])
+          .fold(0.0, (s, p) => s + _num(p['amount']));
+      totalOutstanding += opening + billed - collected;
+    }
+
+    final totalExpensesVal = expenses.fold(
+      0.0,
+      (s, e) => s + _num(e['amount']),
+    );
+
+    double totalLabourPay = 0;
+    for (final l in labour) {
+      totalLabourPay +=
+          _num(l['salary']) + _num(l['otHours']) * _num(l['otRate']);
+    }
+
+    final totalLoads = loads.length;
+    final totalSales = loads.fold(0.0, (s, l) => s + _num(l['totalAmount']));
+
+    return {
+      'total_outstanding': totalOutstanding,
+      'total_expenses': totalExpensesVal,
+      'total_labour_pay': totalLabourPay,
+      'total_loads': totalLoads,
+      'total_sales': totalSales,
+    };
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readCustomerBalances() async {
+    final customers = await readCustomers();
+    final loads = await readLoads();
+    final payments = await readPayments();
+
+    return customers.map((c) {
+      final billed = loads
+          .where((l) => l['customerId'] == c['id'])
+          .fold(0.0, (s, l) => s + _num(l['totalAmount']));
+      final collected = payments
+          .where((p) => p['customerId'] == c['id'])
+          .fold(0.0, (s, p) => s + _num(p['amount']));
+      final opening = _num(c['openingBalance']);
+      return {
+        'customer_id': c['id'],
+        'name': c['name'],
+        'outstanding': opening + billed - collected,
+        'total_billed': billed,
+        'total_collected': collected,
+      };
+    }).toList();
+  }
 }

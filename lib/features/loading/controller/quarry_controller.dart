@@ -762,7 +762,55 @@ class QuarryRepository extends ChangeNotifier {
     return result;
   }
 
+  // ── Phase 5F: server-side aggregate reads ──────────────────────────────
+  //
+  // Thin wrappers that delegate to the data source so the UI never depends on
+  // the full in-memory lists for derived totals. Once lists are paginated
+  // (later steps) these values stay correct because they come from the server.
+
+  /// Returns the daily summary for [day] from the server view, or a zero-filled
+  /// map if no activity that day.
+  Future<Map<String, dynamic>> fetchDailySummary(DateTime day) async {
+    final iso =
+        '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+    final row = await _dataSource.readDailySummary(iso);
+    if (row != null) return row;
+    return {
+      'day': iso,
+      'total_loads': 0,
+      'total_sales': 0,
+      'total_expenses': 0,
+      'cash_collected': 0,
+      'upi_collected': 0,
+      'bank_collected': 0,
+      'cheque_collected': 0,
+      'total_collected': 0,
+      'credit_outstanding': 0,
+      'net_profit': 0,
+    };
+  }
+
+  /// Returns the per-product breakdown for [day] from the server view.
+  Future<List<Map<String, dynamic>>> fetchProductBreakdown(DateTime day) async {
+    final iso =
+        '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+    return _dataSource.readProductBreakdown(iso);
+  }
+
+  /// Returns the sales trend for the last [days] days from the server RPC.
+  Future<List<Map<String, dynamic>>> fetchSalesTrend(int days) =>
+      _dataSource.readSalesTrend(days);
+
+  /// Returns aggregate dashboard totals from the server RPC.
+  Future<Map<String, dynamic>> fetchDashboardTotals() =>
+      _dataSource.readDashboardTotals();
+
+  /// Returns all customer balances from the server view.
+  Future<List<Map<String, dynamic>>> fetchCustomerBalances() =>
+      _dataSource.readCustomerBalances();
+
   // ── Legacy demo cleanup ────────────────────────────────────────────────
+
   /// Clears sample records persisted by an earlier version that shipped demo
   /// data. Runs at most once (gated by the demo-purged flag in [init]) and
   /// leaves every collection empty for a clean first-run experience.

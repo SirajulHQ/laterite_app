@@ -148,6 +148,32 @@ abstract class QuarryDataSource {
   /// equivalent real removal or throw a clear, caught exception — never
   /// pretend to succeed while leaving the row untouched.
   Future<void> softDelete(QuarryCollection collection, String id);
+
+  // ── Phase 5F: server-side aggregate reads ────────────────────────────────
+  //
+  // These return totals computed by the server (views/RPCs for a remote source,
+  // or the same computation from local data for a local source) so that the UI
+  // never depends on the full in-memory lists for derived values. Called by
+  // QuarryRepository wrappers; the UI uses those wrappers via FutureBuilder.
+
+  /// One row from `v_daily_summary` for [isoDay] (e.g. '2026-11-14'), or null
+  /// if there was no activity that day (read as zeros).
+  Future<Map<String, dynamic>?> readDailySummary(String isoDay);
+
+  /// Rows from `v_product_daily_breakdown` for [isoDay].
+  Future<List<Map<String, dynamic>>> readProductBreakdown(String isoDay);
+
+  /// Rows from the `sales_trend(p_days)` RPC: `[{day, total}, ...]` oldest
+  /// first, zero-filled.
+  Future<List<Map<String, dynamic>>> readSalesTrend(int days);
+
+  /// Single-row result from the `quarry_dashboard()` RPC:
+  /// `{total_outstanding, total_expenses, total_labour_pay, total_loads, total_sales}`.
+  Future<Map<String, dynamic>> readDashboardTotals();
+
+  /// All rows from `v_customer_balances` for the caller's quarry:
+  /// `[{customer_id, name, outstanding, total_billed, total_collected, ...}, ...]`.
+  Future<List<Map<String, dynamic>>> readCustomerBalances();
 }
 
 /// Identifies each collection for sources that key on a name (e.g. local

@@ -207,10 +207,145 @@ class FailingDataSource implements QuarryDataSource {
         _expenses.removeWhere((e) => e['id'] == id);
       case QuarryCollection.loads:
         _loads.removeWhere((e) => e['id'] == id);
+        _payments.removeWhere((p) => p['loadId'] == id);
       case QuarryCollection.payments:
         _payments.removeWhere((e) => e['id'] == id);
     }
   }
+
+  // ── Phase 5F aggregate reads (compute from stored data) ─────────────────────
+
+  double _n(dynamic v) => (v as num?)?.toDouble() ?? 0;
+
+  bool _dayMatch(dynamic ts, int year, int month, int day) {
+    if (ts is! String) return false;
+    final dt = DateTime.tryParse(ts);
+    return dt != null && dt.year == year && dt.month == month && dt.day == day;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> readDailySummary(String isoDay) async {
+    final parts = isoDay.split('-');
+    final y = int.parse(parts[0]);
+    final mo = int.parse(parts[1]);
+    final d = int.parse(parts[2]);
+    final dl = _loads.where((l) => _dayMatch(l['loadedAt'], y, mo, d)).toList();
+    final dp = _payments
+        .where((p) => _dayMatch(p['paidAt'], y, mo, d))
+        .toList();
+    final de = _expenses
+        .where((e) => _dayMatch(e['spentAt'], y, mo, d))
+        .toList();
+    final ts = dl.fold(0.0, (s, l) => s + _n(l['totalAmount']));
+    final te = de.fold(0.0, (s, e) => s + _n(e['amount']));
+    return {
+      'day': isoDay,
+      'total_loads': dl.length,
+      'total_sales': ts,
+      'total_expenses': te,
+      'cash_collected': dp
+          .where((p) => p['method'] == 'cash')
+          .fold(0.0, (s, p) => s + _n(p['amount'])),
+      'upi_collected': dp
+          .where((p) => p['method'] == 'upi')
+          .fold(0.0, (s, p) => s + _n(p['amount'])),
+      'bank_collected': dp
+          .where((p) => p['method'] == 'bank')
+          .fold(0.0, (s, p) => s + _n(p['amount'])),
+      'cheque_collected': dp
+          .where((p) => p['method'] == 'cheque')
+          .fold(0.0, (s, p) => s + _n(p['amount'])),
+      'total_collected': dp.fold(0.0, (s, p) => s + _n(p['amount'])),
+      'credit_outstanding': dl
+          .where((l) => l['paymentStatus'] != 'paid')
+          .fold(0.0, (s, l) => s + _n(l['totalAmount']) - _n(l['paidAmount'])),
+      'net_profit': ts - te,
+    };
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readProductBreakdown(String isoDay) async {
+    final parts = isoDay.split('-');
+    final y = int.parse(parts[0]);
+    final mo = int.parse(parts[1]);
+    final d = int.parse(parts[2]);
+    final byPid = <String, Map<String, dynamic>>{};
+    for (final l in _loads.where((l) => _dayMatch(l['loadedAt'], y, mo, d))) {
+      final pid = l['productId'] as String? ?? '';
+      final b = byPid.putIfAbsent(
+        pid,
+        () => {
+          'day': isoDay,
+          'product_id': pid,
+          'loads': 0,
+          'quantity': 0.0,
+          'amount': 0.0,
+        },
+      );
+      b['loads'] = (b['loads'] as int) + 1;
+      b['quantity'] = _n(b['quantity']) + _n(l['quantity']);
+      b['amount'] = _n(b['amount']) + _n(l['totalAmount']);
+    }
+    return byPid.values.toList();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readSalesTrend(int days) async {
+    final now = DateTime.now();
+    return List.generate(days, (i) {
+      final day = DateTime(now.year, now.month, now.day - (days - 1 - i));
+      final iso =
+          '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+      final total = _loads
+          .where((l) => _dayMatch(l['loadedAt'], day.year, day.month, day.day))
+          .fold(0.0, (s, l) => s + _n(l['totalAmount']));
+      return {'day': iso, 'total': total};
+    });
+  }
+
+  @override
+  Future<Map<String, dynamic>> readDashboardTotals() async {
+    double outstanding = 0;
+    for (final c in _customers) {
+      final opening = _n(c['openingBalance']);
+      final billed = _loads
+          .where((l) => l['customerId'] == c['id'])
+          .fold(0.0, (s, l) => s + _n(l['totalAmount']));
+      final collected = _payments
+          .where((p) => p['customerId'] == c['id'])
+          .fold(0.0, (s, p) => s + _n(p['amount']));
+      outstanding += opening + billed - collected;
+    }
+    return {
+      'total_outstanding': outstanding,
+      'total_expenses': _expenses.fold(0.0, (s, e) => s + _n(e['amount'])),
+      'total_labour_pay': _labour.fold(
+        0.0,
+        (s, l) => s + _n(l['salary']) + _n(l['otHours']) * _n(l['otRate']),
+      ),
+      'total_loads': _loads.length,
+      'total_sales': _loads.fold(0.0, (s, l) => s + _n(l['totalAmount'])),
+    };
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readCustomerBalances() async =>
+      _customers.map((c) {
+        final billed = _loads
+            .where((l) => l['customerId'] == c['id'])
+            .fold(0.0, (s, l) => s + _n(l['totalAmount']));
+        final collected = _payments
+            .where((p) => p['customerId'] == c['id'])
+            .fold(0.0, (s, p) => s + _n(p['amount']));
+        final opening = _n(c['openingBalance']);
+        return {
+          'customer_id': c['id'],
+          'name': c['name'],
+          'outstanding': opening + billed - collected,
+          'total_billed': billed,
+          'total_collected': collected,
+        };
+      }).toList();
 }
 
 /// Builds a [QuarryRepository] backed by a [FailingDataSource].
