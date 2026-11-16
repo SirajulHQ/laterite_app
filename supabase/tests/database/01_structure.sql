@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(33);
+select plan(36);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -84,24 +84,83 @@ select is(
 );
 
 select is(
-  (select count(*)::int from information_schema.routine_privileges rp
-   join pg_proc p on p.proname = rp.routine_name
-   join pg_namespace n on n.oid = p.pronamespace and n.nspname = rp.routine_schema
-   where rp.routine_schema = 'public'
-     and rp.grantee = 'anon'
-     -- Exclude functions that belong to extensions (pg_trgm etc.)
-     and p.oid not in (
-       select objid from pg_depend
-       where deptype = 'e' and classid = 'pg_proc'::regclass
-     )),
+  (select count(*)::int from information_schema.routine_privileges
+   where routine_schema = 'public' and grantee = 'anon'),
   0,
-  'anon cannot execute any non-extension function in public'
+  'anon cannot execute any function in public'
 );
 
 select ok(
   not has_schema_privilege('anon', 'private', 'USAGE'),
   'anon cannot reach the private schema'
 );
+
+
+-- ── Extension functions are isolated in extensions schema ───────────────────
+-- pg_trgm and other extensions must live in extensions, not public, so their
+-- helper functions are not exposed through PostgREST.
+select is(
+  (select count(*)::int
+   from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   join pg_depend d on d.objid = p.oid and d.classid = 'pg_proc'::regclass
+   where n.nspname = 'public' and d.deptype = 'e'),
+  0,
+  'no extension-owned functions remain in public'
+);
+
+select is(
+  (select count(*)::int
+   from pg_extension
+   where extname = 'pg_trgm' and extnamespace = (
+     select oid from pg_namespace where nspname = 'extensions'
+   )),
+  1,
+  'pg_trgm extension lives in extensions schema'
+);
+
+
+-- ── Every function in public is on the explicit allow-list ──────────────────
+-- This catches a future migration adding a function and forgetting to revoke
+-- anon, or accidentally installing an extension in public.
+select set_eq(
+  $$select p.proname::text
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.prokind = 'f'
+    order by p.proname$$,
+  array[
+    'admin_revoke_user_sessions',
+    'create_load',
+    'custom_access_token_hook',
+    'ensure_quarry_counter',
+    'quarry_dashboard',
+    'recently_deleted',
+    'record_labour_payment',
+    'record_payment',
+    'restore_customer',
+    'restore_expense',
+    'restore_labour',
+    'restore_load',
+    'restore_payment',
+    'restore_product',
+    'restore_salary_payment',
+    'restore_truck',
+    'sales_trend',
+    'soft_delete_customer',
+    'soft_delete_expense',
+    'soft_delete_labour',
+    'soft_delete_load',
+    'soft_delete_payment',
+    'soft_delete_product',
+    'soft_delete_salary_payment',
+    'soft_delete_truck'
+  ],
+  'every function in public is on the known allow-list'
+);
+
+
+-- ── authenticated and anon ──────────────────────────────────────────────────
 
 select ok(
   has_schema_privilege('authenticated', 'private', 'USAGE'),

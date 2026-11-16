@@ -6,13 +6,15 @@
 
 -- GIN index for pattern matching on challan_number, driver_name (both text).
 -- Uses pg_trgm for ILIKE '%query%' performance.
-create extension if not exists pg_trgm;
+-- Install in extensions schema to keep public clean.
+create extension if not exists pg_trgm with schema extensions;
 
 -- Text search index (GIN with pg_trgm for ILIKE).
+-- Explicitly qualify the operator class since pg_trgm lives in extensions schema.
 create index if not exists idx_loads_search_text
   on public.loads using gin (
-    challan_number gin_trgm_ops,
-    driver_name gin_trgm_ops
+    challan_number extensions.gin_trgm_ops,
+    driver_name extensions.gin_trgm_ops
   );
 
 -- Separate B-tree index for tenant filter (quarry_id is always present in WHERE).
