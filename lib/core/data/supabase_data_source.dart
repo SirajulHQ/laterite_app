@@ -552,8 +552,27 @@ class SupabaseDataSource implements QuarryDataSource {
         .order('id', ascending: false)
         .range(offset, offset + limit); // limit+1 rows (0-indexed, inclusive)
 
-    return (rows as List)
-        .map((row) => Map<String, dynamic>.from(row as Map))
-        .toList();
+    // Map snake_case to camelCase for LoadEntry.fromJson
+    return (rows as List).map((row) {
+      final r = row as Map<String, dynamic>;
+      return <String, dynamic>{
+        'id': r['id'],
+        'customerId': r['customer_id'],
+        'truckId': r['truck_id'],
+        'productId': r['product_id'],
+        'driverName': r['driver_name'],
+        'driverPhone': r['driver_phone'],
+        'quantity': r['quantity'],
+        'unit': r['unit'],
+        'rate': r['rate'],
+        'totalAmount': r['total_amount'],
+        'paymentStatus': r['payment_status'],
+        'paymentMethod': r['payment_method'],
+        'paidAmount': r['paid_amount'],
+        'notes': r['notes'],
+        'loadedAt': r['loaded_at'],
+        'challanNumber': r['challan_number'],
+      };
+    }).toList();
   }
 }
