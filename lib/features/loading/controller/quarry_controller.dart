@@ -929,6 +929,48 @@ class QuarryRepository extends ChangeNotifier {
     searchCustomerIds: _customerIdsMatchingName(searchQuery),
   );
 
+  /// Returns one page of expenses from the server, newest first (spent_at
+  /// desc, id desc), with optional server-side filters. Returns up to
+  /// [limit]+1 items so the caller can detect end-of-list.
+  ///
+  /// [category] is an [ExpenseCategory] name. [dateFrom]/[dateTo] are
+  /// inclusive days; the data source turns them into the half-open instant
+  /// window. [searchQuery] is matched server-side against title and notes.
+  Future<List<Expense>> fetchExpensesPage({
+    required int offset,
+    required int limit,
+    String? category,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) async {
+    final rows = await _dataSource.readExpensesPage(
+      offset: offset,
+      limit: limit,
+      category: category,
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+      searchQuery: searchQuery,
+    );
+    return rows.map((r) => Expense.fromJson(r)).toList();
+  }
+
+  /// `{total_amount, total_count}` for every expense matching the same filters
+  /// [fetchExpensesPage] would apply — computed by the server over all rows,
+  /// never by adding up the loaded page. The amount is the sum of
+  /// `expenses.amount`, the column the dashboard and reports also sum.
+  Future<Map<String, dynamic>> fetchExpensesSummary({
+    String? category,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) => _dataSource.readExpensesSummary(
+    category: category,
+    dateFrom: dateFrom,
+    dateTo: dateTo,
+    searchQuery: searchQuery,
+  );
+
   // ── Legacy demo cleanup ────────────────────────────────────────────────
 
   /// Clears sample records persisted by an earlier version that shipped demo

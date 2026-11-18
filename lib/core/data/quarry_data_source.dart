@@ -247,6 +247,38 @@ abstract class QuarryDataSource {
     String? searchQuery,
     List<String>? searchCustomerIds,
   });
+
+  /// A page of live expenses, newest first (spent_at desc, id desc), with
+  /// optional server-side filters. Same contract as [readPaymentsPage]: returns
+  /// [limit]+1 rows so the caller can detect end-of-list without a count
+  /// query, and the caller keeps only the first [limit].
+  ///
+  /// [category] is an `ExpenseCategory` name (all eight, including `padhaar`).
+  /// [dateFrom] and [dateTo] are *inclusive days*, turned into the half-open
+  /// window `[start of dateFrom, start of the day after dateTo)`.
+  /// [searchQuery] is matched case-insensitively against `title` and `notes`
+  /// (for a salary expense `title` is the labour's name).
+  Future<List<Map<String, dynamic>>> readExpensesPage({
+    required int offset,
+    required int limit,
+    String? category,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  });
+
+  /// `{total_amount, total_count}` over *every* live expense matching the same
+  /// filters [readExpensesPage] would apply. The total is the sum of
+  /// `expenses.amount`, the column the dashboard and reports sum too (for
+  /// Padhaar that is already quantity x rate). The parameters mirror
+  /// [readExpensesPage] exactly, minus paging, so list and total cannot
+  /// describe different rows.
+  Future<Map<String, dynamic>> readExpensesSummary({
+    String? category,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  });
 }
 
 /// Identifies each collection for sources that key on a name (e.g. local

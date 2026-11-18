@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(41);
+select plan(46);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -134,6 +134,9 @@ select set_eq(
     'create_load',
     'custom_access_token_hook',
     'ensure_quarry_counter',
+    -- 0023: filtered total for the Expenses screen. Deliberately listed here
+    -- so adding it was a decision, not an oversight.
+    'expenses_summary',
     -- 0022: filtered total for the Payments screen. Deliberately listed here
     -- so adding it was a decision, not an oversight.
     'payments_summary',
@@ -496,6 +499,76 @@ select is(
      )),
   1,
   'payments.notes trigram index resolves gin_trgm_ops from the extensions schema'
+);
+
+
+-- ── expenses_summary() and the expenses paging indexes (0023) ───────────────
+select is(
+  (select count(*)::int
+   from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = 'expenses_summary'
+     and not p.prosecdef   -- SECURITY INVOKER (not DEFINER)
+  ),
+  1,
+  'expenses_summary() exists and is SECURITY INVOKER'
+);
+
+select is(
+  (select count(*)::int
+   from information_schema.routine_privileges
+   where routine_schema = 'public'
+     and routine_name = 'expenses_summary'
+     and grantee = 'authenticated'
+     and privilege_type = 'EXECUTE'),
+  1,
+  'authenticated can call expenses_summary()'
+);
+
+select is(
+  (select count(*)::int
+   from information_schema.routine_privileges
+   where routine_schema = 'public'
+     and routine_name = 'expenses_summary'
+     and grantee = 'anon'),
+  0,
+  'anon cannot call expenses_summary()'
+);
+
+-- The paging order is (spent_at desc, id desc); without the id tiebreaker in
+-- the index two rows sharing a spent_at could swap between pages.
+select is(
+  (select count(*)::int from pg_indexes
+   where schemaname = 'public'
+     and tablename = 'expenses'
+     and indexdef like '%spent_at DESC%id DESC%'),
+  1,
+  'expenses is indexed on (quarry_id, spent_at desc, id desc) for stable paging'
+);
+
+-- Same catalog-level check as for payments: pg_indexes renders the opclass
+-- unqualified, so ask which schema the opclasses actually live in. Both
+-- columns (title, notes) must resolve gin_trgm_ops from extensions.
+select is(
+  (select count(*)::int
+   from pg_index i
+   join pg_class idx on idx.oid = i.indexrelid
+   join pg_class tbl on tbl.oid = i.indrelid
+   join pg_namespace tn on tn.oid = tbl.relnamespace
+   where tn.nspname = 'public'
+     and tbl.relname = 'expenses'
+     and idx.relname = 'idx_expenses_search_text'
+     and (
+       select count(*)
+       from unnest(i.indclass::oid[]) as used(opclass_oid)
+       join pg_opclass o on o.oid = used.opclass_oid
+       join pg_namespace opn on opn.oid = o.opcnamespace
+       where o.opcname = 'gin_trgm_ops'
+         and opn.nspname = 'extensions'
+     ) = 2),
+  1,
+  'expenses title and notes trigram index resolves gin_trgm_ops from the extensions schema'
 );
 
 

@@ -438,6 +438,87 @@ class FailingDataSource implements QuarryDataSource {
     };
   }
 
+  @override
+  Future<List<Map<String, dynamic>>> readExpensesPage({
+    required int offset,
+    required int limit,
+    String? category,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) async {
+    final rows = _filterExpenses(
+      category: category,
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+      searchQuery: searchQuery,
+    );
+    rows.sort((a, b) {
+      final ta = a['spentAt'] as String? ?? '';
+      final tb = b['spentAt'] as String? ?? '';
+      final cmp = tb.compareTo(ta);
+      if (cmp != 0) return cmp;
+      return ((b['id'] as String?) ?? '').compareTo((a['id'] as String?) ?? '');
+    });
+    return rows.skip(offset).take(limit + 1).toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>> readExpensesSummary({
+    String? category,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) async {
+    final rows = _filterExpenses(
+      category: category,
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+      searchQuery: searchQuery,
+    );
+    return {
+      'total_amount': rows.fold(0.0, (s, e) => s + _n(e['amount'])),
+      'total_count': rows.length,
+    };
+  }
+
+  /// Shared by the paged read and the summary, mirroring the single predicate
+  /// the real sources share.
+  List<Map<String, dynamic>> _filterExpenses({
+    String? category,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) {
+    var rows = List<Map<String, dynamic>>.from(_expenses);
+    if (category != null) {
+      rows = rows.where((e) => e['category'] == category).toList();
+    }
+    if (dateFrom != null) {
+      final from = DateTime(dateFrom.year, dateFrom.month, dateFrom.day);
+      rows = rows.where((e) {
+        final dt = DateTime.tryParse(e['spentAt'] as String? ?? '');
+        return dt != null && !dt.isBefore(from);
+      }).toList();
+    }
+    if (dateTo != null) {
+      final end = DateTime(dateTo.year, dateTo.month, dateTo.day + 1);
+      rows = rows.where((e) {
+        final dt = DateTime.tryParse(e['spentAt'] as String? ?? '');
+        return dt != null && dt.isBefore(end);
+      }).toList();
+    }
+    final query = searchQuery?.trim().toLowerCase() ?? '';
+    if (query.isNotEmpty) {
+      rows = rows.where((e) {
+        final title = (e['title'] as String? ?? '').toLowerCase();
+        final notes = (e['notes'] as String? ?? '').toLowerCase();
+        return title.contains(query) || notes.contains(query);
+      }).toList();
+    }
+    return rows;
+  }
+
   /// Shared by the paged read and the summary, mirroring the single predicate
   /// the real sources share.
   List<Map<String, dynamic>> _filterPayments({

@@ -643,6 +643,84 @@ class SupabaseDataSource implements QuarryDataSource {
     return Map<String, dynamic>.from(row as Map);
   }
 
+  @override
+  Future<List<Map<String, dynamic>>> readExpensesPage({
+    required int offset,
+    required int limit,
+    String? category,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) async {
+    var builder = _client.from('expenses').select();
+
+    if (category != null) {
+      builder = builder.eq('category', category);
+    }
+    final from = SupabaseRowMapper.dayStartUtcIso(dateFrom);
+    final toExclusive = SupabaseRowMapper.dayEndExclusiveUtcIso(dateTo);
+    if (from != null) {
+      builder = builder.gte('spent_at', from);
+    }
+    if (toExclusive != null) {
+      builder = builder.lt('spent_at', toExclusive);
+    }
+    final search = _expensesSearchFilter(searchQuery);
+    if (search != null) {
+      builder = builder.or(search);
+    }
+
+    final rows = await builder
+        .order('spent_at', ascending: false)
+        .order('id', ascending: false)
+        .range(offset, offset + limit); // limit+1 rows (0-indexed, inclusive)
+
+    return (rows as List)
+        .map(
+          (row) => SupabaseRowMapper.expenseFromRow(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>> readExpensesSummary({
+    String? category,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) async {
+    // The window instants come from the same two helpers the page query uses,
+    // so the RPC cannot land on a different boundary than the list.
+    final query = searchQuery?.trim();
+    final result = await _client.rpc(
+      'expenses_summary',
+      params: {
+        'p_category': category,
+        'p_from': SupabaseRowMapper.dayStartUtcIso(dateFrom),
+        'p_to': SupabaseRowMapper.dayEndExclusiveUtcIso(dateTo),
+        'p_search': (query == null || query.isEmpty) ? null : query,
+      },
+    );
+
+    final row = result is List
+        ? (result.isEmpty ? null : result.first)
+        : result;
+    if (row == null) return {'total_amount': 0, 'total_count': 0};
+    return Map<String, dynamic>.from(row as Map);
+  }
+
+  /// PostgREST `or=(...)` body for the expenses text search, or null when
+  /// there is nothing to search for. Mirrors the RPC's search predicate:
+  /// `title ILIKE '%q%' OR notes ILIKE '%q%'`.
+  static String? _expensesSearchFilter(String? searchQuery) {
+    final query = searchQuery?.trim() ?? '';
+    if (query.isEmpty) return null;
+    final pattern = _likePattern(query);
+    return 'title.ilike.$pattern,notes.ilike.$pattern';
+  }
+
   /// `'%query%'` with the PostgREST wildcards the user typed left alone (the
   /// loads search has always behaved that way) but `"` and `\` escaped, so a
   /// quoted filter value cannot be broken out of.

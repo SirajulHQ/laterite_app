@@ -2385,6 +2385,477 @@ async function testPaymentsSummary() {
   });
 }
 
+// ── 14. expenses_summary() RPC ──────────────────────────────────────────────
+
+async function testExpensesSummary() {
+  group("expenses_summary(): grants, tenant isolation, predicate parity");
+
+  const SUMMARY = "/rest/v1/rpc/expenses_summary";
+
+  /** Calls expenses_summary and returns {status, amount, count}. */
+  async function summary(args, token) {
+    const res = await http(SUMMARY, { method: "POST", token, body: args });
+    const row = Array.isArray(res.body) ? res.body[0] : res.body;
+    return {
+      status: res.status,
+      raw: res.raw,
+      amount: Number(row?.total_amount ?? NaN),
+      count: Number(row?.total_count ?? NaN),
+    };
+  }
+
+  /** Inserts expenses the way the app does: a plain insert with quarry_id. */
+  async function insertExpenses(rows, token, quarryId) {
+    const res = await rest("/expenses", {
+      token,
+      method: "POST",
+      prefer: "return=representation",
+      body: rows.map((r) => ({ ...r, quarry_id: quarryId })),
+    });
+    assert(res.status < 300, `expense insert failed: ${res.status} ${res.raw}`);
+    return res.body;
+  }
+
+  // ── anon is refused ──────────────────────────────────────────────────────
+  await t("anon cannot call expenses_summary()", async () => {
+    // ANON_KEY as apikey and no Authorization bearer: a genuinely
+    // unauthenticated request, which is what anon would send.
+    const res = await fetch(`${URL_BASE}${SUMMARY}`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const raw = await res.text();
+    assert(
+      res.status === 401 || res.status === 403,
+      `expected 401/403 for anon (no Bearer), got ${res.status} ${raw}`,
+    );
+  });
+
+  // ── admin gets zeros ─────────────────────────────────────────────────────
+  await t("admin gets 0/0 from expenses_summary()", async () => {
+    const res = await summary({}, fx.tokens.admin);
+    eq(res.status, 200, `expected 200, got ${res.status} ${res.raw}`);
+    eq(res.amount, 0, "admin: total_amount should be 0");
+    eq(res.count, 0, "admin: total_count should be 0");
+  });
+
+  // ── a read-only user may call it ─────────────────────────────────────────
+  await t("read-only user can call expenses_summary()", async () => {
+    const res = await summary({}, fx.tokens.aReader);
+    eq(res.status, 200, `read-only user got ${res.status} ${res.raw}`);
+  });
+
+  // ── Seed a known set of expenses in quarry A ─────────────────────────────
+  // 25 'fuel' rows (more than one page of 20) on distinct days, so one
+  // category filter selects rows spread over several pages. Plus a Padhaar row
+  // (amount = quantity x rate, as the app stores it) and a salary row tied to a
+  // labour, so both special cases are inside the totals.
+  const PROBE_COUNT = 25;
+  const QA = fx.quarries.a.id;
+  const PADHAAR_QTY = 4;
+  const PADHAAR_RATE = 250;
+  const PADHAAR_AMOUNT = PADHAAR_QTY * PADHAAR_RATE; // 1000
+  const SALARY_AMOUNT = 1500;
+  let fuelTotal = 0;
+  let salaryExpenseId = null;
+
+  await t(
+    `seeding ${PROBE_COUNT} fuel + 1 padhaar + 1 salary expense in quarry A`,
+    async () => {
+      const fuel = [];
+      for (let i = 0; i < PROBE_COUNT; i++) {
+        const amount = 100 + i;
+        fuelTotal += amount;
+        fuel.push({
+          category: "fuel",
+          title: `probe-${TAG}-${i}`,
+          amount,
+          // Distinct instants so (spent_at desc, id desc) paging is stable.
+          spent_at: new Date(Date.UTC(2026, 0, 1 + i, 6, 0, 0)).toISOString(),
+        });
+      }
+      await insertExpenses(fuel, fx.tokens.aSuper, QA);
+
+      await insertExpenses(
+        [
+          {
+            category: "padhaar",
+            title: `padhaar-${TAG}`,
+            amount: PADHAAR_AMOUNT,
+            quantity: PADHAAR_QTY,
+            rate: PADHAAR_RATE,
+            spent_at: new Date(Date.UTC(2026, 1, 10, 6, 0, 0)).toISOString(),
+          },
+        ],
+        fx.tokens.aSuper,
+        QA,
+      );
+
+      const salary = await insertExpenses(
+        [
+          {
+            category: "salary",
+            title: fx.data.a.labour.name,
+            amount: SALARY_AMOUNT,
+            labour_id: fx.data.a.labour.id,
+            ot_hours: 2,
+            hourly_rate: 100,
+            spent_at: new Date(Date.UTC(2026, 1, 11, 6, 0, 0)).toISOString(),
+          },
+        ],
+        fx.tokens.aSuper,
+        QA,
+      );
+      salaryExpenseId = salary?.[0]?.id;
+      assert(salaryExpenseId, "salary expense has an id");
+
+      // One in quarry B that must never show up in quarry A's totals.
+      await insertExpenses(
+        [
+          {
+            category: "fuel",
+            title: `probe-${TAG}-b`,
+            amount: 77777,
+            spent_at: new Date(Date.UTC(2026, 0, 5, 6, 0, 0)).toISOString(),
+          },
+        ],
+        fx.tokens.bSuper,
+        fx.quarries.b.id,
+      );
+    },
+  );
+
+  // ── tenant isolation ─────────────────────────────────────────────────────
+  await t(
+    "quarry A and quarry B get separate totals from expenses_summary()",
+    async () => {
+      const a = await summary({ p_category: "fuel" }, fx.tokens.aSuper);
+      const b = await summary({ p_category: "fuel" }, fx.tokens.bSuper);
+      eq(a.status, 200, `quarry A got ${a.status} ${a.raw}`);
+      eq(b.status, 200, `quarry B got ${b.status} ${b.raw}`);
+
+      // B's single 77777 expense is the giveaway: if it leaked into A the
+      // amount would jump by 77777, and vice versa.
+      close(a.amount, fuelTotal, "quarry A sees exactly its own fuel total");
+      eq(a.count, PROBE_COUNT, "quarry A sees exactly its own fuel rows");
+      close(b.amount, 77777, "quarry B sees only its own expense");
+      eq(b.count, 1, "quarry B sees exactly one fuel expense");
+    },
+  );
+
+  // ── the total matches an independent page-by-page sum ────────────────────
+  // The filtered rows span two pages; walk them the way the app does (order
+  // spent_at desc, id desc; limit+1 to detect the end). The summary has to
+  // equal the sum of every page, not just the first.
+  await t(
+    "total matches an independent page-by-page sum of the same filter",
+    async () => {
+      const pageSize = 20;
+      let offset = 0;
+      let independentAmount = 0;
+      let independentCount = 0;
+      const pageSizes = [];
+
+      for (let guard = 0; guard < 20; guard++) {
+        const res = await rest(
+          `/expenses?select=id,amount&category=eq.fuel` +
+            `&order=spent_at.desc,id.desc&limit=${pageSize + 1}&offset=${offset}`,
+          { token: fx.tokens.aSuper },
+        );
+        eq(res.status, 200, `page read failed: ${res.raw}`);
+        const rows = res.body ?? [];
+        const hasMore = rows.length > pageSize;
+        const page = hasMore ? rows.slice(0, pageSize) : rows;
+        pageSizes.push(page.length);
+        for (const row of page) independentAmount += Number(row.amount ?? 0);
+        independentCount += page.length;
+        offset += page.length;
+        if (!hasMore) break;
+      }
+
+      assert(
+        pageSizes.length > 1,
+        `the filter must span several pages; got pages ${JSON.stringify(pageSizes)}`,
+      );
+      eq(independentCount, PROBE_COUNT, "paged walk saw every matching row");
+
+      const res = await summary({ p_category: "fuel" }, fx.tokens.aSuper);
+      eq(res.status, 200, `summary failed: ${res.raw}`);
+      eq(res.count, independentCount, "total_count matches the paged walk");
+      close(res.amount, independentAmount, "total_amount matches the paged walk");
+      console.log(
+        `  # ${independentCount} rows over pages ${JSON.stringify(pageSizes)}, sum ${independentAmount}`,
+      );
+    },
+  );
+
+  // ── card, dashboard and reports agree ────────────────────────────────────
+  // expenses_summary(), quarry_dashboard() and v_daily_summary must all sum
+  // expenses.amount, so the three screens can never show different totals.
+  await t(
+    "unfiltered total equals quarry_dashboard() and v_daily_summary",
+    async () => {
+      const card = await summary({}, fx.tokens.aSuper);
+      eq(card.status, 200, `summary failed: ${card.raw}`);
+
+      const dash = await http("/rest/v1/rpc/quarry_dashboard", {
+        method: "POST",
+        token: fx.tokens.aSuper,
+        body: {},
+      });
+      const dashRow = Array.isArray(dash.body) ? dash.body[0] : dash.body;
+      close(
+        card.amount,
+        Number(dashRow?.total_expenses ?? NaN),
+        "card total equals quarry_dashboard().total_expenses",
+      );
+
+      const days = await rest("/v_daily_summary?select=total_expenses", {
+        token: fx.tokens.aSuper,
+      });
+      eq(days.status, 200, `v_daily_summary read failed: ${days.raw}`);
+      const reportTotal = (days.body ?? []).reduce(
+        (s, d) => s + Number(d.total_expenses ?? 0),
+        0,
+      );
+      close(card.amount, reportTotal, "card total equals sum of v_daily_summary");
+
+      const all = await rest("/expenses?select=amount", {
+        token: fx.tokens.aSuper,
+      });
+      const independent = (all.body ?? []).reduce(
+        (s, e) => s + Number(e.amount ?? 0),
+        0,
+      );
+      close(card.amount, independent, "card total equals an independent sum");
+    },
+  );
+
+  // ── Padhaar: the total is the stored amount, not quantity x rate again ───
+  await t(
+    "padhaar contributes its stored amount (quantity x rate) exactly once",
+    async () => {
+      const res = await summary({ p_category: "padhaar" }, fx.tokens.aSuper);
+      eq(res.status, 200, `summary failed: ${res.raw}`);
+      eq(res.count, 1, "one padhaar expense");
+      close(res.amount, PADHAAR_AMOUNT, "padhaar total is the stored amount");
+
+      const row = await rest(
+        `/expenses?select=amount,quantity,rate&category=eq.padhaar`,
+        { token: fx.tokens.aSuper },
+      );
+      eq(row.status, 200, `padhaar read failed: ${row.raw}`);
+      const r = row.body?.[0];
+      close(
+        Number(r?.amount),
+        Number(r?.quantity) * Number(r?.rate),
+        "the seeded padhaar row has amount = quantity x rate",
+      );
+    },
+  );
+
+  // ── the same predicates, including the window and the text search ────────
+  await t(
+    "window + search predicates select the same rows as the list query",
+    async () => {
+      // Half-open window over the seeded days: [Jan 3 00:00Z, Jan 8 00:00Z)
+      // holds probe rows 2..6 (row i is on Jan 1+i).
+      const from = new Date(Date.UTC(2026, 0, 3, 0, 0, 0)).toISOString();
+      const to = new Date(Date.UTC(2026, 0, 8, 0, 0, 0)).toISOString();
+
+      async function compare(search, expectedCount) {
+        const listRes = await rest(
+          `/expenses?select=amount&spent_at=gte.${from}&spent_at=lt.${to}` +
+            `&or=(title.ilike."%${search}%",notes.ilike."%${search}%")` +
+            `&order=spent_at.desc,id.desc`,
+          { token: fx.tokens.aSuper },
+        );
+        eq(listRes.status, 200, `list read failed: ${listRes.raw}`);
+        const rows = listRes.body ?? [];
+        const listAmount = rows.reduce((s, r) => s + Number(r.amount ?? 0), 0);
+
+        const res = await summary(
+          { p_from: from, p_to: to, p_search: search },
+          fx.tokens.aSuper,
+        );
+        eq(res.status, 200, `summary failed: ${res.raw}`);
+        eq(rows.length, expectedCount, `list rows for "${search}"`);
+        eq(res.count, rows.length, "total_count matches the list query");
+        close(res.amount, listAmount, "total_amount matches the list query");
+      }
+
+      // Broad term: every probe row inside the window (rows 2..6 = 5 rows).
+      await compare(`probe-${TAG}-`, 5);
+      // Narrow term: exactly one row inside the window (row 3, on Jan 4).
+      await compare(`probe-${TAG}-3`, 1);
+      // A term that matches rows only outside the window selects nothing, so
+      // the window and the search are both genuinely applied.
+      await compare(`probe-${TAG}-20`, 0);
+    },
+  );
+
+  // ── search reaches the salary row by labour name, and notes ──────────────
+  await t("search matches title (labour name) and notes", async () => {
+    const byName = await summary(
+      { p_search: fx.data.a.labour.name },
+      fx.tokens.aSuper,
+    );
+    eq(byName.status, 200, `summary failed: ${byName.raw}`);
+    assert(byName.count >= 1, "the salary expense is found by labour name");
+
+    const [noted] = await insertExpenses(
+      [
+        {
+          category: "spare",
+          title: "",
+          notes: `note-only-${TAG}`,
+          amount: 55,
+          spent_at: new Date(Date.UTC(2026, 3, 1, 6, 0, 0)).toISOString(),
+        },
+      ],
+      fx.tokens.aSuper,
+      QA,
+    );
+    assert(noted?.id, "inserted the notes-only expense");
+    const byNote = await summary(
+      { p_search: `note-only-${TAG}` },
+      fx.tokens.aSuper,
+    );
+    eq(byNote.count, 1, "found by notes alone");
+    close(byNote.amount, 55, "amount of the notes-only expense");
+  });
+
+  // ── the window really is half-open, at an IST day boundary ──────────────
+  await t("a 23:50 IST expense falls inside its own IST day only", async () => {
+    // 2026-03-05 23:50 IST == 2026-03-05 18:20Z
+    const spentAt = new Date(Date.UTC(2026, 2, 5, 18, 20, 0)).toISOString();
+    await insertExpenses(
+      [
+        {
+          category: "others",
+          title: `boundary-${TAG}`,
+          amount: 1234,
+          spent_at: spentAt,
+        },
+      ],
+      fx.tokens.aSuper,
+      QA,
+    );
+
+    // IST midnights around 2026-03-05.
+    const istMidnight = (y, m, d) =>
+      new Date(Date.UTC(y, m, d - 1, 18, 30, 0)).toISOString();
+
+    const own = await summary(
+      {
+        p_category: "others",
+        p_from: istMidnight(2026, 2, 5),
+        p_to: istMidnight(2026, 2, 6),
+      },
+      fx.tokens.aSuper,
+    );
+    eq(own.count, 1, "included on 2026-03-05 IST");
+    close(own.amount, 1234, "amount on its own IST day");
+
+    const before = await summary(
+      {
+        p_category: "others",
+        p_from: istMidnight(2026, 2, 4),
+        p_to: istMidnight(2026, 2, 5),
+      },
+      fx.tokens.aSuper,
+    );
+    eq(before.count, 0, "excluded from 2026-03-04 IST");
+
+    const after = await summary(
+      {
+        p_category: "others",
+        p_from: istMidnight(2026, 2, 6),
+        p_to: istMidnight(2026, 2, 7),
+      },
+      fx.tokens.aSuper,
+    );
+    eq(after.count, 0, "excluded from 2026-03-06 IST");
+  });
+
+  // ── live rows only ──────────────────────────────────────────────────────
+  await t("a soft-deleted expense leaves the total immediately", async () => {
+    const [created] = await insertExpenses(
+      [
+        {
+          category: "food",
+          title: `doomed-${TAG}`,
+          amount: 4321,
+          spent_at: new Date(Date.UTC(2026, 4, 1, 6, 0, 0)).toISOString(),
+        },
+      ],
+      fx.tokens.aSuper,
+      QA,
+    );
+    assert(created?.id, "created expense has an id");
+
+    const before = await summary({ p_category: "food" }, fx.tokens.aSuper);
+    eq(before.count, 1, "the new expense is counted while live");
+    close(before.amount, 4321, "amount while live");
+
+    const del = await rpc(
+      "soft_delete_expense",
+      { p_id: created.id },
+      fx.tokens.aSuper,
+    );
+    assert(del.status < 300, `soft_delete_expense failed: ${del.raw}`);
+
+    const after = await summary({ p_category: "food" }, fx.tokens.aSuper);
+    eq(after.count, 0, "soft-deleted expense is no longer counted");
+    eq(after.amount, 0, "soft-deleted expense no longer contributes amount");
+  });
+
+  // ── salary mirror follows delete and restore, and so does the total ─────
+  await t(
+    "deleting and restoring a salary expense moves its labour mirror and the total",
+    async () => {
+      const mirror = async () => {
+        const res = await rest(
+          `/salary_payments?select=id,amount&id=eq.${salaryExpenseId}`,
+          { token: fx.tokens.aSuper },
+        );
+        eq(res.status, 200, `salary_payments read failed: ${res.raw}`);
+        return res.body ?? [];
+      };
+
+      const before = await summary({ p_category: "salary" }, fx.tokens.aSuper);
+      eq(before.count, 1, "salary expense counted while live");
+      close(before.amount, SALARY_AMOUNT, "salary amount while live");
+      eq((await mirror()).length, 1, "the mirror exists while the expense is live");
+
+      const del = await rpc(
+        "soft_delete_expense",
+        { p_id: salaryExpenseId },
+        fx.tokens.aSuper,
+      );
+      assert(del.status < 300, `soft_delete_expense failed: ${del.raw}`);
+
+      const gone = await summary({ p_category: "salary" }, fx.tokens.aSuper);
+      eq(gone.count, 0, "salary expense leaves the total when deleted");
+      eq(gone.amount, 0, "salary amount leaves the total when deleted");
+      eq((await mirror()).length, 0, "the mirror is retired with its expense");
+
+      const restored = await rpc(
+        "restore_expense",
+        { p_id: salaryExpenseId },
+        fx.tokens.aSuper,
+      );
+      assert(restored.status < 300, `restore_expense failed: ${restored.raw}`);
+
+      const back = await summary({ p_category: "salary" }, fx.tokens.aSuper);
+      eq(back.count, 1, "salary expense is back in the total after restore");
+      close(back.amount, SALARY_AMOUNT, "salary amount after restore");
+      eq((await mirror()).length, 1, "the mirror is revived by the restore");
+    },
+  );
+}
+
 async function main() {
   console.log(`# target ${URL_BASE}`);
   await setUp();
@@ -2402,6 +2873,7 @@ async function main() {
   await testPasswordStrength();
   await testQuarryDashboard();
   await testPaymentsSummary();
+  await testExpensesSummary();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);
