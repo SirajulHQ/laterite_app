@@ -841,6 +841,94 @@ class QuarryRepository extends ChangeNotifier {
     return rows.map((r) => LoadEntry.fromJson(r)).toList();
   }
 
+  /// Most customer ids a single text search may expand to.
+  ///
+  /// The payments text search has to cover the customer's *name*, which lives
+  /// on another table, so matching names are resolved here against the
+  /// full-load customer list and sent as an id list. Without a cap a one-letter
+  /// query in a quarry with thousands of customers would build a request URL
+  /// of unbounded length. 200 ids is roughly 7 KB of URL — comfortably inside
+  /// any proxy limit — and a query that matches more than 200 customer names
+  /// is not a search anyone is reading the results of anyway.
+  ///
+  /// The cap applies identically to the page read and the summary read (both
+  /// go through [_customerIdsMatchingName]), so the list and the total always
+  /// describe the same rows even when it bites.
+  static const int maxSearchCustomerIds = 200;
+
+  /// Ids of customers whose name contains [searchQuery], most relevant first
+  /// (names that start with the query, then the rest, each alphabetically),
+  /// capped at [maxSearchCustomerIds]. Null when there is nothing to match.
+  List<String>? _customerIdsMatchingName(String? searchQuery) {
+    final query = searchQuery?.trim().toLowerCase() ?? '';
+    if (query.isEmpty) return null;
+
+    final matches =
+        _customers.where((c) => c.name.toLowerCase().contains(query)).toList()
+          ..sort((a, b) {
+            final an = a.name.toLowerCase();
+            final bn = b.name.toLowerCase();
+            final ap = an.startsWith(query) ? 0 : 1;
+            final bp = bn.startsWith(query) ? 0 : 1;
+            if (ap != bp) return ap - bp;
+            return an.compareTo(bn);
+          });
+    if (matches.isEmpty) return null;
+
+    return matches
+        .take(maxSearchCustomerIds)
+        .map((c) => c.id)
+        .toList(growable: false);
+  }
+
+  /// Returns one page of payments from the server, newest first (paid_at desc,
+  /// id desc), with optional server-side filters. Returns up to [limit]+1
+  /// items so the caller can detect end-of-list.
+  ///
+  /// [dateFrom]/[dateTo] are inclusive days; the data source turns them into
+  /// the half-open instant window. [searchQuery] is matched server-side
+  /// against the payment's note and, via [_customerIdsMatchingName], against
+  /// the customer's name.
+  Future<List<Payment>> fetchPaymentsPage({
+    required int offset,
+    required int limit,
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) async {
+    final rows = await _dataSource.readPaymentsPage(
+      offset: offset,
+      limit: limit,
+      customerId: customerId,
+      method: method,
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+      searchQuery: searchQuery,
+      searchCustomerIds: _customerIdsMatchingName(searchQuery),
+    );
+    return rows.map((r) => Payment.fromJson(r)).toList();
+  }
+
+  /// `{total_amount, total_count}` for every payment matching the same filters
+  /// [fetchPaymentsPage] would apply — computed by the server over all rows,
+  /// never by adding up the loaded page.
+  Future<Map<String, dynamic>> fetchPaymentsSummary({
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) => _dataSource.readPaymentsSummary(
+    customerId: customerId,
+    method: method,
+    dateFrom: dateFrom,
+    dateTo: dateTo,
+    searchQuery: searchQuery,
+    searchCustomerIds: _customerIdsMatchingName(searchQuery),
+  );
+
   // ── Legacy demo cleanup ────────────────────────────────────────────────
 
   /// Clears sample records persisted by an earlier version that shipped demo

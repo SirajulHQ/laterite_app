@@ -530,16 +530,17 @@ class SupabaseDataSource implements QuarryDataSource {
     if (paymentStatus != null) {
       builder = builder.eq('payment_status', paymentStatus);
     }
-    if (dateFrom != null) {
-      builder = builder.gte('loaded_at', dateFrom.toUtc().toIso8601String());
+    // Day range -> half-open instant window, via the one shared conversion.
+    final from = SupabaseRowMapper.dayStartUtcIso(dateFrom);
+    final toExclusive = SupabaseRowMapper.dayEndExclusiveUtcIso(dateTo);
+    if (from != null) {
+      builder = builder.gte('loaded_at', from);
     }
-    if (dateTo != null) {
-      // End of day inclusive: shift to start of next day.
-      final endExclusive = dateTo.add(const Duration(days: 1));
-      builder = builder.lt('loaded_at', endExclusive.toUtc().toIso8601String());
+    if (toExclusive != null) {
+      builder = builder.lt('loaded_at', toExclusive);
     }
     if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-      final pattern = '%${searchQuery.trim()}%';
+      final pattern = _likePattern(searchQuery);
       // Match against challan_number OR driver_name (case-insensitive).
       // Customer/product/truck names are resolved to IDs by the caller.
       builder = builder.or(
@@ -552,27 +553,131 @@ class SupabaseDataSource implements QuarryDataSource {
         .order('id', ascending: false)
         .range(offset, offset + limit); // limit+1 rows (0-indexed, inclusive)
 
-    // Map snake_case to camelCase for LoadEntry.fromJson
-    return (rows as List).map((row) {
-      final r = row as Map<String, dynamic>;
-      return <String, dynamic>{
-        'id': r['id'],
-        'customerId': r['customer_id'],
-        'truckId': r['truck_id'],
-        'productId': r['product_id'],
-        'driverName': r['driver_name'],
-        'driverPhone': r['driver_phone'],
-        'quantity': r['quantity'],
-        'unit': r['unit'],
-        'rate': r['rate'],
-        'totalAmount': r['total_amount'],
-        'paymentStatus': r['payment_status'],
-        'paymentMethod': r['payment_method'],
-        'paidAmount': r['paid_amount'],
-        'notes': r['notes'],
-        'loadedAt': r['loaded_at'],
-        'challanNumber': r['challan_number'],
-      };
-    }).toList();
+    // Mapping goes through the shared mapper, same as every other read, so
+    // `loaded_at` gets the same timestamptz -> local-time conversion the rest
+    // of the app relies on.
+    return (rows as List)
+        .map(
+          (row) => SupabaseRowMapper.loadFromRow(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readPaymentsPage({
+    required int offset,
+    required int limit,
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  }) async {
+    var builder = _client.from('payments').select();
+
+    if (customerId != null) {
+      builder = builder.eq('customer_id', customerId);
+    }
+    if (method != null) {
+      builder = builder.eq('method', method);
+    }
+    final from = SupabaseRowMapper.dayStartUtcIso(dateFrom);
+    final toExclusive = SupabaseRowMapper.dayEndExclusiveUtcIso(dateTo);
+    if (from != null) {
+      builder = builder.gte('paid_at', from);
+    }
+    if (toExclusive != null) {
+      builder = builder.lt('paid_at', toExclusive);
+    }
+    final search = _paymentsSearchFilter(searchQuery, searchCustomerIds);
+    if (search != null) {
+      builder = builder.or(search);
+    }
+
+    final rows = await builder
+        .order('paid_at', ascending: false)
+        .order('id', ascending: false)
+        .range(offset, offset + limit); // limit+1 rows (0-indexed, inclusive)
+
+    return (rows as List)
+        .map(
+          (row) => SupabaseRowMapper.paymentFromRow(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>> readPaymentsSummary({
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  }) async {
+    // The window instants come from the same two helpers the page query uses,
+    // so the RPC cannot land on a different boundary than the list.
+    final ids = _searchCustomerIds(searchQuery, searchCustomerIds);
+    final query = searchQuery?.trim();
+    final result = await _client.rpc(
+      'payments_summary',
+      params: {
+        'p_customer_id': customerId,
+        'p_method': method,
+        'p_from': SupabaseRowMapper.dayStartUtcIso(dateFrom),
+        'p_to': SupabaseRowMapper.dayEndExclusiveUtcIso(dateTo),
+        'p_search': (query == null || query.isEmpty) ? null : query,
+        'p_search_customer_ids': ids,
+      },
+    );
+
+    final row = result is List
+        ? (result.isEmpty ? null : result.first)
+        : result;
+    if (row == null) return {'total_amount': 0, 'total_count': 0};
+    return Map<String, dynamic>.from(row as Map);
+  }
+
+  /// `'%query%'` with the PostgREST wildcards the user typed left alone (the
+  /// loads search has always behaved that way) but `"` and `\` escaped, so a
+  /// quoted filter value cannot be broken out of.
+  static String _likePattern(String query) {
+    final escaped = query.trim().replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+    return '"%$escaped%"';
+  }
+
+  /// The customer-name half of the payments text search, trimmed to the ids
+  /// that are actually usable. Null when there is no text query or no match,
+  /// so the filter string never carries an empty `in.()`.
+  static List<String>? _searchCustomerIds(
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  ) {
+    final query = searchQuery?.trim() ?? '';
+    if (query.isEmpty) return null;
+    if (searchCustomerIds == null || searchCustomerIds.isEmpty) return null;
+    return searchCustomerIds;
+  }
+
+  /// PostgREST `or=(...)` body for the payments text search, or null when
+  /// there is nothing to search for. Mirrors the RPC's search predicate:
+  /// `notes ILIKE '%q%' OR customer_id = any(ids)`.
+  static String? _paymentsSearchFilter(
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  ) {
+    final query = searchQuery?.trim() ?? '';
+    if (query.isEmpty) return null;
+    final clauses = <String>['notes.ilike.${_likePattern(query)}'];
+    final ids = _searchCustomerIds(searchQuery, searchCustomerIds);
+    if (ids != null) {
+      clauses.add('customer_id.in.(${ids.join(',')})');
+    }
+    return clauses.join(',');
   }
 }

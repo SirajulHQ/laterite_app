@@ -57,6 +57,34 @@ class SupabaseRowMapper {
     return parsed.toUtc().toIso8601String();
   }
 
+  // ── Day windows for date-range filters ──────────────────────────────────
+  //
+  // Every paged list filters on a *day* range, but the columns are
+  // `timestamptz`, so a day has to become a half-open instant window:
+  // `[start of the day, start of the next day)`. The phone runs in IST, so
+  // local midnight is IST midnight — these two functions are the only place
+  // that conversion happens, which is what keeps the paged list query and the
+  // matching summary RPC on identical boundaries.
+  //
+  // The time-of-day part of [day] is discarded deliberately: a range picker
+  // always hands over midnight, and a stray time component must not silently
+  // move the boundary.
+
+  /// The instant the IST day containing [day] begins, as a UTC ISO string.
+  /// Null in, null out (no filter on that side).
+  static String? dayStartUtcIso(DateTime? day) {
+    if (day == null) return null;
+    return DateTime(day.year, day.month, day.day).toUtc().toIso8601String();
+  }
+
+  /// The instant the IST day *after* [day] begins, as a UTC ISO string — the
+  /// exclusive upper bound, so a row at 23:50 IST on [day] is still inside the
+  /// window and the first row of the next day is not.
+  static String? dayEndExclusiveUtcIso(DateTime? day) {
+    if (day == null) return null;
+    return DateTime(day.year, day.month, day.day + 1).toUtc().toIso8601String();
+  }
+
   /// True if two flat `{String: primitive}` maps hold the same values for
   /// every key in [keys] — used to skip sending an update for a row that did
   /// not actually change.

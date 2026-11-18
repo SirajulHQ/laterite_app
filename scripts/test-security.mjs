@@ -2093,6 +2093,298 @@ async function testQuarryDashboard() {
   });
 }
 
+// ── 13. payments_summary() RPC ──────────────────────────────────────────────
+
+async function testPaymentsSummary() {
+  group("payments_summary(): grants, tenant isolation, predicate parity");
+
+  const SUMMARY = "/rest/v1/rpc/payments_summary";
+
+  /** Calls payments_summary and returns {status, amount, count}. */
+  async function summary(args, token) {
+    const res = await http(SUMMARY, { method: "POST", token, body: args });
+    const row = Array.isArray(res.body) ? res.body[0] : res.body;
+    return {
+      status: res.status,
+      raw: res.raw,
+      amount: Number(row?.total_amount ?? NaN),
+      count: Number(row?.total_count ?? NaN),
+    };
+  }
+
+  // ── anon is refused ──────────────────────────────────────────────────────
+  await t("anon cannot call payments_summary()", async () => {
+    // ANON_KEY as apikey and no Authorization bearer: a genuinely
+    // unauthenticated request, which is what anon would send.
+    const res = await fetch(`${URL_BASE}${SUMMARY}`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const raw = await res.text();
+    assert(
+      res.status === 401 || res.status === 403,
+      `expected 401/403 for anon (no Bearer), got ${res.status} ${raw}`,
+    );
+  });
+
+  // ── admin gets zeros ─────────────────────────────────────────────────────
+  // current_quarry_id() is null for an admin, so RLS admits no payments at all
+  // and the coalesce/count return 0 / 0.
+  await t("admin gets 0/0 from payments_summary()", async () => {
+    const res = await summary({}, fx.tokens.admin);
+    eq(res.status, 200, `expected 200, got ${res.status} ${res.raw}`);
+    eq(res.amount, 0, "admin: total_amount should be 0");
+    eq(res.count, 0, "admin: total_count should be 0");
+  });
+
+  // ── a read-only user may call it ─────────────────────────────────────────
+  // Reading a total needs no write access; the Payments screen is readable by
+  // both roles in a quarry.
+  await t("read-only user can call payments_summary()", async () => {
+    const res = await summary({}, fx.tokens.aReader);
+    eq(res.status, 200, `read-only user got ${res.status} ${res.raw}`);
+  });
+
+  // ── Seed a known set of payments in quarry A ─────────────────────────────
+  // 25 payments — more than one page of 20 — all for customer2 with method
+  // 'upi', so a single filter selects rows that span several pages.
+  const PROBE_CUSTOMER = fx.data.a.customer2.id;
+  const PROBE_COUNT = 25;
+  let probeAmountTotal = 0;
+
+  await t(
+    `seeding ${PROBE_COUNT} payments in quarry A (spans two pages of 20)`,
+    async () => {
+      for (let i = 0; i < PROBE_COUNT; i++) {
+        const amount = 100 + i;
+        probeAmountTotal += amount;
+        const res = await rpc(
+          "record_payment",
+          {
+            p_customer_id: PROBE_CUSTOMER,
+            p_amount: amount,
+            p_method: "upi",
+            p_notes: `probe-${TAG}-${i}`,
+            // Distinct instants so (paid_at desc, id desc) paging is stable.
+            p_paid_at: new Date(Date.UTC(2026, 0, 1 + i, 6, 0, 0)).toISOString(),
+          },
+          fx.tokens.aSuper,
+        );
+        assert(res.status < 300, `record_payment ${i} failed: ${res.raw}`);
+      }
+      // One payment in quarry B that must never show up in quarry A's total.
+      const other = await rpc(
+        "record_payment",
+        {
+          p_customer_id: fx.data.b.customer.id,
+          p_amount: 99999,
+          p_method: "upi",
+          p_notes: `probe-${TAG}-b`,
+        },
+        fx.tokens.bSuper,
+      );
+      assert(other.status < 300, `record_payment for B failed: ${other.raw}`);
+    },
+  );
+
+  // ── tenant isolation ─────────────────────────────────────────────────────
+  await t(
+    "quarry A and quarry B get separate totals from payments_summary()",
+    async () => {
+      const a = await summary({ p_method: "upi" }, fx.tokens.aSuper);
+      const b = await summary({ p_method: "upi" }, fx.tokens.bSuper);
+      eq(a.status, 200, `quarry A got ${a.status} ${a.raw}`);
+      eq(b.status, 200, `quarry B got ${b.status} ${b.raw}`);
+
+      // B's single 99999 payment is the giveaway: if it leaked into A's total
+      // the amount would jump by 99999, and vice versa.
+      assert(
+        a.amount >= probeAmountTotal && a.amount < probeAmountTotal + 99999,
+        `quarry A total (${a.amount}) must cover its own ${probeAmountTotal} and exclude B's 99999`,
+      );
+      close(b.amount, 99999, "quarry B sees only its own payment");
+      eq(b.count, 1, "quarry B sees exactly one upi payment");
+      console.log(`  # A: ${a.count} upi payments, B: ${b.count}`);
+    },
+  );
+
+  // ── the total matches an independent sum over the same filter ────────────
+  // The filtered rows span two pages, and the list is read one page at a time
+  // exactly as the app reads it (order paid_at desc, id desc; limit 20). The
+  // summary has to equal the sum of every page, not just the first.
+  await t(
+    "total matches an independent page-by-page sum of the same filter",
+    async () => {
+      const filter = `customer_id=eq.${PROBE_CUSTOMER}&method=eq.upi`;
+      const pageSize = 20;
+      let offset = 0;
+      let independentAmount = 0;
+      let independentCount = 0;
+      const pageSizes = [];
+
+      // Walk the pages the way the app does: limit+1 to detect the end.
+      for (let guard = 0; guard < 20; guard++) {
+        const res = await rest(
+          `/payments?select=id,amount&${filter}` +
+            `&order=paid_at.desc,id.desc&limit=${pageSize + 1}&offset=${offset}`,
+          { token: fx.tokens.aSuper },
+        );
+        eq(res.status, 200, `page read failed: ${res.raw}`);
+        const rows = res.body ?? [];
+        const hasMore = rows.length > pageSize;
+        const page = hasMore ? rows.slice(0, pageSize) : rows;
+        pageSizes.push(page.length);
+        for (const row of page) independentAmount += Number(row.amount ?? 0);
+        independentCount += page.length;
+        offset += page.length;
+        if (!hasMore) break;
+      }
+
+      assert(
+        pageSizes.length > 1,
+        `the filter must span several pages; got pages ${JSON.stringify(pageSizes)}`,
+      );
+      eq(independentCount, PROBE_COUNT, "paged walk saw every matching row");
+
+      const res = await summary(
+        { p_customer_id: PROBE_CUSTOMER, p_method: "upi" },
+        fx.tokens.aSuper,
+      );
+      eq(res.status, 200, `summary failed: ${res.raw}`);
+      eq(res.count, independentCount, "total_count matches the paged walk");
+      close(
+        res.amount,
+        independentAmount,
+        "total_amount matches the paged walk",
+      );
+      console.log(
+        `  # ${independentCount} rows over pages ${JSON.stringify(pageSizes)}, sum ${independentAmount}`,
+      );
+    },
+  );
+
+  // ── the same predicates, including the window and the text search ────────
+  // The point of this one is parity: the RPC's WHERE clause and the PostgREST
+  // filter string the app builds must select the same rows.
+  await t(
+    "window + search predicates select the same rows as the list query",
+    async () => {
+      // Half-open window over the seeded days: [day 3 00:00Z, day 8 00:00Z).
+      const from = new Date(Date.UTC(2026, 0, 3, 0, 0, 0)).toISOString();
+      const to = new Date(Date.UTC(2026, 0, 8, 0, 0, 0)).toISOString();
+      const search = `probe-${TAG}-1`; // matches probe-…-1, -10 … -19
+
+      const listRes = await rest(
+        `/payments?select=amount&paid_at=gte.${from}&paid_at=lt.${to}` +
+          `&or=(notes.ilike."%${search}%",customer_id.in.(${PROBE_CUSTOMER}))` +
+          `&order=paid_at.desc,id.desc`,
+        { token: fx.tokens.aSuper },
+      );
+      eq(listRes.status, 200, `list read failed: ${listRes.raw}`);
+      const rows = listRes.body ?? [];
+      const listAmount = rows.reduce((s, r) => s + Number(r.amount ?? 0), 0);
+
+      const res = await summary(
+        {
+          p_from: from,
+          p_to: to,
+          p_search: search,
+          p_search_customer_ids: [PROBE_CUSTOMER],
+        },
+        fx.tokens.aSuper,
+      );
+      eq(res.status, 200, `summary failed: ${res.raw}`);
+      eq(res.count, rows.length, "total_count matches the list query");
+      close(res.amount, listAmount, "total_amount matches the list query");
+      assert(rows.length > 0, "the window must actually select something");
+    },
+  );
+
+  // ── the window really is half-open, at an IST day boundary ──────────────
+  // A payment at 23:50 IST belongs to that IST day. The app sends the window
+  // as [IST midnight, next IST midnight), i.e. 18:30Z to 18:30Z.
+  await t("a 23:50 IST payment falls inside its own IST day only", async () => {
+    // 2026-03-05 23:50 IST == 2026-03-05 18:20Z
+    const paidAt = new Date(Date.UTC(2026, 2, 5, 18, 20, 0)).toISOString();
+    const created = await rpc(
+      "record_payment",
+      {
+        p_customer_id: fx.data.a.customer.id,
+        p_amount: 1234,
+        p_method: "cheque",
+        p_notes: `boundary-${TAG}`,
+        p_paid_at: paidAt,
+      },
+      fx.tokens.aSuper,
+    );
+    assert(created.status < 300, `record_payment failed: ${created.raw}`);
+
+    // IST midnights around 2026-03-05.
+    const istMidnight = (y, m, d) =>
+      new Date(Date.UTC(y, m, d - 1, 18, 30, 0)).toISOString();
+
+    const onItsOwnDay = await summary(
+      {
+        p_method: "cheque",
+        p_from: istMidnight(2026, 2, 5),
+        p_to: istMidnight(2026, 2, 6),
+      },
+      fx.tokens.aSuper,
+    );
+    eq(onItsOwnDay.count, 1, "included on 2026-03-05 IST");
+    close(onItsOwnDay.amount, 1234, "amount on its own IST day");
+
+    const onTheDayBefore = await summary(
+      {
+        p_method: "cheque",
+        p_from: istMidnight(2026, 2, 4),
+        p_to: istMidnight(2026, 2, 5),
+      },
+      fx.tokens.aSuper,
+    );
+    eq(onTheDayBefore.count, 0, "excluded from 2026-03-04 IST");
+
+    const onTheDayAfter = await summary(
+      {
+        p_method: "cheque",
+        p_from: istMidnight(2026, 2, 6),
+        p_to: istMidnight(2026, 2, 7),
+      },
+      fx.tokens.aSuper,
+    );
+    eq(onTheDayAfter.count, 0, "excluded from 2026-03-06 IST");
+  });
+
+  // ── live rows only ──────────────────────────────────────────────────────
+  await t("a soft-deleted payment leaves the total immediately", async () => {
+    const created = await rpc(
+      "record_payment",
+      {
+        p_customer_id: fx.data.a.customer.id,
+        p_amount: 4321,
+        p_method: "bank",
+        p_notes: `doomed-${TAG}`,
+      },
+      fx.tokens.aSuper,
+    );
+    assert(created.status < 300, `record_payment failed: ${created.raw}`);
+    const id = created.row?.id;
+    assert(id, "created payment has an id");
+
+    const before = await summary({ p_method: "bank" }, fx.tokens.aSuper);
+    eq(before.count, 1, "the new payment is counted while live");
+    close(before.amount, 4321, "amount while live");
+
+    const del = await rpc("soft_delete_payment", { p_id: id }, fx.tokens.aSuper);
+    assert(del.status < 300, `soft_delete_payment failed: ${del.raw}`);
+
+    const after = await summary({ p_method: "bank" }, fx.tokens.aSuper);
+    eq(after.count, 0, "soft-deleted payment is no longer counted");
+    eq(after.amount, 0, "soft-deleted payment no longer contributes amount");
+  });
+}
+
 async function main() {
   console.log(`# target ${URL_BASE}`);
   await setUp();
@@ -2109,6 +2401,7 @@ async function main() {
   await testEdgeFunctions();
   await testPasswordStrength();
   await testQuarryDashboard();
+  await testPaymentsSummary();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);

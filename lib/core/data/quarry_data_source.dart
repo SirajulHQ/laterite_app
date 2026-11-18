@@ -202,6 +202,51 @@ abstract class QuarryDataSource {
     DateTime? dateTo,
     String? searchQuery,
   });
+
+  /// A page of live payments, newest first (paid_at desc, id desc), with
+  /// optional server-side filters. Same contract as [readLoadsPage]: returns
+  /// [limit]+1 rows so the caller can detect end-of-list without a count
+  /// query, and the caller keeps only the first [limit].
+  ///
+  /// [dateFrom] and [dateTo] are *inclusive days*, not instants: the
+  /// implementation turns them into the half-open window
+  /// `[start of dateFrom, start of the day after dateTo)` so a payment at
+  /// 23:50 IST on [dateTo] is still inside the range.
+  ///
+  /// The text search is the union of two predicates, both evaluated on the
+  /// server over every row:
+  ///   * [searchQuery] matched case-insensitively against `notes`
+  ///   * [searchCustomerIds] — ids of customers whose name matched the same
+  ///     query, resolved by the caller against its full-load customer list
+  ///     because the name lives on another table
+  /// Passing one without the other is fine; passing neither means no text
+  /// filter at all.
+  Future<List<Map<String, dynamic>>> readPaymentsPage({
+    required int offset,
+    required int limit,
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  });
+
+  /// `{total_amount, total_count}` over *every* live payment matching the same
+  /// filters [readPaymentsPage] would apply — not just the rows loaded so far.
+  ///
+  /// This is what the Payments screen's "Total collected" card reads, so the
+  /// card stays a true total at any scroll position. The parameters mirror
+  /// [readPaymentsPage] exactly (minus paging) on purpose: list and total must
+  /// never be able to disagree about which rows they are describing.
+  Future<Map<String, dynamic>> readPaymentsSummary({
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  });
 }
 
 /// Identifies each collection for sources that key on a name (e.g. local

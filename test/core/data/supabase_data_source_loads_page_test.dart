@@ -134,5 +134,115 @@ void main() {
         );
       }
     });
+
+    test('a 23:50 loaded_at keeps its own local day after mapping', () {
+      // The date-boundary case: on the phone (IST) this load belongs to
+      // 2026-03-05, and it must still read as 2026-03-05 23:50 after the
+      // timestamptz -> local conversion, not roll into the 6th.
+      final lateEvening = DateTime(2026, 3, 5, 23, 50);
+      final mapped = SupabaseRowMapper.loadFromRow(<String, dynamic>{
+        'id': 'load-late',
+        'customer_id': 'cust-1',
+        'truck_id': 'truck-1',
+        'product_id': 'prod-1',
+        'driver_name': '',
+        'driver_phone': '',
+        'quantity': 1.0,
+        'unit': 'truckLoad',
+        'rate': 1000.0,
+        'total_amount': 1000.0,
+        'payment_status': 'credit',
+        'payment_method': 'cash',
+        'paid_amount': 0.0,
+        'notes': '',
+        // What PostgREST sends for that instant.
+        'loaded_at': lateEvening.toUtc().toIso8601String(),
+        'challan_number': 'LQ-2026-0001',
+      });
+
+      final entry = LoadEntry.fromJson(mapped);
+      expect(entry.loadedAt, lateEvening);
+      expect(entry.loadedAt.day, 5);
+      expect(entry.loadedAt.hour, 23);
+      expect(entry.loadedAt.minute, 50);
+    });
+  });
+
+  // ── The day window both list queries and payments_summary() use ──────────
+  //
+  // Every date-range filter in the app is a *day* range against a timestamptz
+  // column, so it becomes the half-open instant window
+  // [start of the day, start of the next day). These two helpers are the only
+  // place that conversion happens — for loads, for payments, and for the
+  // payments_summary() RPC — which is what keeps a list and its total from
+  // landing on different boundaries.
+  group('SupabaseRowMapper day windows', () {
+    test('a 23:50 row falls inside its own day window and no other', () {
+      final day = DateTime(2026, 3, 5);
+      final instant = DateTime(2026, 3, 5, 23, 50).toUtc();
+
+      final start = DateTime.parse(SupabaseRowMapper.dayStartUtcIso(day)!);
+      final endExclusive = DateTime.parse(
+        SupabaseRowMapper.dayEndExclusiveUtcIso(day)!,
+      );
+
+      // gte(start) and lt(end) — exactly what the query builder sends.
+      expect(instant.isBefore(start), isFalse, reason: 'at or after the start');
+      expect(instant.isBefore(endExclusive), isTrue, reason: 'before the end');
+
+      // The day before must not catch it...
+      final dayBefore = DateTime(2026, 3, 4);
+      final beforeEnd = DateTime.parse(
+        SupabaseRowMapper.dayEndExclusiveUtcIso(dayBefore)!,
+      );
+      expect(instant.isBefore(beforeEnd), isFalse);
+
+      // ...and neither must the day after.
+      final dayAfter = DateTime(2026, 3, 6);
+      final afterStart = DateTime.parse(
+        SupabaseRowMapper.dayStartUtcIso(dayAfter)!,
+      );
+      expect(instant.isBefore(afterStart), isTrue);
+    });
+
+    test('one day ends exactly where the next begins', () {
+      final day = DateTime(2026, 3, 5);
+      expect(
+        SupabaseRowMapper.dayEndExclusiveUtcIso(day),
+        SupabaseRowMapper.dayStartUtcIso(DateTime(2026, 3, 6)),
+      );
+    });
+
+    test('the window starts at local midnight of the given day', () {
+      final start = DateTime.parse(
+        SupabaseRowMapper.dayStartUtcIso(DateTime(2026, 3, 5))!,
+      ).toLocal();
+      expect(start, DateTime(2026, 3, 5));
+    });
+
+    test('a stray time component does not move the boundary', () {
+      // A range picker always hands over midnight, but if something ever
+      // passes an afternoon instant the window must still be that whole day.
+      expect(
+        SupabaseRowMapper.dayStartUtcIso(DateTime(2026, 3, 5, 14, 37)),
+        SupabaseRowMapper.dayStartUtcIso(DateTime(2026, 3, 5)),
+      );
+      expect(
+        SupabaseRowMapper.dayEndExclusiveUtcIso(DateTime(2026, 3, 5, 14, 37)),
+        SupabaseRowMapper.dayEndExclusiveUtcIso(DateTime(2026, 3, 5)),
+      );
+    });
+
+    test('a month boundary rolls over correctly', () {
+      final end = DateTime.parse(
+        SupabaseRowMapper.dayEndExclusiveUtcIso(DateTime(2026, 3, 31))!,
+      ).toLocal();
+      expect(end, DateTime(2026, 4, 1));
+    });
+
+    test('no date means no filter on that side', () {
+      expect(SupabaseRowMapper.dayStartUtcIso(null), isNull);
+      expect(SupabaseRowMapper.dayEndExclusiveUtcIso(null), isNull);
+    });
   });
 }

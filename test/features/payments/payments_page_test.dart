@@ -54,10 +54,7 @@ void main() {
     'a superuser session keeps the Dismissible wrapper — swipe is enabled',
     (tester) async {
       await seedOnePayment();
-      final repo = await buildTestRepository(
-        canWrite: true,
-        resetPrefs: false,
-      );
+      final repo = await buildTestRepository(canWrite: true, resetPrefs: false);
 
       await tester.pumpWidget(
         wrapWithScopes(
@@ -70,6 +67,75 @@ void main() {
 
       expect(find.byType(Dismissible), findsOneWidget);
       expect(find.byType(FloatingActionButton), findsOneWidget);
+    },
+  );
+
+  testWidgets('a read-only session can still read, filter and page the list', (
+    tester,
+  ) async {
+    await seedOnePayment();
+    final repo = await buildTestRepository(canWrite: false, resetPrefs: false);
+
+    await tester.pumpWidget(
+      wrapWithScopes(
+        repository: repo,
+        role: AppRole.user,
+        child: const PaymentsPage(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The filter entry point and the search field are both available.
+    expect(find.byIcon(Icons.filter_list_outlined), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    // One page, fully loaded: the end-of-list row is showing.
+    expect(find.text('— end of list —'), findsOneWidget);
+  });
+
+  testWidgets(
+    'the total collected card counts every payment, not the loaded page',
+    (tester) async {
+      // 25 payments: the first page holds 20, so a card that summed the
+      // loaded rows would say 20 and show a smaller amount.
+      final seeder = await buildTestRepository(canWrite: true);
+      await seeder.saveCustomer(
+        Customer(id: 'c1', name: 'Cust', createdAt: DateTime(2025, 1, 1)),
+      );
+      for (var i = 0; i < 25; i++) {
+        await seeder.recordPayment(
+          Payment(
+            id: 'pay-$i',
+            customerId: 'c1',
+            amount: 100,
+            method: PaymentMethod.cash,
+            paidAt: DateTime(2025, 1, 2).add(Duration(hours: i)),
+          ),
+        );
+      }
+
+      final repo = await buildTestRepository(canWrite: true, resetPrefs: false);
+
+      await tester.pumpWidget(
+        wrapWithScopes(
+          repository: repo,
+          role: AppRole.superuser,
+          child: const PaymentsPage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Total collected'), findsOneWidget);
+      expect(find.text('25 payments'), findsOneWidget);
+
+      // ...while the list itself is still on its first page: the end-of-list
+      // row is absent, so the card is plainly not describing loaded rows.
+      expect(find.text('— end of list —'), findsNothing);
+      // Only a page's worth has been fetched (and a lazy ListView has built
+      // fewer still), far short of the 25 the card is reporting.
+      expect(
+        tester.widgetList<Dismissible>(find.byType(Dismissible)).length,
+        lessThan(25),
+      );
     },
   );
 }

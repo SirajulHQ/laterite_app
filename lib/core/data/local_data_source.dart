@@ -521,17 +521,20 @@ class LocalDataSource implements QuarryDataSource {
     if (paymentStatus != null) {
       rows = rows.where((l) => l['paymentStatus'] == paymentStatus).toList();
     }
-    if (dateFrom != null) {
+    // Day range -> half-open window, the same [start of day, start of next
+    // day) semantics the Supabase source applies to loaded_at.
+    final from = _dayStart(dateFrom);
+    final toExclusive = _dayEndExclusive(dateTo);
+    if (from != null) {
       rows = rows.where((l) {
         final dt = DateTime.tryParse(l['loadedAt'] as String? ?? '');
-        return dt != null && !dt.isBefore(dateFrom);
+        return dt != null && !dt.isBefore(from);
       }).toList();
     }
-    if (dateTo != null) {
-      final end = dateTo.add(const Duration(days: 1));
+    if (toExclusive != null) {
       rows = rows.where((l) {
         final dt = DateTime.tryParse(l['loadedAt'] as String? ?? '');
-        return dt != null && dt.isBefore(end);
+        return dt != null && dt.isBefore(toExclusive);
       }).toList();
     }
     if (searchQuery != null && searchQuery.trim().isNotEmpty) {
@@ -556,4 +559,118 @@ class LocalDataSource implements QuarryDataSource {
     final paged = rows.skip(offset).take(limit + 1).toList();
     return paged;
   }
+
+  @override
+  Future<List<Map<String, dynamic>>> readPaymentsPage({
+    required int offset,
+    required int limit,
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  }) async {
+    final rows = _filteredPayments(
+      await readPayments(),
+      customerId: customerId,
+      method: method,
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+      searchQuery: searchQuery,
+      searchCustomerIds: searchCustomerIds,
+    );
+
+    // Sort: paidAt desc, id desc.
+    rows.sort((a, b) {
+      final ta = a['paidAt'] as String? ?? '';
+      final tb = b['paidAt'] as String? ?? '';
+      final cmp = tb.compareTo(ta);
+      if (cmp != 0) return cmp;
+      return ((b['id'] as String?) ?? '').compareTo((a['id'] as String?) ?? '');
+    });
+
+    return rows.skip(offset).take(limit + 1).toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>> readPaymentsSummary({
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  }) async {
+    // Deliberately the same [_filteredPayments] the page read uses, so the
+    // total and the list can never describe different row sets.
+    final rows = _filteredPayments(
+      await readPayments(),
+      customerId: customerId,
+      method: method,
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+      searchQuery: searchQuery,
+      searchCustomerIds: searchCustomerIds,
+    );
+    return {
+      'total_amount': rows.fold(0.0, (sum, p) => sum + _num(p['amount'])),
+      'total_count': rows.length,
+    };
+  }
+
+  /// Every payments filter in one place: the paged read and the summary both
+  /// go through this, mirroring the single WHERE clause shared by the
+  /// PostgREST query and `payments_summary()` on the server.
+  List<Map<String, dynamic>> _filteredPayments(
+    List<Map<String, dynamic>> source, {
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  }) {
+    var rows = List<Map<String, dynamic>>.from(source);
+
+    if (customerId != null) {
+      rows = rows.where((p) => p['customerId'] == customerId).toList();
+    }
+    if (method != null) {
+      rows = rows.where((p) => p['method'] == method).toList();
+    }
+    final from = _dayStart(dateFrom);
+    final toExclusive = _dayEndExclusive(dateTo);
+    if (from != null) {
+      rows = rows.where((p) {
+        final dt = DateTime.tryParse(p['paidAt'] as String? ?? '');
+        return dt != null && !dt.isBefore(from);
+      }).toList();
+    }
+    if (toExclusive != null) {
+      rows = rows.where((p) {
+        final dt = DateTime.tryParse(p['paidAt'] as String? ?? '');
+        return dt != null && dt.isBefore(toExclusive);
+      }).toList();
+    }
+    final query = searchQuery?.trim().toLowerCase() ?? '';
+    if (query.isNotEmpty) {
+      final ids = searchCustomerIds ?? const <String>[];
+      rows = rows.where((p) {
+        final notes = (p['notes'] as String? ?? '').toLowerCase();
+        return notes.contains(query) || ids.contains(p['customerId']);
+      }).toList();
+    }
+
+    return rows;
+  }
+
+  /// Start of the day [day] falls in (local time, which on the phone is IST).
+  static DateTime? _dayStart(DateTime? day) =>
+      day == null ? null : DateTime(day.year, day.month, day.day);
+
+  /// Start of the day after [day] — the exclusive end of a day range, so a
+  /// row at 23:50 on [day] is still inside it.
+  static DateTime? _dayEndExclusive(DateTime? day) =>
+      day == null ? null : DateTime(day.year, day.month, day.day + 1);
 }

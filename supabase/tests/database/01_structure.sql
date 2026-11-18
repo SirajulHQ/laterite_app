@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(36);
+select plan(41);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -134,6 +134,9 @@ select set_eq(
     'create_load',
     'custom_access_token_hook',
     'ensure_quarry_counter',
+    -- 0022: filtered total for the Payments screen. Deliberately listed here
+    -- so adding it was a decision, not an oversight.
+    'payments_summary',
     'quarry_dashboard',
     'recently_deleted',
     'record_labour_payment',
@@ -421,6 +424,78 @@ select is(
      and grantee = 'anon'),
   0,
   'anon cannot call quarry_dashboard()'
+);
+
+
+-- ── payments_summary() and the payments paging indexes (0022) ───────────────
+select is(
+  (select count(*)::int
+   from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = 'payments_summary'
+     and not p.prosecdef   -- SECURITY INVOKER (not DEFINER)
+  ),
+  1,
+  'payments_summary() exists and is SECURITY INVOKER'
+);
+
+select is(
+  (select count(*)::int
+   from information_schema.routine_privileges
+   where routine_schema = 'public'
+     and routine_name = 'payments_summary'
+     and grantee = 'authenticated'
+     and privilege_type = 'EXECUTE'),
+  1,
+  'authenticated can call payments_summary()'
+);
+
+select is(
+  (select count(*)::int
+   from information_schema.routine_privileges
+   where routine_schema = 'public'
+     and routine_name = 'payments_summary'
+     and grantee = 'anon'),
+  0,
+  'anon cannot call payments_summary()'
+);
+
+-- The paging order is (paid_at desc, id desc); without the id tiebreaker in
+-- the index two rows sharing a paid_at could swap between pages.
+select is(
+  (select count(*)::int from pg_indexes
+   where schemaname = 'public'
+     and tablename = 'payments'
+     and indexdef like '%paid_at DESC%id DESC%'),
+  1,
+  'payments is indexed on (quarry_id, paid_at desc, id desc) for stable paging'
+);
+
+-- The trigram index has to resolve its operator class out of the extensions
+-- schema. pg_indexes renders the opclass name unqualified, so asking the
+-- catalog which schema the opclass actually lives in is the only honest check:
+-- a gin_trgm_ops coming from public would mean pg_trgm had been installed
+-- there again.
+select is(
+  (select count(*)::int
+   from pg_index i
+   join pg_class idx on idx.oid = i.indexrelid
+   join pg_class tbl on tbl.oid = i.indrelid
+   join pg_namespace tn on tn.oid = tbl.relnamespace
+   where tn.nspname = 'public'
+     and tbl.relname = 'payments'
+     and idx.relname = 'idx_payments_search_notes'
+     and exists (
+       select 1
+       from unnest(i.indclass::oid[]) as used(opclass_oid)
+       join pg_opclass o on o.oid = used.opclass_oid
+       join pg_namespace opn on opn.oid = o.opcnamespace
+       where o.opcname = 'gin_trgm_ops'
+         and opn.nspname = 'extensions'
+     )),
+  1,
+  'payments.notes trigram index resolves gin_trgm_ops from the extensions schema'
 );
 
 

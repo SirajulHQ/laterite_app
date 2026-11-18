@@ -241,6 +241,36 @@ class RemoteDataSource implements QuarryDataSource {
     );
   }
 
+  @override
+  Future<List<Map<String, dynamic>>> readPaymentsPage({
+    required int offset,
+    required int limit,
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  }) {
+    throw UnimplementedError(
+      'RemoteDataSource.readPaymentsPage is not implemented.',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> readPaymentsSummary({
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  }) {
+    throw UnimplementedError(
+      'RemoteDataSource.readPaymentsSummary is not implemented.',
+    );
+  }
+
   // ── Phase 3B: recently deleted, restore, audit log ──────────────────────
   // Same situation as the server-authoritative operations above: stubbed
   // only to satisfy the interface, never activated.

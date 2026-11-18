@@ -1,20 +1,163 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
+import '../../../core/enums/enums.dart';
 import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/paged_list_controller.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../../customers/view/customer_detail_page.dart';
+import '../model/payment.dart';
+import '../model/payments_filters.dart';
 import 'payment_form_page.dart';
 
-/// All payments received, newest first, with a running total.
-class PaymentsPage extends StatelessWidget {
+/// Paginated, server-filtered list of every payment received.
+///
+/// Pages of [kPageSize] payments are fetched from the server newest-first
+/// (paid_at desc, id desc) and every filter — date range, customer, method,
+/// text search — is applied server-side, so a filter describes all payments
+/// rather than the ones already scrolled past.
+///
+/// The "Total collected" card is read from `payments_summary()` with exactly
+/// the same filters, never by adding up the loaded rows: at any scroll
+/// position it is the true total for what the user is looking at. After any
+/// write (record / delete) the list reloads from the top and the summary is
+/// re-read, both only once the server has confirmed the change.
+class PaymentsPage extends StatefulWidget {
   const PaymentsPage({super.key});
+
+  @override
+  State<PaymentsPage> createState() => _PaymentsPageState();
+}
+
+class _PaymentsPageState extends State<PaymentsPage> {
+  late PagedListController<Payment> _controller;
+  PaymentsFilters _filters = const PaymentsFilters();
+  final _scrollController = ScrollController();
+
+  bool _controllerInitialised = false;
+
+  /// `{total_amount, total_count}` from the server for the active filters.
+  Map<String, dynamic>? _summary;
+  String? _summaryError;
+
+  /// Debounce for the search field: a reload per keystroke would also mean a
+  /// summary round-trip per keystroke, and a dropped reload (the controller
+  /// ignores [PagedListController.loadFirst] while a page is in flight) could
+  /// leave the list showing an earlier query's rows.
+  Timer? _searchDebounce;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Build the controller once — the fetch fn captures the repo reference
+    // so it always uses the current session.
+    if (!_controllerInitialised) {
+      _controllerInitialised = true;
+      _controller = _buildController();
+      _controller.loadFirst();
+      _loadSummary();
+    }
+  }
+
+  PagedListController<Payment> _buildController() {
+    final repo = RepositoryScope.read(context);
+    return PagedListController<Payment>(
+      idOf: (p) => p.id,
+      fetch: ({required int offset, required int limit}) {
+        final f = _filters;
+        // Customer-name search is resolved to ids inside the repository (it
+        // owns the full-load customer list) and the same resolution feeds the
+        // summary, so list and total cannot drift apart.
+        return repo.fetchPaymentsPage(
+          offset: offset,
+          limit: limit,
+          customerId: f.customerId,
+          method: f.method?.name,
+          dateFrom: f.dateRange?.start,
+          dateTo: f.dateRange?.end,
+          searchQuery: f.searchQuery.trim().isEmpty
+              ? null
+              : f.searchQuery.trim(),
+        );
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _controller.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSummary() async {
+    final f = _filters;
+    final repo = RepositoryScope.read(context);
+    try {
+      final row = await repo.fetchPaymentsSummary(
+        customerId: f.customerId,
+        method: f.method?.name,
+        dateFrom: f.dateRange?.start,
+        dateTo: f.dateRange?.end,
+        searchQuery: f.searchQuery.trim().isEmpty ? null : f.searchQuery.trim(),
+      );
+      if (!mounted) return;
+      // Ignore a reply that belongs to a filter set the user has already moved
+      // on from, otherwise a slow response could overwrite a newer total.
+      if (f != _filters) return;
+      setState(() {
+        _summary = row;
+        _summaryError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      if (f != _filters) return;
+      setState(() {
+        _summary = null;
+        _summaryError = friendlyErrorMessage(error);
+      });
+    }
+  }
+
+  void _applyFilters(PaymentsFilters filters) {
+    if (filters == _filters) return;
+    setState(() => _filters = filters);
+    _controller.loadFirst();
+    _loadSummary();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      _applyFilters(_filters.copyWith(searchQuery: value));
+    });
+  }
+
+  /// Reloads list and total from the server. Called after a confirmed write.
+  Future<void> _reloadAll() async {
+    await _controller.loadFirst();
+    await _loadSummary();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      await _reloadAll();
+    } catch (error) {
+      if (mounted) {
+        ToastificationHelper.showError(context, friendlyErrorMessage(error));
+      }
+    }
+  }
 
   /// Lets the user pick a customer, then opens the payment form for them.
   /// A payment always belongs to a customer, so we choose one first.
@@ -85,6 +228,10 @@ class PaymentsPage extends StatelessWidget {
           builder: (_) => PaymentFormPage(customerId: customerId),
         ),
       );
+      // The form writes through the repository, which only updates in-memory
+      // state after the server accepts the payment; reloading here picks up
+      // whatever was actually persisted.
+      await _reloadAll();
     }
   }
 
@@ -92,13 +239,21 @@ class PaymentsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
     final canWrite = Permissions.of(context).canWrite;
-    final payments = repo.payments.toList()
-      ..sort((a, b) => b.paidAt.compareTo(a.paidAt));
-    final total = payments.fold(0.0, (sum, p) => sum + p.amount);
-    final colors = context.colors;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Payments')),
+      appBar: AppBar(
+        title: const Text('Payments'),
+        actions: [
+          IconButton(
+            tooltip: 'Filter',
+            icon: Badge(
+              isLabelVisible: !_filters.isEmpty,
+              child: const Icon(Icons.filter_list_outlined),
+            ),
+            onPressed: () => _openFilterSheet(context, repo),
+          ),
+        ],
+      ),
       floatingActionButton: canWrite
           ? FloatingActionButton.extended(
               heroTag: 'fab_add_payment',
@@ -107,233 +262,710 @@ class PaymentsPage extends StatelessWidget {
               label: const Text('Payment'),
             )
           : null,
-      body: payments.isEmpty
-          ? RefreshIndicator(
-              onRefresh: () async {
-                try {
-                  await RepositoryScope.read(context).refresh();
-                } catch (error) {
-                  if (context.mounted) {
-                    ToastificationHelper.showError(
-                      context,
-                      friendlyErrorMessage(error),
-                    );
-                  }
-                }
-              },
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
+      body: ListenableBuilder(
+        listenable: _controller,
+        builder: (context, _) => _buildBody(context, canWrite),
+      ),
+    );
+  }
+
+  Widget _buildBody(BuildContext context, bool canWrite) {
+    return Column(
+      children: [
+        // Search field.
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            (Dimensions.width10 * 1.6),
+            (Dimensions.height10 * 0.8),
+            (Dimensions.width10 * 1.6),
+            (Dimensions.height10 * 0.4),
+          ),
+          child: TextField(
+            decoration: const InputDecoration(
+              hintText: 'Search customer, note',
+              prefixIcon: Icon(Icons.search),
+            ),
+            onChanged: _onSearchChanged,
+          ),
+        ),
+
+        // Active filter chips — only shown when at least one is active.
+        if (!_filters.isEmpty)
+          _ActiveFilterRow(
+            filters: _filters,
+            repository: RepositoryScope.read(context),
+            onClear: (updated) => _applyFilters(updated),
+            onClearAll: () => _applyFilters(const PaymentsFilters()),
+          ),
+
+        // Total collected — straight from the server for these filters.
+        _SummaryCard(summary: _summary, error: _summaryError),
+
+        Expanded(child: _buildList(context, canWrite)),
+      ],
+    );
+  }
+
+  Widget _buildList(BuildContext context, bool canWrite) {
+    final c = _controller;
+
+    // First load — full-screen loading indicator.
+    if (c.isLoadingFirst) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    // First load failed — error with retry.
+    if (c.items.isEmpty && c.error != null) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          SizedBox(height: (Dimensions.height10 * 4)),
+          EmptyState(
+            icon: Icons.error_outline,
+            title: 'Could not load',
+            message: c.error,
+            action: ElevatedButton(
+              onPressed: c.retry,
+              child: const Text('Retry'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    // Empty (no items, no error).
+    if (c.items.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            EmptyState(
+              icon: Icons.payments_outlined,
+              title: _filters.isEmpty
+                  ? 'No payments yet'
+                  : 'No matching payments',
+              message: _filters.isEmpty
+                  ? 'Payments collected on loads appear here.'
+                  : 'Adjust filters to see other payments.',
+            ),
+          ],
+        ),
+      );
+    }
+
+    // The main list: items + the bottom row (loading / retry / end of list).
+    final itemCount = c.items.length + 1;
+
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          if (n is ScrollEndNotification &&
+              n.metrics.extentAfter < (Dimensions.height10 * 20)) {
+            c.loadMore();
+          }
+          return false;
+        },
+        child: ListView.separated(
+          controller: _scrollController,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            (Dimensions.width10 * 1.6),
+            (Dimensions.height10 * 0.4),
+            (Dimensions.width10 * 1.6),
+            (Dimensions.height10 * 2.4),
+          ),
+          itemCount: itemCount,
+          separatorBuilder: (_, _) => SizedBox(height: Dimensions.height10),
+          itemBuilder: (_, i) {
+            if (i < c.items.length) {
+              return _PaymentListTile(
+                payment: c.items[i],
+                canWrite: canWrite,
+                onDeleted: _reloadAll,
+              );
+            }
+            return _BottomRow(controller: c);
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openFilterSheet(BuildContext context, repo) async {
+    final result = await showModalBottomSheet<PaymentsFilters>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _PaymentsFilterSheet(current: _filters, repository: repo),
+    );
+    if (result != null) _applyFilters(result);
+  }
+}
+
+// ── Total collected card ─────────────────────────────────────────────────────
+
+/// The screen's one aggregate figure. [summary] is the server's
+/// `{total_amount, total_count}` for the active filters; null means it has not
+/// arrived yet (or failed), and the card says so rather than showing a sum of
+/// the loaded rows, which would be a different number.
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({required this.summary, required this.error});
+
+  final Map<String, dynamic>? summary;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final amount = (summary?['total_amount'] as num?)?.toDouble();
+    final count = (summary?['total_count'] as num?)?.toInt();
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        (Dimensions.width10 * 1.6),
+        (Dimensions.height10 * 0.6),
+        (Dimensions.width10 * 1.6),
+        (Dimensions.height10 * 0.6),
+      ),
+      child: SectionCard(
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const EmptyState(
-                    icon: Icons.payments_outlined,
-                    title: 'No payments yet',
-                    message: 'Payments collected on loads appear here.',
+                  Text(
+                    'Total collected',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: (Dimensions.font16 * 0.8125),
+                    ),
+                  ),
+                  Text(
+                    amount == null ? '—' : Fmt.money(amount),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: (Dimensions.font16 * 1.375),
+                      color: AppColors.ok,
+                    ),
                   ),
                 ],
               ),
-            )
-          : Column(
-              children: [
-                Padding(
-                  padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
-                  child: SectionCard(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Total collected',
-                                style: TextStyle(
-                                  color: colors.textSecondary,
-                                  fontSize: (Dimensions.font16 * 0.8125),
-                                ),
-                              ),
-                              Text(
-                                Fmt.money(total),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: (Dimensions.font16 * 1.375),
-                                  color: AppColors.ok,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Text(
-                          '${payments.length} payments',
-                          style: TextStyle(
-                            color: colors.textTertiary,
-                            fontSize: (Dimensions.font16 * 0.78125),
-                          ),
-                        ),
-                      ],
+            ),
+            Text(
+              error != null
+                  ? 'Total unavailable'
+                  : (count == null ? '…' : '$count payments'),
+              style: TextStyle(
+                color: colors.textTertiary,
+                fontSize: (Dimensions.font16 * 0.78125),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Payment row ──────────────────────────────────────────────────────────────
+
+class _PaymentListTile extends StatelessWidget {
+  const _PaymentListTile({
+    required this.payment,
+    required this.canWrite,
+    required this.onDeleted,
+  });
+
+  final Payment payment;
+  final bool canWrite;
+
+  /// Called once the server has confirmed the delete, so the parent can
+  /// reload the page and the total together.
+  final Future<void> Function() onDeleted;
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = RepositoryScope.of(context);
+    final colors = context.colors;
+    final p = payment;
+    final customer = repo.customerById(p.customerId);
+
+    final tile = InkWell(
+      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CustomerDetailPage(customerId: p.customerId),
+        ),
+      ),
+      child: SectionCard(
+        padding: EdgeInsets.symmetric(
+          horizontal: (Dimensions.width10 * 1.4),
+          vertical: (Dimensions.height10 * 1.2),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: (Dimensions.radius15 * 2.666667),
+              height: (Dimensions.radius15 * 2.666667),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.ok.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(
+                  (Dimensions.radius15 * 0.666667),
+                ),
+              ),
+              child: Icon(
+                Icons.south_west,
+                color: AppColors.ok,
+                size: Dimensions.radius20,
+              ),
+            ),
+            SizedBox(width: (Dimensions.width10 * 1.2)),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    customer?.name ?? 'Customer',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: colors.textPrimary,
                     ),
                   ),
+                  Text(
+                    '${p.method.label} · ${Fmt.date(p.paidAt)}',
+                    style: TextStyle(
+                      color: colors.textTertiary,
+                      fontSize: (Dimensions.font16 * 0.75),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              Fmt.money(p.amount),
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.ok,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    // A read-only session gets the plain tile with no Dismissible wrapper at
+    // all — not a Dismissible whose confirmDismiss is guarded, which would
+    // still let the swipe gesture play out before refusing it. Removing the
+    // widget from the tree is the only way to also remove the gesture itself.
+    if (!canWrite) return tile;
+
+    return Dismissible(
+      key: ValueKey(p.id),
+      direction: DismissDirection.endToStart,
+      // The delete happens inside confirmDismiss, and the row is never
+      // actually dismissed: the list is owned by a paged controller, so the
+      // row disappears when the reload comes back without it. That keeps the
+      // visible list and the server in step — if the delete is refused the row
+      // simply stays, and nothing was removed on the strength of a swipe.
+      confirmDismiss: (_) async {
+        final ok = await confirmDialog(
+          context,
+          title: 'Delete payment?',
+          message:
+              'Delete the ${Fmt.money(p.amount)} payment from '
+              '${customer?.name ?? 'this customer'}? Their '
+              'outstanding balance will increase accordingly. '
+              '$recentlyDeletedNote',
+        );
+        if (ok != true) return false;
+        try {
+          // `repo` was captured in build, before the dialog's await — reading
+          // it off `context` again here is what trips
+          // use_build_context_synchronously.
+          await repo.deletePayment(p.id);
+          await onDeleted();
+        } catch (error) {
+          if (context.mounted) {
+            ToastificationHelper.showError(
+              context,
+              friendlyErrorMessage(error),
+            );
+          }
+        }
+        return false;
+      },
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: EdgeInsets.only(right: (Dimensions.width10 * 2)),
+        decoration: BoxDecoration(
+          color: AppColors.warn.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+        ),
+        child: const Icon(Icons.delete_outline, color: AppColors.warn),
+      ),
+      child: tile,
+    );
+  }
+}
+
+// ── Bottom row ───────────────────────────────────────────────────────────────
+
+class _BottomRow extends StatelessWidget {
+  const _BottomRow({required this.controller});
+
+  final PagedListController<Payment> controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    if (c.isLoading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Center(
+          child: SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    if (c.error != null && !c.isLoadingFirst) {
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: (Dimensions.height10)),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              'Could not load more',
+              style: TextStyle(
+                color: context.colors.textSecondary,
+                fontSize: (Dimensions.font16 * 0.8125),
+              ),
+            ),
+            SizedBox(width: (Dimensions.width10)),
+            TextButton(onPressed: c.retry, child: const Text('Retry')),
+          ],
+        ),
+      );
+    }
+    if (!c.hasMore) {
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: (Dimensions.height10)),
+        child: Center(
+          child: Text(
+            '— end of list —',
+            style: TextStyle(
+              color: context.colors.textTertiary,
+              fontSize: (Dimensions.font16 * 0.75),
+            ),
+          ),
+        ),
+      );
+    }
+    // hasMore but not loading and no error — invisible spacer (scrolling
+    // triggers loadMore via the NotificationListener).
+    return const SizedBox.shrink();
+  }
+}
+
+// ── Active filter chips ──────────────────────────────────────────────────────
+
+class _ActiveFilterRow extends StatelessWidget {
+  const _ActiveFilterRow({
+    required this.filters,
+    required this.repository,
+    required this.onClear,
+    required this.onClearAll,
+  });
+
+  final PaymentsFilters filters;
+  final dynamic repository; // QuarryRepository — avoid import cycle
+  final void Function(PaymentsFilters) onClear;
+  final VoidCallback onClearAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = repository;
+    final chips = <_FilterChipData>[];
+
+    if (filters.dateRange != null) {
+      chips.add(
+        _FilterChipData(
+          label:
+              '${Fmt.shortDay(filters.dateRange!.start)}–${Fmt.shortDay(filters.dateRange!.end)}',
+          onRemove: () => onClear(filters.copyWith(clearDateRange: true)),
+        ),
+      );
+    }
+    if (filters.customerId != null) {
+      final name = repo.customerById(filters.customerId)?.name ?? 'Customer';
+      chips.add(
+        _FilterChipData(
+          label: name,
+          onRemove: () => onClear(filters.copyWith(clearCustomer: true)),
+        ),
+      );
+    }
+    if (filters.method != null) {
+      chips.add(
+        _FilterChipData(
+          label: filters.method!.label,
+          onRemove: () => onClear(filters.copyWith(clearMethod: true)),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: (Dimensions.height10 * 4.0),
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: (Dimensions.width10 * 1.6)),
+        children: [
+          ...chips.map(
+            (c) => Padding(
+              padding: EdgeInsets.only(right: (Dimensions.width10 * 0.8)),
+              child: InputChip(
+                label: Text(c.label),
+                onDeleted: c.onRemove,
+                deleteIconColor: context.colors.textSecondary,
+                backgroundColor: AppColors.primary.withValues(alpha: 0.1),
+                labelStyle: TextStyle(
+                  color: AppColors.primary,
+                  fontSize: (Dimensions.font16 * 0.8125),
                 ),
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: () async {
-                      try {
-                        await RepositoryScope.read(context).refresh();
-                      } catch (error) {
-                        if (context.mounted) {
-                          ToastificationHelper.showError(
-                            context,
-                            friendlyErrorMessage(error),
-                          );
-                        }
-                      }
-                    },
-                    child: ListView.separated(
-                      padding: EdgeInsets.fromLTRB(
-                        (Dimensions.width10 * 1.6),
-                        0,
-                        (Dimensions.width10 * 1.6),
-                        (Dimensions.height10 * 2.4),
+              ),
+            ),
+          ),
+          if (chips.length > 1)
+            TextButton(onPressed: onClearAll, child: const Text('Clear all')),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilterChipData {
+  _FilterChipData({required this.label, required this.onRemove});
+  final String label;
+  final VoidCallback onRemove;
+}
+
+// ── Filter bottom sheet ──────────────────────────────────────────────────────
+
+class _PaymentsFilterSheet extends StatefulWidget {
+  const _PaymentsFilterSheet({required this.current, required this.repository});
+
+  final PaymentsFilters current;
+  final dynamic repository;
+
+  @override
+  State<_PaymentsFilterSheet> createState() => _PaymentsFilterSheetState();
+}
+
+class _PaymentsFilterSheetState extends State<_PaymentsFilterSheet> {
+  late PaymentsFilters _draft;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = widget.current;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = widget.repository;
+    final colors = context.colors;
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          (Dimensions.width10 * 1.6),
+          (Dimensions.height10 * 1.6),
+          (Dimensions.width10 * 1.6),
+          (Dimensions.height10 * 1.6),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Header
+            Row(
+              children: [
+                Text(
+                  'Filters',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: (Dimensions.font16 * 1.0625),
+                    color: colors.textPrimary,
+                  ),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () =>
+                      setState(() => _draft = const PaymentsFilters()),
+                  child: const Text('Clear all'),
+                ),
+              ],
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.2)),
+
+            // Date range.
+            _sectionLabel(context, 'Date range'),
+            SizedBox(height: (Dimensions.height10 * 0.6)),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => _pickDateRange(context),
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: (Dimensions.width10 * 1.4),
+                  vertical: (Dimensions.height10 * 1.0),
+                ),
+                decoration: BoxDecoration(
+                  border: Border.all(color: colors.border),
+                  borderRadius: BorderRadius.circular(10),
+                  color: colors.card,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.event_outlined,
+                      color: colors.textSecondary,
+                      size: 18,
+                    ),
+                    SizedBox(width: (Dimensions.width10 * 0.8)),
+                    Expanded(
+                      child: Text(
+                        _draft.dateRange == null
+                            ? 'Any date'
+                            : '${Fmt.date(_draft.dateRange!.start)} – ${Fmt.date(_draft.dateRange!.end)}',
+                        style: TextStyle(
+                          color: _draft.dateRange == null
+                              ? colors.textTertiary
+                              : colors.textPrimary,
+                        ),
                       ),
-                      itemCount: payments.length,
-                      separatorBuilder: (_, _) =>
-                          SizedBox(height: Dimensions.height10),
-                      itemBuilder: (context, i) {
-                        final p = payments[i];
-                        final customer = repo.customerById(p.customerId);
+                    ),
+                    if (_draft.dateRange != null)
+                      GestureDetector(
+                        onTap: () => setState(
+                          () => _draft = _draft.copyWith(clearDateRange: true),
+                        ),
+                        child: Icon(
+                          Icons.close,
+                          size: 16,
+                          color: colors.textTertiary,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
 
-                        final tile = InkWell(
-                          borderRadius: BorderRadius.circular(
-                            (Dimensions.radius15 * 0.933333),
-                          ),
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  CustomerDetailPage(customerId: p.customerId),
-                            ),
-                          ),
-                          child: SectionCard(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: (Dimensions.width10 * 1.4),
-                              vertical: (Dimensions.height10 * 1.2),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: (Dimensions.radius15 * 2.666667),
-                                  height: (Dimensions.radius15 * 2.666667),
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: AppColors.ok.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(
-                                      (Dimensions.radius15 * 0.666667),
-                                    ),
-                                  ),
-                                  child: Icon(
-                                    Icons.south_west,
-                                    color: AppColors.ok,
-                                    size: Dimensions.radius20,
-                                  ),
-                                ),
-                                SizedBox(width: (Dimensions.width10 * 1.2)),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        customer?.name ?? 'Customer',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          color: colors.textPrimary,
-                                        ),
-                                      ),
-                                      Text(
-                                        '${p.method.label} · ${Fmt.date(p.paidAt)}',
-                                        style: TextStyle(
-                                          color: colors.textTertiary,
-                                          fontSize: (Dimensions.font16 * 0.75),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Text(
-                                  Fmt.money(p.amount),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.ok,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
+            // Customer.
+            _sectionLabel(context, 'Customer'),
+            SizedBox(height: (Dimensions.height10 * 0.6)),
+            DropdownButtonFormField<String?>(
+              initialValue: _draft.customerId,
+              decoration: const InputDecoration(hintText: 'Any customer'),
+              items: [
+                const DropdownMenuItem(
+                  value: null,
+                  child: Text('Any customer'),
+                ),
+                ...repo.customers.map<DropdownMenuItem<String?>>(
+                  (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
+                ),
+              ],
+              onChanged: (v) => setState(
+                () => _draft = _draft.copyWith(
+                  customerId: v,
+                  clearCustomer: v == null,
+                ),
+              ),
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.4)),
 
-                        // A read-only session gets the plain tile with no
-                        // Dismissible wrapper at all — not a Dismissible whose
-                        // onDismissed/confirmDismiss is guarded, which would
-                        // still let the swipe gesture play out before refusing
-                        // it. Removing the widget from the tree is the only
-                        // way to also remove the gesture itself.
-                        if (!canWrite) return tile;
-
-                        return Dismissible(
-                          key: ValueKey(p.id),
-                          direction: DismissDirection.endToStart,
-                          confirmDismiss: (_) => confirmDialog(
-                            context,
-                            title: 'Delete payment?',
-                            message:
-                                'Delete the ${Fmt.money(p.amount)} payment from '
-                                '${customer?.name ?? 'this customer'}? Their '
-                                'outstanding balance will increase accordingly. '
-                                '$recentlyDeletedNote',
-                          ),
-                          onDismissed: (_) async {
-                            // Dismissible has already animated the row away by
-                            // the time this runs. If the delete is refused
-                            // (server rejects it, or a network drop), nothing
-                            // removed the row from `repo.payments` — the next
-                            // rebuild brings it back rather than silently
-                            // losing data — but the owner still needs to be
-                            // told why the swipe didn't actually do anything.
-                            try {
-                              await RepositoryScope.read(
-                                context,
-                              ).deletePayment(p.id);
-                            } catch (error) {
-                              if (context.mounted) {
-                                ToastificationHelper.showError(
-                                  context,
-                                  friendlyErrorMessage(error),
-                                );
-                              }
-                            }
-                          },
-                          background: Container(
-                            alignment: Alignment.centerRight,
-                            padding: EdgeInsets.only(
-                              right: (Dimensions.width10 * 2),
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.warn.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(
-                                (Dimensions.radius15 * 0.933333),
-                              ),
-                            ),
-                            child: const Icon(
-                              Icons.delete_outline,
-                              color: AppColors.warn,
-                            ),
-                          ),
-                          child: tile,
-                        );
-                      },
+            // Method chips.
+            _sectionLabel(context, 'Method'),
+            SizedBox(height: (Dimensions.height10 * 0.6)),
+            Wrap(
+              spacing: (Dimensions.width10 * 0.8),
+              children: [
+                FilterChip(
+                  label: const Text('Any'),
+                  selected: _draft.method == null,
+                  onSelected: (_) => setState(
+                    () => _draft = _draft.copyWith(clearMethod: true),
+                  ),
+                ),
+                ...PaymentMethod.values.map(
+                  (m) => FilterChip(
+                    label: Text(m.label),
+                    selected: _draft.method == m,
+                    onSelected: (v) => setState(
+                      () => _draft = _draft.copyWith(
+                        method: v ? m : null,
+                        clearMethod: !v,
+                      ),
                     ),
                   ),
                 ),
               ],
             ),
+            SizedBox(height: (Dimensions.height10 * 2.0)),
+
+            // Apply button.
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () => Navigator.pop(context, _draft),
+                child: const Text('Apply'),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
+  }
+
+  Widget _sectionLabel(BuildContext context, String label) => Text(
+    label,
+    style: TextStyle(
+      fontWeight: FontWeight.w600,
+      fontSize: (Dimensions.font16 * 0.8125),
+      color: context.colors.textSecondary,
+    ),
+  );
+
+  Future<void> _pickDateRange(BuildContext context) async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: now.add(const Duration(days: 1)),
+      initialDateRange:
+          _draft.dateRange ??
+          DateTimeRange(start: now.subtract(const Duration(days: 7)), end: now),
+    );
+    if (picked != null) {
+      setState(
+        () => _draft = _draft.copyWith(
+          dateRange: DateTimeRange(
+            start: DateTime(
+              picked.start.year,
+              picked.start.month,
+              picked.start.day,
+            ),
+            end: DateTime(picked.end.year, picked.end.month, picked.end.day),
+          ),
+        ),
+      );
+    }
   }
 }

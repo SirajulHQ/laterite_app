@@ -385,6 +385,100 @@ class FailingDataSource implements QuarryDataSource {
     });
     return rows.skip(offset).take(limit + 1).toList();
   }
+
+  @override
+  Future<List<Map<String, dynamic>>> readPaymentsPage({
+    required int offset,
+    required int limit,
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  }) async {
+    final rows = _filterPayments(
+      customerId: customerId,
+      method: method,
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+      searchQuery: searchQuery,
+      searchCustomerIds: searchCustomerIds,
+    );
+    rows.sort((a, b) {
+      final ta = a['paidAt'] as String? ?? '';
+      final tb = b['paidAt'] as String? ?? '';
+      final cmp = tb.compareTo(ta);
+      if (cmp != 0) return cmp;
+      return ((b['id'] as String?) ?? '').compareTo((a['id'] as String?) ?? '');
+    });
+    return rows.skip(offset).take(limit + 1).toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>> readPaymentsSummary({
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  }) async {
+    final rows = _filterPayments(
+      customerId: customerId,
+      method: method,
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+      searchQuery: searchQuery,
+      searchCustomerIds: searchCustomerIds,
+    );
+    return {
+      'total_amount': rows.fold(0.0, (s, p) => s + _n(p['amount'])),
+      'total_count': rows.length,
+    };
+  }
+
+  /// Shared by the paged read and the summary, mirroring the single predicate
+  /// the real sources share.
+  List<Map<String, dynamic>> _filterPayments({
+    String? customerId,
+    String? method,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+    List<String>? searchCustomerIds,
+  }) {
+    var rows = List<Map<String, dynamic>>.from(_payments);
+    if (customerId != null) {
+      rows = rows.where((p) => p['customerId'] == customerId).toList();
+    }
+    if (method != null) {
+      rows = rows.where((p) => p['method'] == method).toList();
+    }
+    if (dateFrom != null) {
+      final from = DateTime(dateFrom.year, dateFrom.month, dateFrom.day);
+      rows = rows.where((p) {
+        final dt = DateTime.tryParse(p['paidAt'] as String? ?? '');
+        return dt != null && !dt.isBefore(from);
+      }).toList();
+    }
+    if (dateTo != null) {
+      final end = DateTime(dateTo.year, dateTo.month, dateTo.day + 1);
+      rows = rows.where((p) {
+        final dt = DateTime.tryParse(p['paidAt'] as String? ?? '');
+        return dt != null && dt.isBefore(end);
+      }).toList();
+    }
+    final query = searchQuery?.trim().toLowerCase() ?? '';
+    if (query.isNotEmpty) {
+      final ids = searchCustomerIds ?? const <String>[];
+      rows = rows.where((p) {
+        final notes = (p['notes'] as String? ?? '').toLowerCase();
+        return notes.contains(query) || ids.contains(p['customerId']);
+      }).toList();
+    }
+    return rows;
+  }
 }
 
 /// Builds a [QuarryRepository] backed by a [FailingDataSource].
