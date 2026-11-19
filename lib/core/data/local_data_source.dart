@@ -671,6 +671,133 @@ class LocalDataSource implements QuarryDataSource {
     };
   }
 
+  @override
+  Future<List<Map<String, dynamic>>> readCustomerLedgerPage({
+    required String customerId,
+    required int offset,
+    required int limit,
+    String? type,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+  }) async {
+    // The whole ledger, ordered, with each entry's running balance — computed
+    // BEFORE any filter, exactly as customer_ledger() does on the server, so a
+    // filtered row keeps its real balance.
+    var rows = await _fullCustomerLedger(customerId);
+
+    if (type != null) {
+      rows = rows.where((r) => r['entryType'] == type).toList();
+    }
+    final from = _dayStart(dateFrom);
+    final toExclusive = _dayEndExclusive(dateTo);
+    if (from != null) {
+      rows = rows.where((r) => !_ledgerAt(r).isBefore(from)).toList();
+    }
+    if (toExclusive != null) {
+      rows = rows.where((r) => _ledgerAt(r).isBefore(toExclusive)).toList();
+    }
+
+    return rows.skip(offset).take(limit + 1).toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>?> readCustomerBalance(String customerId) async {
+    final customers = await readCustomers();
+    final customer = customers.where((c) => c['id'] == customerId).firstOrNull;
+    if (customer == null) return null;
+    final balances = await readCustomerBalances();
+    final row = balances
+        .where((b) => b['customer_id'] == customerId)
+        .firstOrNull;
+    if (row == null) return null;
+    return {...row, 'opening_balance': _num(customer['openingBalance'])};
+  }
+
+  static DateTime _ledgerAt(Map<String, dynamic> row) =>
+      DateTime.tryParse(row['entryAt'] as String? ?? '') ??
+      DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// One customer's loads and payments merged newest-first — `entryAt desc`,
+  /// then [kLedgerTypeRank], then `id desc` — each with `balanceAfter`.
+  /// Mirrors `customer_ledger()` (migration 0024) row for row.
+  Future<List<Map<String, dynamic>>> _fullCustomerLedger(
+    String customerId,
+  ) async {
+    final customers = await readCustomers();
+    final customer = customers.where((c) => c['id'] == customerId).firstOrNull;
+    if (customer == null) return [];
+
+    final allLoads = await readLoads();
+    final payments = await readPayments();
+    final products = await readProducts();
+    final productNames = {
+      for (final p in products) p['id'] as String: p['name'] as String? ?? '',
+    };
+    final challanByLoad = {
+      for (final l in allLoads)
+        l['id'] as String: l['challanNumber'] as String? ?? '',
+    };
+
+    final entries = <Map<String, dynamic>>[
+      for (final l in allLoads.where((l) => l['customerId'] == customerId))
+        {
+          'entryType': 'load',
+          'entryId': l['id'],
+          'entryAt': l['loadedAt'],
+          'amount': _num(l['totalAmount']),
+          'challanNumber': l['challanNumber'] ?? '',
+          'loadId': '',
+          'productName': productNames[l['productId']] ?? '',
+          'quantity': l['quantity'],
+          'unit': l['unit'],
+          'rate': l['rate'],
+          'paymentStatus': l['paymentStatus'],
+          'method': null,
+          'reference': '',
+          'notes': l['notes'] ?? '',
+        },
+      for (final p in payments.where((p) => p['customerId'] == customerId))
+        {
+          'entryType': 'payment',
+          'entryId': p['id'],
+          'entryAt': p['paidAt'],
+          'amount': _num(p['amount']),
+          'challanNumber': challanByLoad[p['loadId']] ?? '',
+          'loadId': p['loadId'] ?? '',
+          'productName': '',
+          'quantity': null,
+          'unit': null,
+          'rate': null,
+          'paymentStatus': null,
+          'method': p['method'],
+          'reference': p['reference'] ?? '',
+          'notes': p['notes'] ?? '',
+        },
+    ];
+
+    entries.sort((a, b) {
+      final byTime = _ledgerAt(b).compareTo(_ledgerAt(a));
+      if (byTime != 0) return byTime;
+      final byType = kLedgerTypeRank[a['entryType']]!.compareTo(
+        kLedgerTypeRank[b['entryType']]!,
+      );
+      if (byType != 0) return byType;
+      return (b['entryId'] as String).compareTo(a['entryId'] as String);
+    });
+
+    // Running balance: walk from the oldest entry (the end of the list) to the
+    // newest, so the first row ends up holding the customer's full balance.
+    var balance = _num(customer['openingBalance']);
+    for (var i = entries.length - 1; i >= 0; i--) {
+      final e = entries[i];
+      balance += e['entryType'] == 'load'
+          ? _num(e['amount'])
+          : -_num(e['amount']);
+      e['balanceAfter'] = balance;
+    }
+    return entries;
+  }
+
   /// Every expenses filter in one place: the paged read and the summary both
   /// go through this, mirroring the single WHERE clause shared by the
   /// PostgREST query and `expenses_summary()` on the server.

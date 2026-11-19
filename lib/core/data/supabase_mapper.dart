@@ -327,6 +327,32 @@ class SupabaseRowMapper {
         'p_paid_at': _utcIso(json['paidAt']),
       };
 
+  // ── customer ledger — rows of customer_ledger() (migration 0024) ───────
+  //
+  // Read-only: a ledger row is neither inserted nor updated through this
+  // path. The columns are those of the function's `returns table (...)`, so a
+  // row has the keys of BOTH entry types, with the ones that do not apply to
+  // its type null. `challan_number` is the load's own challan on a load row and
+  // the challan of the load a payment was recorded against on a payment row.
+
+  static Map<String, dynamic> ledgerEntryFromRow(Map<String, dynamic> row) => {
+    'entryType': row['entry_type'],
+    'entryId': row['entry_id'],
+    'entryAt': _localIso(row['entry_at']),
+    'amount': row['amount'],
+    'balanceAfter': row['balance_after'],
+    'challanNumber': _nullToEmpty(row['challan_number']),
+    'loadId': _nullToEmpty(row['load_id']),
+    'productName': _nullToEmpty(row['product_name']),
+    'quantity': row['quantity'],
+    'unit': row['unit'],
+    'rate': row['rate'],
+    'paymentStatus': row['payment_status'],
+    'method': row['method'],
+    'reference': _nullToEmpty(row['reference']),
+    'notes': _nullToEmpty(row['notes']),
+  };
+
   // ── expenses ────────────────────────────────────────────────────────────
 
   static Map<String, dynamic> expenseFromRow(Map<String, dynamic> row) => {

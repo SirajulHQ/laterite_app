@@ -12,6 +12,7 @@ import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/widgets/paged_list_controller.dart';
 import '../../auth/model/permissions.dart';
+import '../../loading/controller/quarry_controller.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../../customers/view/customer_detail_page.dart';
 import '../model/payment.dart';
@@ -384,6 +385,9 @@ class _PaymentsPageState extends State<PaymentsPage> {
                 payment: c.items[i],
                 canWrite: canWrite,
                 onDeleted: _reloadAll,
+                onReturned: () async {
+                  if (mounted) await _reloadAll();
+                },
               );
             }
             return _BottomRow(controller: c);
@@ -393,7 +397,10 @@ class _PaymentsPageState extends State<PaymentsPage> {
     );
   }
 
-  Future<void> _openFilterSheet(BuildContext context, repo) async {
+  Future<void> _openFilterSheet(
+    BuildContext context,
+    QuarryRepository repo,
+  ) async {
     final result = await showModalBottomSheet<PaymentsFilters>(
       context: context,
       isScrollControlled: true,
@@ -476,10 +483,16 @@ class _PaymentListTile extends StatelessWidget {
     required this.payment,
     required this.canWrite,
     required this.onDeleted,
+    required this.onReturned,
   });
 
   final Payment payment;
   final bool canWrite;
+
+  /// Called when the customer screen this tile opens is popped. That screen
+  /// can record payments and loads, so the list and total are reloaded from
+  /// the top rather than left showing what was true before it opened.
+  final Future<void> Function() onReturned;
 
   /// Called once the server has confirmed the delete, so the parent can
   /// reload the page and the total together.
@@ -494,12 +507,15 @@ class _PaymentListTile extends StatelessWidget {
 
     final tile = InkWell(
       borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => CustomerDetailPage(customerId: p.customerId),
-        ),
-      ),
+      onTap: () async {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => CustomerDetailPage(customerId: p.customerId),
+          ),
+        );
+        await onReturned();
+      },
       child: SectionCard(
         padding: EdgeInsets.symmetric(
           horizontal: (Dimensions.width10 * 1.4),
@@ -761,7 +777,11 @@ class _PaymentsFilterSheet extends StatefulWidget {
   const _PaymentsFilterSheet({required this.current, required this.repository});
 
   final PaymentsFilters current;
-  final dynamic repository;
+
+  /// Typed on purpose. Held as `dynamic`, the customer dropdown below loses
+  /// its element type and throws a _TypeError when the sheet is built, which
+  /// shows as a blank grey sheet in a release build.
+  final QuarryRepository repository;
 
   @override
   State<_PaymentsFilterSheet> createState() => _PaymentsFilterSheetState();

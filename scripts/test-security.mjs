@@ -2856,6 +2856,551 @@ async function testExpensesSummary() {
   );
 }
 
+// ── 15. customer_ledger() RPC ───────────────────────────────────────────────
+
+async function testCustomerLedger() {
+  group("customer_ledger(): grants, tenant isolation, ordering, running balance");
+
+  const LEDGER = "/rest/v1/rpc/customer_ledger";
+  const QA = fx.quarries.a.id;
+  const OPENING = 250;
+  const DAY = 86400000;
+  const PAGE = 20;
+
+  /** Calls customer_ledger and returns {status, raw, rows}. */
+  async function ledger(args, token) {
+    const res = await http(LEDGER, { method: "POST", token, body: args });
+    return {
+      status: res.status,
+      raw: res.raw,
+      rows: Array.isArray(res.body) ? res.body : [],
+    };
+  }
+
+  /** The payment sits above the load at the same instant (see 0024). */
+  const rank = (type) => (type === "payment" ? 0 : 1);
+  const idDesc = (a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+  const expectedOrder = (a, b) =>
+    b.at - a.at || rank(a.type) - rank(b.type) || idDesc(a, b);
+
+  // Walks the pages the way the app does: limit+1 per read, keep the first 20,
+  // stop when the sentinel row is missing.
+  async function walk(customerId, extra = {}, token = fx.tokens.aSuper) {
+    const rows = [];
+    const sizes = [];
+    let offset = 0;
+    for (let guard = 0; guard < 30; guard++) {
+      const res = await ledger(
+        {
+          p_customer_id: customerId,
+          p_limit: PAGE + 1,
+          p_offset: offset,
+          ...extra,
+        },
+        token,
+      );
+      eq(res.status, 200, `ledger read failed: ${res.raw}`);
+      const hasMore = res.rows.length > PAGE;
+      const page = hasMore ? res.rows.slice(0, PAGE) : res.rows;
+      sizes.push(page.length);
+      rows.push(...page);
+      offset += page.length;
+      if (!hasMore) break;
+    }
+    return { rows, sizes };
+  }
+
+  async function outstandingOf(customerId) {
+    const res = await rest(
+      `/v_customer_balances?select=outstanding,total_billed,total_collected` +
+        `&customer_id=eq.${customerId}`,
+      { token: fx.tokens.aSuper },
+    );
+    eq(res.status, 200, `v_customer_balances read failed: ${res.raw}`);
+    return res.body?.[0];
+  }
+
+  /** Independent truth: read the customer's rows straight from the tables. */
+  async function truth(customerId) {
+    const l = await rest(
+      `/loads?select=id,loaded_at,total_amount,challan_number&customer_id=eq.${customerId}`,
+      { token: fx.tokens.aSuper },
+    );
+    const p = await rest(
+      `/payments?select=id,paid_at,amount,load_id&customer_id=eq.${customerId}`,
+      { token: fx.tokens.aSuper },
+    );
+    eq(l.status, 200, `loads read failed: ${l.raw}`);
+    eq(p.status, 200, `payments read failed: ${p.raw}`);
+    return [
+      ...(l.body ?? []).map((r) => ({
+        type: "load",
+        id: r.id,
+        at: Date.parse(r.loaded_at),
+        amount: Number(r.total_amount),
+        delta: Number(r.total_amount),
+        challan: r.challan_number,
+      })),
+      ...(p.body ?? []).map((r) => ({
+        type: "payment",
+        id: r.id,
+        at: Date.parse(r.paid_at),
+        amount: Number(r.amount),
+        delta: -Number(r.amount),
+        loadId: r.load_id,
+      })),
+    ].sort(expectedOrder);
+  }
+
+  let cust = null; // the customer whose ledger is under test
+  const plainLoadIds = []; // loads with no payment against them
+  const generalPaymentIds = [];
+  let linkedLoad = null; // {id, challan} a payment is recorded against
+  let T1 = 0; // the same-instant cluster
+
+  const createLoad = async (args, token = fx.tokens.aSuper) => {
+    const res = await rpc(
+      "create_load",
+      {
+        p_customer_id: cust.id,
+        p_truck_id: fx.data.a.truck.id,
+        p_product_id: fx.data.a.product.id,
+        p_quantity: 1,
+        p_rate: args.total,
+        p_total_amount: args.total,
+        p_payment_status: args.paid ? "partial" : "credit",
+        p_payment_method: "cash",
+        p_paid_amount: args.paid ?? 0,
+        p_loaded_at: new Date(args.at).toISOString(),
+      },
+      token,
+    );
+    assert(res.status < 300, `create_load failed: ${res.raw}`);
+    return res.row;
+  };
+
+  const recordPayment = async (args) => {
+    const res = await rpc(
+      "record_payment",
+      {
+        p_customer_id: cust.id,
+        p_amount: args.amount,
+        p_method: args.method ?? "cash",
+        p_load_id: args.loadId ?? null,
+        p_notes: args.notes ?? "",
+        p_paid_at: new Date(args.at).toISOString(),
+      },
+      fx.tokens.aSuper,
+    );
+    assert(res.status < 300, `record_payment failed: ${res.raw}`);
+    return res.row;
+  };
+
+  // ── anon is refused ──────────────────────────────────────────────────────
+  await t("anon cannot call customer_ledger()", async () => {
+    const res = await fetch(`${URL_BASE}${LEDGER}`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_customer_id: fx.data.a.customer.id }),
+    });
+    const raw = await res.text();
+    assert(
+      res.status === 401 || res.status === 403,
+      `expected 401/403 for anon (no Bearer), got ${res.status} ${raw}`,
+    );
+  });
+
+  // ── Seed 45+ interleaved entries for one fresh customer in quarry A ──────
+  await t("seeding an interleaved ledger for one customer", async () => {
+    const created = await rest("/customers", {
+      token: fx.tokens.aSuper,
+      method: "POST",
+      prefer: "return=representation",
+      body: {
+        quarry_id: QA,
+        name: `${TAG} Ledger Customer`,
+        opening_balance: OPENING,
+      },
+    });
+    assert(created.status < 300, `customer insert failed: ${created.raw}`);
+    cust = Array.isArray(created.body) ? created.body[0] : created.body;
+
+    const base = Date.UTC(2026, 3, 1, 6, 0, 0); // 2026-04-01 06:00Z
+
+    // 22 loads, one a day at 06:00Z...
+    const loadRows = [];
+    for (let i = 0; i < 22; i++) {
+      loadRows.push(await createLoad({ at: base + i * DAY, total: 1000 + i * 10 }));
+    }
+    plainLoadIds.push(...loadRows.map((r) => r.id));
+    linkedLoad = { id: loadRows[0].id, challan: loadRows[0].challan_number };
+    // ...and 22 general payments, one a day at 18:00Z, interleaved with them.
+    for (let i = 0; i < 22; i++) {
+      const p = await recordPayment({
+        at: base + i * DAY + 12 * 3600000,
+        amount: 100 + i,
+      });
+      generalPaymentIds.push(p.id);
+    }
+
+    // A cluster at ONE instant: two loads and two payments. Within a type the
+    // order falls to id; across types the payment must sit above the load.
+    T1 = base + 23 * DAY;
+    await createLoad({ at: T1, total: 2000 });
+    await createLoad({ at: T1, total: 2100 });
+    generalPaymentIds.push((await recordPayment({ at: T1, amount: 300 })).id);
+    generalPaymentIds.push((await recordPayment({ at: T1, amount: 310 })).id);
+
+    // Money taken at loading: create_load records a payment at the load's own
+    // instant, so each of these is a same-instant load/payment pair.
+    await createLoad({ at: base + 24 * DAY, total: 2200, paid: 500 });
+    await createLoad({ at: base + 25 * DAY, total: 2300, paid: 600 });
+
+    // A payment recorded against a specific load.
+    await recordPayment({
+      at: base + 26 * DAY,
+      amount: 400,
+      loadId: linkedLoad.id,
+    });
+
+    // The IST day boundary: 23:50 IST on 5 Jun is 18:20Z; 00:10 IST on 6 Jun
+    // is 18:40Z.
+    await createLoad({ at: Date.UTC(2026, 5, 5, 18, 20, 0), total: 1234 });
+    await recordPayment({ at: Date.UTC(2026, 5, 5, 18, 40, 0), amount: 77 });
+
+    const all = await truth(cust.id);
+    assert(all.length >= 45, `seeded ${all.length} entries, wanted 45 or more`);
+    console.log(`  # seeded ${all.length} entries for one customer`);
+  });
+
+  // ── admin and unknown customers get nothing ──────────────────────────────
+  await t("admin gets no rows from customer_ledger()", async () => {
+    const res = await ledger({ p_customer_id: cust.id }, fx.tokens.admin);
+    eq(res.status, 200, `expected 200, got ${res.status} ${res.raw}`);
+    eq(res.rows.length, 0, "admin sees no ledger rows");
+  });
+
+  await t("an unknown customer id returns no rows", async () => {
+    const res = await ledger(
+      { p_customer_id: "00000000-0000-0000-0000-000000000001" },
+      fx.tokens.aSuper,
+    );
+    eq(res.status, 200, `expected 200, got ${res.status} ${res.raw}`);
+    eq(res.rows.length, 0, "unknown customer has no rows");
+  });
+
+  // ── a read-only user may call it ─────────────────────────────────────────
+  await t("read-only user can read the ledger", async () => {
+    const res = await ledger(
+      { p_customer_id: cust.id, p_limit: 5 },
+      fx.tokens.aReader,
+    );
+    eq(res.status, 200, `read-only user got ${res.status} ${res.raw}`);
+    assert(res.rows.length > 0, "read-only user sees ledger rows");
+  });
+
+  // ── tenant isolation ─────────────────────────────────────────────────────
+  await t("another quarry cannot read this customer's ledger", async () => {
+    const res = await ledger({ p_customer_id: cust.id }, fx.tokens.bSuper);
+    eq(res.status, 200, `expected 200, got ${res.status} ${res.raw}`);
+    eq(res.rows.length, 0, "quarry B sees nothing of quarry A's customer");
+  });
+
+  await t("another customer's ledger never contains these rows", async () => {
+    const mine = new Set((await truth(cust.id)).map((e) => e.id));
+    const other = await walk(fx.data.a.customer.id);
+    for (const row of other.rows) {
+      assert(
+        !mine.has(row.entry_id),
+        `entry ${row.entry_id} leaked into another customer's ledger`,
+      );
+    }
+  });
+
+  // ── ordering across every page boundary ──────────────────────────────────
+  let full = []; // the unfiltered walk, newest first
+  await t(
+    "the paged walk equals the independently sorted ledger, every row once",
+    async () => {
+      const expected = await truth(cust.id);
+      const got = await walk(cust.id);
+      full = got.rows;
+
+      assert(
+        got.sizes.length >= 3,
+        `the ledger must span several pages; got pages ${JSON.stringify(got.sizes)}`,
+      );
+      eq(
+        got.rows.map((r) => `${r.entry_type}:${r.entry_id}`),
+        expected.map((e) => `${e.type}:${e.id}`),
+        "paged walk matches the independent order exactly",
+      );
+      eq(
+        new Set(got.rows.map((r) => r.entry_id)).size,
+        got.rows.length,
+        "no row appears twice",
+      );
+      console.log(`  # ${got.rows.length} rows over pages ${JSON.stringify(got.sizes)}`);
+    },
+  );
+
+  await t(
+    "at one instant the payments sit above the loads, and ids break the rest",
+    async () => {
+      const at = (r) => Date.parse(r.entry_at);
+      const cluster = full
+        .map((r, i) => ({ r, i }))
+        .filter(({ r }) => at(r) === T1);
+      eq(cluster.length, 4, "the same-instant cluster has four rows");
+
+      const pays = cluster.filter(({ r }) => r.entry_type === "payment");
+      const loads = cluster.filter(({ r }) => r.entry_type === "load");
+      assert(
+        Math.max(...pays.map((x) => x.i)) < Math.min(...loads.map((x) => x.i)),
+        "both payments come before (above) both loads",
+      );
+      assert(
+        pays[0].r.entry_id > pays[1].r.entry_id &&
+          loads[0].r.entry_id > loads[1].r.entry_id,
+        "within a type, ids descend",
+      );
+
+      // And a load recorded with money at the weighbridge: its payment is
+      // directly above it.
+      const paired = full.filter((r, i) => {
+        const next = full[i + 1];
+        return (
+          r.entry_type === "payment" &&
+          next?.entry_type === "load" &&
+          Date.parse(next.entry_at) === at(r) &&
+          r.load_id === next.entry_id
+        );
+      });
+      eq(paired.length, 2, "both weighbridge payments sit directly above their load");
+    },
+  );
+
+  // ── running balance ──────────────────────────────────────────────────────
+  await t(
+    "balance_after at the top equals v_customer_balances.outstanding",
+    async () => {
+      const expected = await truth(cust.id);
+      const independent = OPENING + expected.reduce((s, e) => s + e.delta, 0);
+      const view = await outstandingOf(cust.id);
+
+      close(full[0].balance_after, Number(view.outstanding), "top row == view");
+      close(full[0].balance_after, independent, "top row == independent sum");
+      close(
+        Number(view.outstanding),
+        OPENING + Number(view.total_billed) - Number(view.total_collected),
+        "the view's own parts add up",
+      );
+    },
+  );
+
+  await t("each balance_after steps by exactly its entry's amount", async () => {
+    for (let i = 0; i < full.length; i++) {
+      const row = full[i];
+      const older = full[i + 1]?.balance_after ?? OPENING;
+      const delta =
+        row.entry_type === "load" ? Number(row.amount) : -Number(row.amount);
+      close(
+        Number(row.balance_after) - Number(older),
+        delta,
+        `row ${i} (${row.entry_type} ${row.entry_id}) steps the balance by its amount`,
+        0.001,
+      );
+    }
+  });
+
+  // ── what each row carries ────────────────────────────────────────────────
+  await t("rows carry the fields the screen needs", async () => {
+    const loadRow = full.find(
+      (r) => r.entry_type === "load" && r.entry_id === linkedLoad.id,
+    );
+    assert(loadRow, "found the linked load");
+    eq(loadRow.challan_number, linkedLoad.challan, "load carries its challan");
+    eq(loadRow.product_name, fx.data.a.product.name, "load carries the product name");
+    assert(Number(loadRow.quantity) > 0, "load carries a quantity");
+    assert(loadRow.unit, "load carries a unit");
+    assert(Number(loadRow.rate) >= 0, "load carries a rate");
+    assert(loadRow.payment_status, "load carries a payment status");
+
+    const against = full.find(
+      (r) => r.entry_type === "payment" && r.load_id === linkedLoad.id,
+    );
+    assert(against, "found the payment against that load");
+    eq(against.challan_number, linkedLoad.challan, "payment carries its load's challan");
+    eq(against.method, "cash", "payment carries its method");
+
+    const general = full.find(
+      (r) => r.entry_type === "payment" && generalPaymentIds.includes(r.entry_id),
+    );
+    assert(general, "found a general payment");
+    eq(general.load_id, null, "a general payment has no load");
+    eq(general.challan_number, null, "a general payment has no challan");
+  });
+
+  // ── filters ──────────────────────────────────────────────────────────────
+  await t("the type filter selects one kind, balances unchanged", async () => {
+    const byId = new Map(full.map((r) => [r.entry_id, r]));
+    for (const type of ["load", "payment"]) {
+      const got = await walk(cust.id, { p_type: type });
+      const want = full.filter((r) => r.entry_type === type);
+      eq(
+        got.rows.map((r) => r.entry_id),
+        want.map((r) => r.entry_id),
+        `${type} filter lists exactly the ${type} rows, in order`,
+      );
+      for (const row of got.rows) {
+        close(
+          row.balance_after,
+          byId.get(row.entry_id).balance_after,
+          "a filtered row keeps its full-ledger balance",
+        );
+      }
+    }
+  });
+
+  await t("the date window is half-open and uses the instants given", async () => {
+    const base = Date.UTC(2026, 3, 1, 0, 0, 0);
+    const from = new Date(base + 2 * DAY).toISOString(); // Apr 3 00:00Z
+    const to = new Date(base + 5 * DAY).toISOString(); // Apr 6 00:00Z
+    const got = await walk(cust.id, { p_from: from, p_to: to });
+    const want = full.filter((r) => {
+      const at = Date.parse(r.entry_at);
+      return at >= Date.parse(from) && at < Date.parse(to);
+    });
+    assert(want.length > 0, "the window must select something");
+    eq(
+      got.rows.map((r) => r.entry_id),
+      want.map((r) => r.entry_id),
+      "window lists exactly the rows inside [from, to)",
+    );
+  });
+
+  await t("a 23:50 IST entry falls inside its own IST day only", async () => {
+    // IST midnights around 5 Jun 2026.
+    const istMidnight = (y, m, d) =>
+      new Date(Date.UTC(y, m, d - 1, 18, 30, 0)).toISOString();
+    const ids = async (from, to) =>
+      (await walk(cust.id, { p_from: from, p_to: to })).rows.map((r) => [
+        r.entry_type,
+        Number(r.amount),
+      ]);
+
+    eq(
+      await ids(istMidnight(2026, 5, 5), istMidnight(2026, 5, 6)),
+      [["load", 1234]],
+      "5 Jun IST holds the 23:50 load and not the 00:10 payment",
+    );
+    eq(
+      await ids(istMidnight(2026, 5, 6), istMidnight(2026, 5, 7)),
+      [["payment", 77]],
+      "6 Jun IST holds only the 00:10 payment",
+    );
+    eq(
+      await ids(istMidnight(2026, 5, 4), istMidnight(2026, 5, 5)),
+      [],
+      "4 Jun IST holds neither",
+    );
+  });
+
+  await t("p_limit is clamped to a sane range", async () => {
+    const one = await ledger({ p_customer_id: cust.id, p_limit: 0 }, fx.tokens.aSuper);
+    eq(one.rows.length, 1, "a limit of 0 is raised to 1");
+    const neg = await ledger({ p_customer_id: cust.id, p_limit: -5 }, fx.tokens.aSuper);
+    eq(neg.rows.length, 1, "a negative limit is raised to 1");
+    const big = await ledger(
+      { p_customer_id: cust.id, p_limit: 100000 },
+      fx.tokens.aSuper,
+    );
+    eq(big.rows.length, full.length, "a huge limit returns the ledger, capped at 200");
+    assert(big.rows.length <= 200, "never more than 200 rows");
+  });
+
+  // ── live rows only ───────────────────────────────────────────────────────
+  await t(
+    "soft-deleted loads and payments leave the ledger and the balance together",
+    async () => {
+      const before = full.length;
+      const topBefore = Number(full[0].balance_after);
+
+      // A load with nothing recorded against it (so no cascade) and a general
+      // payment.
+      const loadId = plainLoadIds[1];
+      const loadAmount = Number(
+        full.find((r) => r.entry_id === loadId).amount,
+      );
+      const payId = generalPaymentIds[1];
+      const payAmount = Number(full.find((r) => r.entry_id === payId).amount);
+
+      const dl = await rpc("soft_delete_load", { p_id: loadId }, fx.tokens.aSuper);
+      assert(dl.status < 300, `soft_delete_load failed: ${dl.raw}`);
+      const dp = await rpc("soft_delete_payment", { p_id: payId }, fx.tokens.aSuper);
+      assert(dp.status < 300, `soft_delete_payment failed: ${dp.raw}`);
+
+      const after = await walk(cust.id);
+      eq(after.rows.length, before - 2, "both rows are gone from the ledger");
+      assert(
+        !after.rows.some((r) => r.entry_id === loadId || r.entry_id === payId),
+        "neither deleted entry is listed",
+      );
+
+      // Top balance: minus the load's bill, plus back the payment.
+      close(
+        after.rows[0].balance_after,
+        topBefore - loadAmount + payAmount,
+        "top balance moved by exactly the two removed amounts",
+      );
+      const view = await outstandingOf(cust.id);
+      close(
+        after.rows[0].balance_after,
+        Number(view.outstanding),
+        "top balance still equals v_customer_balances after the deletes",
+      );
+
+      // And the chain still holds end to end.
+      for (let i = 0; i < after.rows.length; i++) {
+        const row = after.rows[i];
+        const older = after.rows[i + 1]?.balance_after ?? OPENING;
+        const delta =
+          row.entry_type === "load" ? Number(row.amount) : -Number(row.amount);
+        close(Number(row.balance_after) - Number(older), delta, `chain at ${i}`, 0.001);
+      }
+    },
+  );
+
+  await t("a soft-deleted customer has no ledger", async () => {
+    const created = await rest("/customers", {
+      token: fx.tokens.aSuper,
+      method: "POST",
+      prefer: "return=representation",
+      body: { quarry_id: QA, name: `${TAG} Doomed Ledger Customer` },
+    });
+    assert(created.status < 300, `customer insert failed: ${created.raw}`);
+    const doomed = Array.isArray(created.body) ? created.body[0] : created.body;
+
+    const p = await rpc(
+      "record_payment",
+      { p_customer_id: doomed.id, p_amount: 10, p_method: "cash" },
+      fx.tokens.aSuper,
+    );
+    assert(p.status < 300, `record_payment failed: ${p.raw}`);
+    const live = await ledger({ p_customer_id: doomed.id }, fx.tokens.aSuper);
+    eq(live.rows.length, 1, "the live customer has its one payment");
+
+    const del = await rpc(
+      "soft_delete_customer",
+      { p_id: doomed.id },
+      fx.tokens.aSuper,
+    );
+    assert(del.status < 300, `soft_delete_customer failed: ${del.raw}`);
+    const gone = await ledger({ p_customer_id: doomed.id }, fx.tokens.aSuper);
+    eq(gone.rows.length, 0, "a deleted customer returns no ledger rows");
+  });
+}
+
 async function main() {
   console.log(`# target ${URL_BASE}`);
   await setUp();
@@ -2874,6 +3419,7 @@ async function main() {
   await testQuarryDashboard();
   await testPaymentsSummary();
   await testExpensesSummary();
+  await testCustomerLedger();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);

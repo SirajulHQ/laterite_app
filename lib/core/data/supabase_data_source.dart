@@ -711,6 +711,49 @@ class SupabaseDataSource implements QuarryDataSource {
     return Map<String, dynamic>.from(row as Map);
   }
 
+  @override
+  Future<List<Map<String, dynamic>>> readCustomerLedgerPage({
+    required String customerId,
+    required int offset,
+    required int limit,
+    String? type,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+  }) async {
+    // One call, merged and ordered on the server. limit+1 rows so the caller
+    // can detect end-of-list; the window instants come from the same two
+    // helpers every other paged list uses.
+    final result = await _client.rpc(
+      'customer_ledger',
+      params: {
+        'p_customer_id': customerId,
+        'p_type': type,
+        'p_from': SupabaseRowMapper.dayStartUtcIso(dateFrom),
+        'p_to': SupabaseRowMapper.dayEndExclusiveUtcIso(dateTo),
+        'p_limit': limit + 1,
+        'p_offset': offset,
+      },
+    );
+    return (result as List)
+        .map(
+          (row) => SupabaseRowMapper.ledgerEntryFromRow(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>?> readCustomerBalance(String customerId) async {
+    final rows = await _client
+        .from('v_customer_balances')
+        .select()
+        .eq('customer_id', customerId);
+    final list = rows as List;
+    if (list.isEmpty) return null;
+    return Map<String, dynamic>.from(list.first as Map);
+  }
+
   /// PostgREST `or=(...)` body for the expenses text search, or null when
   /// there is nothing to search for. Mirrors the RPC's search predicate:
   /// `title ILIKE '%q%' OR notes ILIKE '%q%'`.

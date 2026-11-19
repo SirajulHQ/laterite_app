@@ -138,4 +138,73 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'the filter sheet opens with the real customers in its dropdown',
+    (tester) async {
+      await seedOnePayment();
+      final repo = await buildTestRepository(canWrite: true, resetPrefs: false);
+
+      await tester.pumpWidget(
+        wrapWithScopes(
+          repository: repo,
+          role: AppRole.superuser,
+          child: const PaymentsPage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.filter_list_outlined));
+      await tester.pumpAndSettle();
+
+      // Regression: the sheet used to throw a _TypeError building this
+      // dropdown on a real device (the repository reached it as `dynamic`).
+      expect(tester.takeException(), isNull);
+      expect(find.text('Filters'), findsOneWidget);
+      expect(find.text('Any customer'), findsOneWidget);
+
+      await tester.tap(find.text('Any customer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cust'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'returning from the customer screen reloads the list and the total',
+    (tester) async {
+      await seedOnePayment();
+      final repo = await buildTestRepository(canWrite: true, resetPrefs: false);
+
+      await tester.pumpWidget(
+        wrapWithScopes(
+          repository: repo,
+          role: AppRole.superuser,
+          child: const PaymentsPage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 payments'), findsOneWidget);
+
+      // Open the customer screen from the tile, as a user would.
+      await tester.tap(find.text('Cust'));
+      await tester.pumpAndSettle();
+      expect(find.text('Outstanding balance'), findsOneWidget);
+
+      // Stand in for "Record Payment" there: a write through the repository.
+      await repo.recordPayment(
+        Payment(
+          id: 'pay2',
+          customerId: 'c1',
+          amount: 300,
+          method: PaymentMethod.upi,
+          paidAt: DateTime(2025, 1, 3),
+        ),
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // Without the reload this would still say "1 payments".
+      expect(find.text('2 payments'), findsOneWidget);
+    },
+  );
 }

@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(46);
+select plan(49);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -133,6 +133,9 @@ select set_eq(
     'admin_revoke_user_sessions',
     'create_load',
     'custom_access_token_hook',
+    -- 0024: one customer's merged, paged ledger. Deliberately listed here so
+    -- adding it was a decision, not an oversight.
+    'customer_ledger',
     'ensure_quarry_counter',
     -- 0023: filtered total for the Expenses screen. Deliberately listed here
     -- so adding it was a decision, not an oversight.
@@ -569,6 +572,41 @@ select is(
      ) = 2),
   1,
   'expenses title and notes trigram index resolves gin_trgm_ops from the extensions schema'
+);
+
+
+-- ── customer_ledger() (0024) ────────────────────────────────────────────────
+select is(
+  (select count(*)::int
+   from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = 'customer_ledger'
+     and not p.prosecdef   -- SECURITY INVOKER (not DEFINER)
+  ),
+  1,
+  'customer_ledger() exists and is SECURITY INVOKER'
+);
+
+select is(
+  (select count(*)::int
+   from information_schema.routine_privileges
+   where routine_schema = 'public'
+     and routine_name = 'customer_ledger'
+     and grantee = 'authenticated'
+     and privilege_type = 'EXECUTE'),
+  1,
+  'authenticated can call customer_ledger()'
+);
+
+select is(
+  (select count(*)::int
+   from information_schema.routine_privileges
+   where routine_schema = 'public'
+     and routine_name = 'customer_ledger'
+     and grantee = 'anon'),
+  0,
+  'anon cannot call customer_ledger()'
 );
 
 

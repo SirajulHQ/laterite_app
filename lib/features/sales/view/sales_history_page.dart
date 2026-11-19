@@ -10,6 +10,7 @@ import '../../../core/widgets/paged_list_controller.dart';
 import '../../../core/enums/enums.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/model/load_entry.dart';
+import '../../loading/controller/quarry_controller.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../../loading/view/load_form_page.dart';
 import '../model/loads_filters.dart';
@@ -317,7 +318,10 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
     }
   }
 
-  Future<void> _openFilterSheet(BuildContext context, repo) async {
+  Future<void> _openFilterSheet(
+    BuildContext context,
+    QuarryRepository repo,
+  ) async {
     final result = await showModalBottomSheet<LoadsFilters>(
       context: context,
       isScrollControlled: true,
@@ -485,7 +489,12 @@ class _LoadsFilterSheet extends StatefulWidget {
   const _LoadsFilterSheet({required this.current, required this.repository});
 
   final LoadsFilters current;
-  final dynamic repository;
+
+  /// Typed on purpose. Held as `dynamic`, the dropdown builders below lose
+  /// their element type and throw a _TypeError when the sheet is built
+  /// (a dropdown item of type Object is not a subtype of the String? one the
+  /// dropdown expects), which shows as a blank grey sheet in a release build.
+  final QuarryRepository repository;
 
   @override
   State<_LoadsFilterSheet> createState() => _LoadsFilterSheetState();

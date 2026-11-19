@@ -583,6 +583,27 @@ class FailingReadDataSource implements QuarryDataSource {
   );
 
   @override
+  Future<List<Map<String, dynamic>>> readCustomerLedgerPage({
+    required String customerId,
+    required int offset,
+    required int limit,
+    String? type,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+  }) => _inner.readCustomerLedgerPage(
+    customerId: customerId,
+    offset: offset,
+    limit: limit,
+    type: type,
+    dateFrom: dateFrom,
+    dateTo: dateTo,
+  );
+
+  @override
+  Future<Map<String, dynamic>?> readCustomerBalance(String customerId) =>
+      _inner.readCustomerBalance(customerId);
+
+  @override
   Future<Map<String, dynamic>> readExpensesSummary({
     String? category,
     DateTime? dateFrom,

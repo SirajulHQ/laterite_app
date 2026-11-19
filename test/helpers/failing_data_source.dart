@@ -482,6 +482,111 @@ class FailingDataSource implements QuarryDataSource {
     };
   }
 
+  @override
+  Future<List<Map<String, dynamic>>> readCustomerLedgerPage({
+    required String customerId,
+    required int offset,
+    required int limit,
+    String? type,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+  }) async {
+    final customer = _customers.where((c) => c['id'] == customerId).firstOrNull;
+    if (customer == null) return [];
+
+    DateTime at(Map<String, dynamic> r) =>
+        DateTime.tryParse(r['entryAt'] as String? ?? '') ??
+        DateTime.fromMillisecondsSinceEpoch(0);
+
+    final entries = <Map<String, dynamic>>[
+      for (final l in _loads.where((l) => l['customerId'] == customerId))
+        {
+          'entryType': 'load',
+          'entryId': l['id'],
+          'entryAt': l['loadedAt'],
+          'amount': _n(l['totalAmount']),
+          'challanNumber': l['challanNumber'] ?? '',
+          'loadId': '',
+          'productName': '',
+          'quantity': l['quantity'],
+          'unit': l['unit'],
+          'rate': l['rate'],
+          'paymentStatus': l['paymentStatus'],
+          'method': null,
+          'reference': '',
+          'notes': l['notes'] ?? '',
+        },
+      for (final p in _payments.where((p) => p['customerId'] == customerId))
+        {
+          'entryType': 'payment',
+          'entryId': p['id'],
+          'entryAt': p['paidAt'],
+          'amount': _n(p['amount']),
+          'challanNumber': '',
+          'loadId': p['loadId'] ?? '',
+          'productName': '',
+          'quantity': null,
+          'unit': null,
+          'rate': null,
+          'paymentStatus': null,
+          'method': p['method'],
+          'reference': p['reference'] ?? '',
+          'notes': p['notes'] ?? '',
+        },
+    ];
+    entries.sort((a, b) {
+      final byTime = at(b).compareTo(at(a));
+      if (byTime != 0) return byTime;
+      final byType = kLedgerTypeRank[a['entryType']]!.compareTo(
+        kLedgerTypeRank[b['entryType']]!,
+      );
+      if (byType != 0) return byType;
+      return (b['entryId'] as String).compareTo(a['entryId'] as String);
+    });
+    var balance = _n(customer['openingBalance']);
+    for (var i = entries.length - 1; i >= 0; i--) {
+      balance += entries[i]['entryType'] == 'load'
+          ? _n(entries[i]['amount'])
+          : -_n(entries[i]['amount']);
+      entries[i]['balanceAfter'] = balance;
+    }
+
+    var rows = entries;
+    if (type != null) {
+      rows = rows.where((r) => r['entryType'] == type).toList();
+    }
+    if (dateFrom != null) {
+      final from = DateTime(dateFrom.year, dateFrom.month, dateFrom.day);
+      rows = rows.where((r) => !at(r).isBefore(from)).toList();
+    }
+    if (dateTo != null) {
+      final end = DateTime(dateTo.year, dateTo.month, dateTo.day + 1);
+      rows = rows.where((r) => at(r).isBefore(end)).toList();
+    }
+    return rows.skip(offset).take(limit + 1).toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>?> readCustomerBalance(String customerId) async {
+    final customer = _customers.where((c) => c['id'] == customerId).firstOrNull;
+    if (customer == null) return null;
+    final billed = _loads
+        .where((l) => l['customerId'] == customerId)
+        .fold(0.0, (s, l) => s + _n(l['totalAmount']));
+    final collected = _payments
+        .where((p) => p['customerId'] == customerId)
+        .fold(0.0, (s, p) => s + _n(p['amount']));
+    final opening = _n(customer['openingBalance']);
+    return {
+      'customer_id': customerId,
+      'name': customer['name'],
+      'outstanding': opening + billed - collected,
+      'total_billed': billed,
+      'total_collected': collected,
+      'opening_balance': opening,
+    };
+  }
+
   /// Shared by the paged read and the summary, mirroring the single predicate
   /// the real sources share.
   List<Map<String, dynamic>> _filterExpenses({

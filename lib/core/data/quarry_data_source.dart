@@ -279,7 +279,58 @@ abstract class QuarryDataSource {
     DateTime? dateTo,
     String? searchQuery,
   });
+
+  /// A page of one customer's merged ledger (live loads and payments), newest
+  /// first, each entry carrying the customer's running balance after it.
+  /// Same contract as the other paged reads: returns [limit]+1 rows so the
+  /// caller can detect end-of-list, and the caller keeps only the first
+  /// [limit].
+  ///
+  /// The order is `entry_at desc`, then [kLedgerTypeRank], then `id desc`: a
+  /// total order, so no row can be skipped or repeated across a page boundary.
+  ///
+  /// [type] is `'load'`, `'payment'`, or null for both. [dateFrom] and
+  /// [dateTo] are *inclusive days*, turned into the half-open window
+  /// `[start of dateFrom, start of the day after dateTo)`.
+  ///
+  /// `balanceAfter` is computed over the *whole, unfiltered* ledger, so it is
+  /// the customer's real balance after that entry whichever filter or page is
+  /// showing. An unknown, deleted or other-quarry customer returns no rows.
+  ///
+  /// Rows are camelCase maps (see `SupabaseRowMapper.ledgerEntryFromRow`).
+  Future<List<Map<String, dynamic>>> readCustomerLedgerPage({
+    required String customerId,
+    required int offset,
+    required int limit,
+    String? type,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+  });
+
+  /// The `v_customer_balances` row for [customerId]
+  /// (`customer_id, outstanding, total_billed, total_collected,
+  /// opening_balance, ...`), or null if the customer is not visible. Read
+  /// straight from the server view rather than by fetching every customer, so
+  /// the header balance on the customer screen always matches the customers
+  /// list.
+  Future<Map<String, dynamic>?> readCustomerBalance(String customerId);
 }
+
+/// How two ledger entries that share the exact same instant are ordered
+/// against each other: a lower rank is listed ABOVE a higher one (the ledger is
+/// newest-first).
+///
+/// A load and a payment can share an instant: `create_load` stamps the payment
+/// it records at the weighbridge with the load's own `loaded_at`. For such a
+/// pair to read in the order things really happened (billed, then paid) the
+/// PAYMENT must be listed above the LOAD, hence payment = 0, load = 1.
+/// Ordering by the type's name would be alphabetical and put the load above its
+/// own payment, which reads as money arriving before the bill.
+///
+/// This must stay identical to the `type_rank` literals in
+/// `customer_ledger()` (migration 0024); LocalDataSource and the test doubles
+/// sort with it, and the security suite checks the server against it.
+const Map<String, int> kLedgerTypeRank = {'payment': 0, 'load': 1};
 
 /// Identifies each collection for sources that key on a name (e.g. local
 /// storage or REST paths). Kept here so local and remote implementations agree.

@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../../../core/data/quarry_data_source.dart';
 import '../../activity_log/model/audit_log_entry.dart';
 import '../../customers/model/customer.dart';
+import '../../customers/model/ledger_entry.dart';
 import '../../../core/enums/enums.dart';
 import '../model/load_entry.dart';
 import '../../auth/model/permissions.dart';
@@ -970,6 +971,38 @@ class QuarryRepository extends ChangeNotifier {
     dateTo: dateTo,
     searchQuery: searchQuery,
   );
+
+  /// Returns one page of a customer's merged ledger from the server, newest
+  /// first, each entry carrying the customer's running balance after it.
+  /// Returns up to [limit]+1 entries so the caller can detect end-of-list.
+  ///
+  /// [type] filters to loads or payments (null = both); [dateFrom]/[dateTo]
+  /// are inclusive days. The running balance ignores both filters: it is the
+  /// customer's real balance after that entry.
+  Future<List<LedgerEntry>> fetchCustomerLedgerPage({
+    required String customerId,
+    required int offset,
+    required int limit,
+    LedgerEntryType? type,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+  }) async {
+    final rows = await _dataSource.readCustomerLedgerPage(
+      customerId: customerId,
+      offset: offset,
+      limit: limit,
+      type: type?.name,
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+    );
+    return rows.map(LedgerEntry.fromJson).toList();
+  }
+
+  /// The `v_customer_balances` row for one customer (`outstanding`,
+  /// `total_billed`, `total_collected`, `opening_balance`, ...), straight from
+  /// the server, or null if the customer is not visible.
+  Future<Map<String, dynamic>?> fetchCustomerBalance(String customerId) =>
+      _dataSource.readCustomerBalance(customerId);
 
   // ── Legacy demo cleanup ────────────────────────────────────────────────
 
