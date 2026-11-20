@@ -6,6 +6,7 @@ import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/refresh_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/model/permissions.dart';
@@ -62,104 +63,111 @@ class LabourDetailPage extends StatelessWidget {
               ]
             : null,
       ),
-      body: ListView(
-        padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
-        children: [
-          // ── Header: avatar + name + phone ──
-          Row(
-            children: [
-              InitialsAvatar(
-                name: labour.name,
-                size: (Dimensions.radius15 * 3.6),
-              ),
-              SizedBox(width: (Dimensions.width10 * 1.4)),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      labour.name,
-                      style: TextStyle(
-                        fontSize: (Dimensions.font20 * 1.0),
-                        fontWeight: FontWeight.w700,
-                        color: colors.textPrimary,
-                      ),
-                    ),
-                    if (labour.phone.isNotEmpty) ...[
-                      SizedBox(height: (Dimensions.height10 * 0.3)),
+      body: RefreshIndicator(
+        onRefresh: () => refreshRepository(context),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
+          children: [
+            // ── Header: avatar + name + phone ──
+            Row(
+              children: [
+                InitialsAvatar(
+                  name: labour.name,
+                  size: (Dimensions.radius15 * 3.6),
+                ),
+                SizedBox(width: (Dimensions.width10 * 1.4)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        labour.phone,
+                        labour.name,
                         style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: (Dimensions.font16 * 0.85),
+                          fontSize: (Dimensions.font20 * 1.0),
+                          fontWeight: FontWeight.w700,
+                          color: colors.textPrimary,
                         ),
                       ),
+                      if (labour.phone.isNotEmpty) ...[
+                        SizedBox(height: (Dimensions.height10 * 0.3)),
+                        Text(
+                          labour.phone,
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: (Dimensions.font16 * 0.85),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: (Dimensions.height10 * 1.6)),
-
-          // ── Pay summary ──
-          SectionCard(
-            title: 'Pay',
-            child: Column(
-              children: [
-                DetailRow(label: 'Salary', value: Fmt.money(labour.salary)),
-                DetailRow(
-                  label: 'OT rate / hr',
-                  value: Fmt.money(labour.otRate),
-                ),
-                DetailRow(label: 'Overtime', value: Fmt.money(labour.overtime)),
-                const Divider(height: 1),
-                DetailRow(
-                  label: 'Total pay',
-                  value: Fmt.money(labour.totalPay),
-                  bold: true,
-                  valueColor: AppColors.primary,
+                  ),
                 ),
               ],
             ),
-          ),
-          SizedBox(height: (Dimensions.height10 * 1.6)),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
 
-          // ── Salary history ──
-          SectionCard(
-            title: 'Salary history',
-            trailing: Text(
-              'Paid ${Fmt.money(labour.totalPaid)}',
-              style: TextStyle(
-                color: colors.textSecondary,
-                fontSize: (Dimensions.font16 * 0.8),
-                fontWeight: FontWeight.w600,
+            // ── Pay summary ──
+            SectionCard(
+              title: 'Pay',
+              child: Column(
+                children: [
+                  DetailRow(label: 'Salary', value: Fmt.money(labour.salary)),
+                  DetailRow(
+                    label: 'OT rate / hr',
+                    value: Fmt.money(labour.otRate),
+                  ),
+                  DetailRow(
+                    label: 'Overtime',
+                    value: Fmt.money(labour.overtime),
+                  ),
+                  const Divider(height: 1),
+                  DetailRow(
+                    label: 'Total pay',
+                    value: Fmt.money(labour.totalPay),
+                    bold: true,
+                    valueColor: AppColors.primary,
+                  ),
+                ],
               ),
             ),
-            child: payments.isEmpty
-                ? Padding(
-                    padding: EdgeInsets.symmetric(
-                      vertical: (Dimensions.height10 * 1.6),
-                    ),
-                    child: Center(
-                      child: Text(
-                        'No payments recorded yet.',
-                        style: TextStyle(color: colors.textSecondary),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
+
+            // ── Salary history ──
+            SectionCard(
+              title: 'Salary history',
+              trailing: Text(
+                'Paid ${Fmt.money(labour.totalPaid)}',
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: (Dimensions.font16 * 0.8),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              child: payments.isEmpty
+                  ? Padding(
+                      padding: EdgeInsets.symmetric(
+                        vertical: (Dimensions.height10 * 1.6),
                       ),
-                    ),
-                  )
-                : Column(
-                    children: [
-                      for (final p in payments)
-                        _PaymentRow(
-                          labourId: labour.id,
-                          payment: p,
-                          canWrite: canWrite,
+                      child: Center(
+                        child: Text(
+                          'No payments recorded yet.',
+                          style: TextStyle(color: colors.textSecondary),
                         ),
-                    ],
-                  ),
-          ),
-        ],
+                      ),
+                    )
+                  : Column(
+                      children: [
+                        for (final p in payments)
+                          _PaymentRow(
+                            labourId: labour.id,
+                            payment: p,
+                            canWrite: canWrite,
+                          ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
       ),
       floatingActionButton: canWrite
           ? FloatingActionButton.extended(

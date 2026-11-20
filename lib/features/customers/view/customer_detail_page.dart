@@ -95,23 +95,33 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     super.dispose();
   }
 
-  Future<void> _loadBalance() async {
+  /// Reads this customer's balance row. Returns the error if the read failed
+  /// (null on success), so a caller can decide whether to tell the user.
+  ///
+  /// With [keepOnError] a failure leaves the balance already on screen alone:
+  /// right for a pull-to-refresh, where the old figure is still this
+  /// customer's. Without it a failure shows "Balance unavailable" rather than
+  /// a number that may be wrong (there is no fallback to the in-memory
+  /// balance, which could differ from the server's).
+  Future<Object?> _loadBalance({bool keepOnError = false}) async {
     final repo = RepositoryScope.read(context);
     try {
       final row = await repo.fetchCustomerBalance(widget.customerId);
-      if (!mounted) return;
+      if (!mounted) return null;
       setState(() {
         _balance = row;
         _balanceError = row == null;
       });
-    } catch (_) {
-      if (!mounted) return;
-      // No silent fallback to the in-memory balance: it could differ from the
-      // server's. The card says so and a pull-to-refresh retries.
-      setState(() {
-        _balance = null;
-        _balanceError = true;
-      });
+      return null;
+    } catch (error) {
+      if (!mounted) return null;
+      if (!keepOnError) {
+        setState(() {
+          _balance = null;
+          _balanceError = true;
+        });
+      }
+      return error;
     }
   }
 
@@ -130,14 +140,25 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
 
   /// Pull-to-refresh. Also refreshes the repository's in-memory copy, which
   /// other screens (load detail, the payment form) still read.
+  ///
+  /// Keeps the ledger and the balance on screen on a failure and shows ONE
+  /// toast: the first thing that fails ends the refresh.
   Future<void> _refresh() async {
     try {
       await RepositoryScope.read(context).refresh();
-      await _reloadAll();
+      await _controller.refresh();
     } catch (error) {
       if (mounted) {
         ToastificationHelper.showError(context, friendlyErrorMessage(error));
       }
+      return;
+    }
+    final balanceError = await _loadBalance(keepOnError: true);
+    if (balanceError != null && mounted) {
+      ToastificationHelper.showError(
+        context,
+        friendlyErrorMessage(balanceError),
+      );
     }
   }
 

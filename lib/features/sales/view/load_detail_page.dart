@@ -5,6 +5,7 @@ import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/refresh_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/enums/enums.dart';
@@ -77,144 +78,150 @@ class LoadDetailPage extends StatelessWidget {
               ]
             : null,
       ),
-      body: ListView(
-        padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
-        children: [
-          SectionCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        product?.name ?? 'Product',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: (Dimensions.font16 * 1.0625),
-                          color: colors.textPrimary,
+      body: RefreshIndicator(
+        onRefresh: () => refreshRepository(context),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
+          children: [
+            SectionCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          product?.name ?? 'Product',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: (Dimensions.font16 * 1.0625),
+                            color: colors.textPrimary,
+                          ),
                         ),
                       ),
-                    ),
-                    PaymentStatusChip(status: load.paymentStatus),
-                  ],
-                ),
-                SizedBox(height: (Dimensions.height10 * 0.4)),
-                Text(
-                  'Challan ${load.challanNumber}',
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: (Dimensions.font16 * 0.8125),
+                      PaymentStatusChip(status: load.paymentStatus),
+                    ],
                   ),
-                ),
-                Divider(height: (Dimensions.height10 * 2.4)),
-                DetailRow(label: 'Date', value: Fmt.dateTime(load.loadedAt)),
-                DetailRow(label: 'Customer', value: customer?.name ?? '—'),
-                DetailRow(label: 'Truck', value: truck?.number ?? '—'),
-                if (load.driverName.isNotEmpty)
+                  SizedBox(height: (Dimensions.height10 * 0.4)),
+                  Text(
+                    'Challan ${load.challanNumber}',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: (Dimensions.font16 * 0.8125),
+                    ),
+                  ),
+                  Divider(height: (Dimensions.height10 * 2.4)),
+                  DetailRow(label: 'Date', value: Fmt.dateTime(load.loadedAt)),
+                  DetailRow(label: 'Customer', value: customer?.name ?? '—'),
+                  DetailRow(label: 'Truck', value: truck?.number ?? '—'),
+                  if (load.driverName.isNotEmpty)
+                    DetailRow(
+                      label: 'Driver',
+                      value:
+                          '${load.driverName}${load.driverPhone.isNotEmpty ? ' · ${load.driverPhone}' : ''}',
+                    ),
                   DetailRow(
-                    label: 'Driver',
-                    value:
-                        '${load.driverName}${load.driverPhone.isNotEmpty ? ' · ${load.driverPhone}' : ''}',
+                    label: 'Quantity',
+                    value: '${Fmt.qty(load.quantity)} ${unit.shortLabel}',
                   ),
-                DetailRow(
-                  label: 'Quantity',
-                  value: '${Fmt.qty(load.quantity)} ${unit.shortLabel}',
-                ),
-                DetailRow(
-                  label: 'Rate',
-                  value: '${Fmt.money(load.rate)} / ${unit.shortLabel}',
-                ),
-                if (load.notes.isNotEmpty)
-                  DetailRow(label: 'Notes', value: load.notes),
-              ],
-            ),
-          ),
-          SizedBox(height: (Dimensions.height10 * 1.2)),
-          SectionCard(
-            title: 'Amount',
-            child: Column(
-              children: [
-                DetailRow(
-                  label: 'Total',
-                  value: Fmt.money(load.totalAmount),
-                  bold: true,
-                ),
-                DetailRow(
-                  label: 'Paid',
-                  value: Fmt.money(load.paidAmount),
-                  valueColor: AppColors.ok,
-                ),
-                DetailRow(
-                  label: 'Balance',
-                  value: Fmt.money(balance),
-                  valueColor: balance > 0.5 ? AppColors.warn : AppColors.ok,
-                  bold: true,
-                ),
-                DetailRow(label: 'Method', value: load.paymentMethod.label),
-              ],
-            ),
-          ),
-          SizedBox(height: (Dimensions.height10 * 1.6)),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => ChallanPage(loadId: loadId),
-                    ),
+                  DetailRow(
+                    label: 'Rate',
+                    value: '${Fmt.money(load.rate)} / ${unit.shortLabel}',
                   ),
-                  icon: Icon(
-                    Icons.receipt_long,
-                    size: (Dimensions.radius15 * 1.2),
-                  ),
-                  label: const Text('Challan'),
-                ),
+                  if (load.notes.isNotEmpty)
+                    DetailRow(label: 'Notes', value: load.notes),
+                ],
               ),
-              if (canWrite && balance > 0.5) ...[
-                SizedBox(width: (Dimensions.width10 * 1.2)),
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.2)),
+            SectionCard(
+              title: 'Amount',
+              child: Column(
+                children: [
+                  DetailRow(
+                    label: 'Total',
+                    value: Fmt.money(load.totalAmount),
+                    bold: true,
+                  ),
+                  DetailRow(
+                    label: 'Paid',
+                    value: Fmt.money(load.paidAmount),
+                    valueColor: AppColors.ok,
+                  ),
+                  DetailRow(
+                    label: 'Balance',
+                    value: Fmt.money(balance),
+                    valueColor: balance > 0.5 ? AppColors.warn : AppColors.ok,
+                    bold: true,
+                  ),
+                  DetailRow(label: 'Method', value: load.paymentMethod.label),
+                ],
+              ),
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.6)),
+            Row(
+              children: [
                 Expanded(
-                  child: ElevatedButton.icon(
+                  child: OutlinedButton.icon(
                     onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => PaymentFormPage(
-                          customerId: load.customerId,
-                          loadId: loadId,
-                          suggestedAmount: balance,
-                        ),
+                        builder: (_) => ChallanPage(loadId: loadId),
                       ),
                     ),
                     icon: Icon(
-                      Icons.payments_outlined,
+                      Icons.receipt_long,
                       size: (Dimensions.radius15 * 1.2),
                     ),
-                    label: const Text('Collect'),
+                    label: const Text('Challan'),
                   ),
                 ),
+                if (canWrite && balance > 0.5) ...[
+                  SizedBox(width: (Dimensions.width10 * 1.2)),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PaymentFormPage(
+                            customerId: load.customerId,
+                            loadId: loadId,
+                            suggestedAmount: balance,
+                          ),
+                        ),
+                      ),
+                      icon: Icon(
+                        Icons.payments_outlined,
+                        size: (Dimensions.radius15 * 1.2),
+                      ),
+                      label: const Text('Collect'),
+                    ),
+                  ),
+                ],
               ],
-            ],
-          ),
-          if (canWrite) ...[
-            SizedBox(height: (Dimensions.height10 * 1.2)),
-            // Quickly record another trip with this load's details prefilled.
-            ElevatedButton.icon(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => LoadFormPage.duplicate(load)),
-              ),
-              icon: Icon(Icons.add, size: (Dimensions.radius15 * 1.2)),
-              label: const Text('New Load'),
-              style: ElevatedButton.styleFrom(
-                padding: EdgeInsets.symmetric(
-                  vertical: (Dimensions.height10 * 1.4),
+            ),
+            if (canWrite) ...[
+              SizedBox(height: (Dimensions.height10 * 1.2)),
+              // Quickly record another trip with this load's details prefilled.
+              ElevatedButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => LoadFormPage.duplicate(load),
+                  ),
+                ),
+                icon: Icon(Icons.add, size: (Dimensions.radius15 * 1.2)),
+                label: const Text('New Load'),
+                style: ElevatedButton.styleFrom(
+                  padding: EdgeInsets.symmetric(
+                    vertical: (Dimensions.height10 * 1.4),
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

@@ -36,11 +36,16 @@ class _CustomersPageState extends State<CustomersPage> {
     _loadBalances();
   }
 
-  Future<void> _loadBalances() async {
+  /// Reads every customer's balance. Returns the error if the read failed
+  /// (null on success). A failure is non-fatal: the balances already on screen
+  /// are kept and the list still shows. Only a pull-to-refresh tells the user
+  /// (see [_refresh]); the quiet reload that follows every repository change
+  /// ignores the result.
+  Future<Object?> _loadBalances() async {
     final repo = RepositoryScope.read(context);
     try {
       final rows = await repo.fetchCustomerBalances();
-      if (!mounted) return;
+      if (!mounted) return null;
       setState(() {
         _balances = {
           for (final row in rows)
@@ -48,16 +53,32 @@ class _CustomersPageState extends State<CustomersPage> {
                 (row['outstanding'] as num?)?.toDouble() ?? 0,
         };
       });
-    } catch (_) {
-      // Balance fetch failure is non-fatal: the list still shows, tiles just
-      // show 0. The error will surface on the next pull-to-refresh.
+      return null;
+    } catch (error) {
+      return error;
     }
   }
 
+  /// Pull-to-refresh: reloads the customer list, then the balances. Keeps what
+  /// is on screen on a failure and shows ONE toast: the first thing that fails
+  /// ends the refresh.
   Future<void> _refresh() async {
     final repo = RepositoryScope.read(context);
-    // Refresh the master list (customers collection) and the balances together.
-    await Future.wait([repo.refresh(), _loadBalances()]);
+    try {
+      await repo.refresh();
+    } catch (error) {
+      if (mounted) {
+        ToastificationHelper.showError(context, friendlyErrorMessage(error));
+      }
+      return;
+    }
+    final balanceError = await _loadBalances();
+    if (balanceError != null && mounted) {
+      ToastificationHelper.showError(
+        context,
+        friendlyErrorMessage(balanceError),
+      );
+    }
   }
 
   @override
@@ -108,18 +129,7 @@ class _CustomersPageState extends State<CustomersPage> {
           Expanded(
             child: customers.isEmpty
                 ? RefreshIndicator(
-                    onRefresh: () async {
-                      try {
-                        await _refresh();
-                      } catch (error) {
-                        if (context.mounted) {
-                          ToastificationHelper.showError(
-                            context,
-                            friendlyErrorMessage(error),
-                          );
-                        }
-                      }
-                    },
+                    onRefresh: _refresh,
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
@@ -146,18 +156,7 @@ class _CustomersPageState extends State<CustomersPage> {
                     ),
                   )
                 : RefreshIndicator(
-                    onRefresh: () async {
-                      try {
-                        await _refresh();
-                      } catch (error) {
-                        if (context.mounted) {
-                          ToastificationHelper.showError(
-                            context,
-                            friendlyErrorMessage(error),
-                          );
-                        }
-                      }
-                    },
+                    onRefresh: _refresh,
                     child: ListView.separated(
                       padding: EdgeInsets.fromLTRB(
                         (Dimensions.width10 * 1.6),

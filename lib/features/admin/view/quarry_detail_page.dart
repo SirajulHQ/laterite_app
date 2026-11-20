@@ -59,21 +59,39 @@ class _QuarryDetailPageState extends State<QuarryDetailPage>
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() => _loadError = null);
+  /// Loads the quarry and its users. Returns the error if it failed (null on
+  /// success), so a caller can decide whether to tell the user.
+  ///
+  /// A failure only turns the users section into an error when there are no
+  /// users on screen yet; a list that is already showing is kept. (It used to
+  /// be replaced by the error.)
+  Future<Object?> _load() async {
     try {
       final result = await _api.listUsers(_quarry.id);
-      if (!mounted) return;
+      if (!mounted) return null;
       setState(() {
         _quarry = _quarry.copyWith(
           name: result.quarry.name,
           isActive: result.quarry.isActive,
         );
         _users = result.users;
+        _loadError = null;
       });
+      return null;
     } catch (error) {
-      if (!mounted) return;
-      setState(() => _loadError = friendlyErrorMessage(error));
+      if (!mounted) return null;
+      if (_users == null) {
+        setState(() => _loadError = friendlyErrorMessage(error));
+      }
+      return error;
+    }
+  }
+
+  /// Pull-to-refresh: keeps the users on a failure and shows ONE toast.
+  Future<void> _refresh() async {
+    final error = await _load();
+    if (error != null && mounted) {
+      ToastificationHelper.showError(context, friendlyErrorMessage(error));
     }
   }
 
@@ -164,7 +182,7 @@ class _QuarryDetailPageState extends State<QuarryDetailPage>
         label: const Text('Add user'),
       ),
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: _refresh,
         child: ListView(
           padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
           children: [
@@ -253,7 +271,9 @@ class _QuarryDetailPageState extends State<QuarryDetailPage>
   }
 
   List<Widget> _usersSection(AppThemeColors colors) {
-    if (_loadError != null) {
+    // The error is for "no users have loaded yet"; once there is a list, a
+    // failed reload leaves it alone (and a toast says why).
+    if (_users == null && _loadError != null) {
       return [
         EmptyState(
           icon: Icons.error_outline,

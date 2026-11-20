@@ -5,6 +5,7 @@ import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/image_helper.dart';
+import '../../../core/utils/refresh_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_controller.dart';
@@ -69,158 +70,166 @@ class ExpenseDetailPage extends StatelessWidget {
               ]
             : null,
       ),
-      body: ListView(
-        padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
-        children: [
-          // Header: category + total amount.
-          SectionCard(
-            child: Row(
-              children: [
-                Container(
-                  width: (Dimensions.radius15 * 3.466667),
-                  height: (Dimensions.radius15 * 3.466667),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(
-                      (Dimensions.radius15 * 0.933333),
-                    ),
-                  ),
-                  child: Icon(expense.category.icon, color: accent),
-                ),
-                SizedBox(width: (Dimensions.width10 * 1.4)),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        expense.category.label,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: (Dimensions.font16 * 1.0625),
-                          color: colors.textPrimary,
-                        ),
+      body: RefreshIndicator(
+        onRefresh: () => refreshRepository(context),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
+          children: [
+            // Header: category + total amount.
+            SectionCard(
+              child: Row(
+                children: [
+                  Container(
+                    width: (Dimensions.radius15 * 3.466667),
+                    height: (Dimensions.radius15 * 3.466667),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(
+                        (Dimensions.radius15 * 0.933333),
                       ),
-                      if (expense.title.isNotEmpty)
+                    ),
+                    child: Icon(expense.category.icon, color: accent),
+                  ),
+                  SizedBox(width: (Dimensions.width10 * 1.4)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          expense.title,
+                          expense.category.label,
                           style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: (Dimensions.font16 * 0.8125),
+                            fontWeight: FontWeight.w700,
+                            fontSize: (Dimensions.font16 * 1.0625),
+                            color: colors.textPrimary,
                           ),
                         ),
-                    ],
+                        if (expense.title.isNotEmpty)
+                          Text(
+                            expense.title,
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: (Dimensions.font16 * 0.8125),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                Text(
-                  Fmt.money(expense.amount),
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: (Dimensions.font20 * 0.95),
-                    color: colors.textPrimary,
+                  Text(
+                    Fmt.money(expense.amount),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: (Dimensions.font20 * 0.95),
+                      color: colors.textPrimary,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          SizedBox(height: (Dimensions.height10 * 1.2)),
+            SizedBox(height: (Dimensions.height10 * 1.2)),
 
-          // Breakdown.
-          SectionCard(
-            title: 'Details',
-            child: Column(
-              children: [
-                DetailRow(label: 'Category', value: expense.category.label),
-                if (expense.category.hourlyRated) ...[
-                  DetailRow(
-                    label: 'Hours',
-                    value: '${Fmt.qty(expense.hours)} hr',
-                  ),
-                  DetailRow(
-                    label: 'Rate / hr',
-                    value: Fmt.money(expense.hourlyRate),
-                  ),
-                ],
-                if (expense.isPadhaar && expense.quantity != null) ...[
-                  DetailRow(
-                    label: 'Quantity',
-                    value: Fmt.qty(expense.quantity!),
-                  ),
-                  DetailRow(
-                    label: 'Rate / unit',
-                    value: Fmt.money(expense.rate ?? 0),
-                  ),
-                ],
-                if (expense.isSalary) ...[
-                  DetailRow(label: 'Labour', value: _labourName(repo, expense)),
-                  DetailRow(
-                    label: 'Base salary',
-                    value: Fmt.money(expense.amount - _otPay(expense)),
-                  ),
-                  if (expense.otHours > 0) ...[
+            // Breakdown.
+            SectionCard(
+              title: 'Details',
+              child: Column(
+                children: [
+                  DetailRow(label: 'Category', value: expense.category.label),
+                  if (expense.category.hourlyRated) ...[
                     DetailRow(
-                      label: 'OT hours',
-                      value: '${Fmt.qty(expense.otHours)} hr',
+                      label: 'Hours',
+                      value: '${Fmt.qty(expense.hours)} hr',
                     ),
                     DetailRow(
-                      label: 'OT rate / hr',
+                      label: 'Rate / hr',
                       value: Fmt.money(expense.hourlyRate),
                     ),
+                  ],
+                  if (expense.isPadhaar && expense.quantity != null) ...[
                     DetailRow(
-                      label: 'OT pay',
-                      value: Fmt.money(_otPay(expense)),
+                      label: 'Quantity',
+                      value: Fmt.qty(expense.quantity!),
+                    ),
+                    DetailRow(
+                      label: 'Rate / unit',
+                      value: Fmt.money(expense.rate ?? 0),
                     ),
                   ],
-                ],
-                DetailRow(
-                  label: 'Amount',
-                  value: Fmt.money(expense.amount),
-                  bold: true,
-                ),
-                DetailRow(label: 'Date', value: Fmt.date(expense.spentAt)),
-                if (expense.notes.isNotEmpty)
-                  DetailRow(label: 'Notes', value: expense.notes),
-              ],
-            ),
-          ),
-          SizedBox(height: (Dimensions.height10 * 1.2)),
-
-          // Bill image.
-          SectionCard(
-            title: 'Bill photo',
-            child: expense.hasBillImage
-                ? InkWell(
-                    borderRadius: BorderRadius.circular(
-                      (Dimensions.radius15 * 0.8),
+                  if (expense.isSalary) ...[
+                    DetailRow(
+                      label: 'Labour',
+                      value: _labourName(repo, expense),
                     ),
-                    onTap: () => _openFullImage(context, expense.billImagePath),
-                    child: ClipRRect(
+                    DetailRow(
+                      label: 'Base salary',
+                      value: Fmt.money(expense.amount - _otPay(expense)),
+                    ),
+                    if (expense.otHours > 0) ...[
+                      DetailRow(
+                        label: 'OT hours',
+                        value: '${Fmt.qty(expense.otHours)} hr',
+                      ),
+                      DetailRow(
+                        label: 'OT rate / hr',
+                        value: Fmt.money(expense.hourlyRate),
+                      ),
+                      DetailRow(
+                        label: 'OT pay',
+                        value: Fmt.money(_otPay(expense)),
+                      ),
+                    ],
+                  ],
+                  DetailRow(
+                    label: 'Amount',
+                    value: Fmt.money(expense.amount),
+                    bold: true,
+                  ),
+                  DetailRow(label: 'Date', value: Fmt.date(expense.spentAt)),
+                  if (expense.notes.isNotEmpty)
+                    DetailRow(label: 'Notes', value: expense.notes),
+                ],
+              ),
+            ),
+            SizedBox(height: (Dimensions.height10 * 1.2)),
+
+            // Bill image.
+            SectionCard(
+              title: 'Bill photo',
+              child: expense.hasBillImage
+                  ? InkWell(
                       borderRadius: BorderRadius.circular(
                         (Dimensions.radius15 * 0.8),
                       ),
-                      child: ImageHelper.buildImage(
-                        expense.billImagePath,
-                        width: double.infinity,
-                        height: (Dimensions.height45 * 4),
-                        fit: BoxFit.cover,
+                      onTap: () =>
+                          _openFullImage(context, expense.billImagePath),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          (Dimensions.radius15 * 0.8),
+                        ),
+                        child: ImageHelper.buildImage(
+                          expense.billImagePath,
+                          width: double.infinity,
+                          height: (Dimensions.height45 * 4),
+                          fit: BoxFit.cover,
+                        ),
                       ),
+                    )
+                  : Row(
+                      children: [
+                        Icon(
+                          Icons.image_not_supported_outlined,
+                          color: colors.textTertiary,
+                        ),
+                        SizedBox(width: (Dimensions.width10 * 1.0)),
+                        Text(
+                          'No bill photo attached',
+                          style: TextStyle(color: colors.textSecondary),
+                        ),
+                      ],
                     ),
-                  )
-                : Row(
-                    children: [
-                      Icon(
-                        Icons.image_not_supported_outlined,
-                        color: colors.textTertiary,
-                      ),
-                      SizedBox(width: (Dimensions.width10 * 1.0)),
-                      Text(
-                        'No bill photo attached',
-                        style: TextStyle(color: colors.textSecondary),
-                      ),
-                    ],
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }

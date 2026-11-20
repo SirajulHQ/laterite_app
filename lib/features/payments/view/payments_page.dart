@@ -50,9 +50,8 @@ class _PaymentsPageState extends State<PaymentsPage> {
   String? _summaryError;
 
   /// Debounce for the search field: a reload per keystroke would also mean a
-  /// summary round-trip per keystroke, and a dropped reload (the controller
-  /// ignores [PagedListController.loadFirst] while a page is in flight) could
-  /// leave the list showing an earlier query's rows.
+  /// summary round-trip per keystroke. (The controller itself makes the latest
+  /// request win, so a fast typist cannot be left on an earlier query's rows.)
   Timer? _searchDebounce;
 
   @override
@@ -100,7 +99,15 @@ class _PaymentsPageState extends State<PaymentsPage> {
     super.dispose();
   }
 
-  Future<void> _loadSummary() async {
+  /// Reads the server total for the current filters. Returns the error if the
+  /// read failed (null on success or if the reply was no longer wanted), so a
+  /// caller can decide whether to tell the user.
+  ///
+  /// With [keepOnError] a failure leaves the total already on screen alone
+  /// instead of replacing it with "Total unavailable": right for a pull-to-
+  /// refresh of the same filters, wrong after a filter change (the old total
+  /// then belongs to different filters).
+  Future<Object?> _loadSummary({bool keepOnError = false}) async {
     final f = _filters;
     final repo = RepositoryScope.read(context);
     try {
@@ -111,21 +118,25 @@ class _PaymentsPageState extends State<PaymentsPage> {
         dateTo: f.dateRange?.end,
         searchQuery: f.searchQuery.trim().isEmpty ? null : f.searchQuery.trim(),
       );
-      if (!mounted) return;
+      if (!mounted) return null;
       // Ignore a reply that belongs to a filter set the user has already moved
       // on from, otherwise a slow response could overwrite a newer total.
-      if (f != _filters) return;
+      if (f != _filters) return null;
       setState(() {
         _summary = row;
         _summaryError = null;
       });
+      return null;
     } catch (error) {
-      if (!mounted) return;
-      if (f != _filters) return;
-      setState(() {
-        _summary = null;
-        _summaryError = friendlyErrorMessage(error);
-      });
+      if (!mounted) return null;
+      if (f != _filters) return null;
+      if (!keepOnError) {
+        setState(() {
+          _summary = null;
+          _summaryError = friendlyErrorMessage(error);
+        });
+      }
+      return error;
     }
   }
 
@@ -150,13 +161,23 @@ class _PaymentsPageState extends State<PaymentsPage> {
     await _loadSummary();
   }
 
+  /// Pull-to-refresh. Keeps the list and the total on a failure and shows ONE
+  /// toast: if the list fails there is no point reading the total as well.
   Future<void> _refresh() async {
     try {
-      await _reloadAll();
+      await _controller.refresh();
     } catch (error) {
       if (mounted) {
         ToastificationHelper.showError(context, friendlyErrorMessage(error));
       }
+      return;
+    }
+    final summaryError = await _loadSummary(keepOnError: true);
+    if (summaryError != null && mounted) {
+      ToastificationHelper.showError(
+        context,
+        friendlyErrorMessage(summaryError),
+      );
     }
   }
 
@@ -315,22 +336,25 @@ class _PaymentsPageState extends State<PaymentsPage> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    // First load failed — error with retry.
+    // First load failed — error with retry, and pullable like everything else.
     if (c.items.isEmpty && c.error != null) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          SizedBox(height: (Dimensions.height10 * 4)),
-          EmptyState(
-            icon: Icons.error_outline,
-            title: 'Could not load',
-            message: c.error,
-            action: ElevatedButton(
-              onPressed: c.retry,
-              child: const Text('Retry'),
+      return RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            SizedBox(height: (Dimensions.height10 * 4)),
+            EmptyState(
+              icon: Icons.error_outline,
+              title: 'Could not load',
+              message: c.error,
+              action: ElevatedButton(
+                onPressed: c.retry,
+                child: const Text('Retry'),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
 

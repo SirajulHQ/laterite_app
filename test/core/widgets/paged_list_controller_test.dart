@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laterite_app/core/widgets/paged_list_controller.dart';
 
@@ -332,6 +334,300 @@ void main() {
       expect(notifyCount, countBeforeDispose);
     });
   });
+
+  group('PagedListController: the latest request wins', () {
+    PagedListController<_Item> build(_ControlledFetcher f) =>
+        PagedListController<_Item>(fetch: f.fetch, idOf: (i) => i.id);
+
+    List<_Item> items(String prefix, int n) =>
+        List.generate(n, (i) => _Item('$prefix$i'));
+
+    test('a loadFirst while another is running is not dropped', () async {
+      final f = _ControlledFetcher();
+      final c = build(f);
+
+      final first = c.loadFirst();
+      final second = c.loadFirst();
+      expect(f.calls, hasLength(2), reason: 'the second request really ran');
+
+      f.calls[1].complete(items('b', 2));
+      await second;
+      f.calls[0].complete(items('a', 2));
+      await first;
+
+      expect(c.items.map((i) => i.id), ['b0', 'b1']);
+      expect(c.isLoading, isFalse);
+      expect(c.isLoadingFirst, isFalse);
+      c.dispose();
+    });
+
+    test('an older reply that arrives first is discarded, not shown', () async {
+      final f = _ControlledFetcher();
+      final c = build(f);
+
+      final first = c.loadFirst();
+      final second = c.loadFirst();
+
+      f.calls[0].complete(items('a', 2));
+      await first;
+      // The newer request is still in flight, so the old rows must not appear
+      // and the list must still read as "loading".
+      expect(c.items, isEmpty);
+      expect(c.isLoadingFirst, isTrue);
+
+      f.calls[1].complete(items('b', 3));
+      await second;
+      expect(c.items.map((i) => i.id), ['b0', 'b1', 'b2']);
+      expect(c.isLoadingFirst, isFalse);
+      c.dispose();
+    });
+
+    test('a fast typist: five rapid reloads, replies in any order, end on '
+        'the last one', () async {
+      final f = _ControlledFetcher();
+      final c = build(f);
+
+      final futures = [for (var i = 0; i < 5; i++) c.loadFirst()];
+      expect(f.calls, hasLength(5));
+
+      for (final i in [2, 0, 4, 1, 3]) {
+        f.calls[i].complete(items('r$i-', 1));
+      }
+      await Future.wait(futures);
+
+      expect(c.items.map((i) => i.id), ['r4-0']);
+      expect(c.isLoading, isFalse);
+      c.dispose();
+    });
+
+    test('a loadFirst discards an in-flight loadMore, whichever replies '
+        'first', () async {
+      for (final moreRepliesFirst in [true, false]) {
+        final f = _ControlledFetcher();
+        final c = build(f);
+
+        // A full first page, so there is a next page to load.
+        final initial = c.loadFirst();
+        f.calls[0].complete(items('p0-', kPageSize + 1));
+        await initial;
+        expect(c.hasMore, isTrue);
+
+        final more = c.loadMore();
+        expect(f.calls, hasLength(2));
+        expect(f.calls[1].offset, kPageSize);
+
+        // The filter changes while that page is still loading.
+        final reload = c.loadFirst();
+        expect(f.calls, hasLength(3));
+
+        if (moreRepliesFirst) {
+          f.calls[1].complete(items('late-', 4));
+          await more;
+          f.calls[2].complete(items('new-', 2));
+          await reload;
+        } else {
+          f.calls[2].complete(items('new-', 2));
+          await reload;
+          f.calls[1].complete(items('late-', 4));
+          await more;
+        }
+
+        expect(
+          c.items.map((i) => i.id),
+          ['new-0', 'new-1'],
+          reason:
+              'the old filter\'s page was not appended (moreRepliesFirst: '
+              '$moreRepliesFirst)',
+        );
+        expect(c.hasMore, isFalse);
+        expect(c.isLoading, isFalse);
+        c.dispose();
+      }
+    });
+
+    test('a stale failure does not set an error on the newer list', () async {
+      final f = _ControlledFetcher();
+      final c = build(f);
+
+      final first = c.loadFirst();
+      final second = c.loadFirst();
+
+      f.calls[0].fail(StateError('old request failed'));
+      await first;
+      expect(c.error, isNull);
+      expect(c.isLoadingFirst, isTrue);
+
+      f.calls[1].complete(items('b', 1));
+      await second;
+      expect(c.error, isNull);
+      expect(c.items.map((i) => i.id), ['b0']);
+      c.dispose();
+    });
+  });
+
+  group('PagedListController.refresh', () {
+    PagedListController<_Item> build(_ControlledFetcher f) =>
+        PagedListController<_Item>(fetch: f.fetch, idOf: (i) => i.id);
+
+    List<_Item> items(String prefix, int n) =>
+        List.generate(n, (i) => _Item('$prefix$i'));
+
+    /// Loads a full first page, then a second one of 5, leaving 25 rows.
+    Future<PagedListController<_Item>> loaded25(_ControlledFetcher f) async {
+      final c = build(f);
+      final first = c.loadFirst();
+      f.calls[0].complete(items('p0-', kPageSize + 1));
+      await first;
+      final more = c.loadMore();
+      f.calls[1].complete(items('p1-', 5));
+      await more;
+      expect(c.items, hasLength(25));
+      return c;
+    }
+
+    test('replaces the list with page 0 and resets paging on success', () async {
+      final f = _ControlledFetcher();
+      final c = await loaded25(f);
+
+      final refresh = c.refresh();
+      f.calls[2].complete(items('fresh-', 3));
+      await refresh;
+
+      expect(c.items.map((i) => i.id), ['fresh-0', 'fresh-1', 'fresh-2']);
+      expect(c.hasMore, isFalse);
+      expect(c.error, isNull);
+
+      // Paging restarted from the top: with a full page, the next loadMore asks
+      // for offset == the rows now held.
+      final full = c.refresh();
+      f.calls[3].complete(items('again-', kPageSize + 1));
+      await full;
+      expect(c.hasMore, isTrue);
+      final more = c.loadMore();
+      expect(f.calls[4].offset, kPageSize);
+      f.calls[4].complete(const []);
+      await more;
+      c.dispose();
+    });
+
+    test('on failure it throws and changes nothing', () async {
+      final f = _ControlledFetcher();
+      final c = await loaded25(f);
+      final before = c.items.map((i) => i.id).toList();
+
+      final refresh = c.refresh();
+      f.calls[2].fail(StateError('network down'));
+      await expectLater(refresh, throwsA(isA<StateError>()));
+
+      expect(c.items.map((i) => i.id), before, reason: 'the list is kept');
+      expect(c.hasMore, isFalse, reason: 'the end-of-list flag is kept');
+      expect(c.error, isNull, reason: 'a failed refresh is not a page error');
+      expect(c.isLoading, isFalse);
+
+      // ...and the controller is usable afterwards.
+      final again = c.refresh();
+      f.calls[3].complete(items('ok-', 2));
+      await again;
+      expect(c.items.map((i) => i.id), ['ok-0', 'ok-1']);
+      c.dispose();
+    });
+
+    test('keeps the list on screen while it fetches, without showing the '
+        'bottom spinner', () async {
+      final f = _ControlledFetcher();
+      final c = await loaded25(f);
+
+      final refresh = c.refresh();
+      expect(c.items, hasLength(25), reason: 'nothing is cleared up front');
+      expect(c.isLoading, isFalse, reason: 'no second spinner');
+      expect(c.isLoadingFirst, isFalse);
+
+      f.calls[2].complete(items('x', 1));
+      await refresh;
+      c.dispose();
+    });
+
+    test('blocks loadMore while it is running', () async {
+      final f = _ControlledFetcher();
+      final c = build(f);
+      final first = c.loadFirst();
+      f.calls[0].complete(items('p0-', kPageSize + 1));
+      await first;
+
+      final refresh = c.refresh();
+      expect(f.calls, hasLength(2));
+      await c.loadMore();
+      expect(f.calls, hasLength(2), reason: 'loadMore did not fire a request');
+
+      f.calls[1].complete(items('r', 2));
+      await refresh;
+      c.dispose();
+    });
+
+    test('is superseded by a loadFirst: its reply is discarded and a stale '
+        'failure does not throw', () async {
+      final f = _ControlledFetcher();
+      final c = await loaded25(f);
+
+      final refresh = c.refresh();
+      final reload = c.loadFirst();
+      expect(f.calls, hasLength(4));
+
+      f.calls[2].fail(StateError('stale refresh failed'));
+      await refresh; // completes normally: nothing for the user to be told
+      f.calls[3].complete(items('filtered-', 2));
+      await reload;
+
+      expect(c.items.map((i) => i.id), ['filtered-0', 'filtered-1']);
+      expect(c.error, isNull);
+      c.dispose();
+    });
+
+    test(
+      'a refresh reply that lands after a newer loadFirst is not shown',
+      () async {
+        final f = _ControlledFetcher();
+        final c = await loaded25(f);
+
+        final refresh = c.refresh();
+        final reload = c.loadFirst();
+
+        f.calls[3].complete(items('filtered-', 2));
+        await reload;
+        f.calls[2].complete(items('stale-', 9));
+        await refresh;
+
+        expect(c.items.map((i) => i.id), ['filtered-0', 'filtered-1']);
+        c.dispose();
+      },
+    );
+
+    test('does nothing while a loadFirst is running', () async {
+      final f = _ControlledFetcher();
+      final c = build(f);
+
+      final first = c.loadFirst();
+      await c.refresh(); // returns at once, no request, no throw
+      expect(f.calls, hasLength(1));
+
+      f.calls[0].complete(items('a', 2));
+      await first;
+      expect(c.items.map((i) => i.id), ['a0', 'a1']);
+      c.dispose();
+    });
+
+    test('de-duplicates by id like any other page', () async {
+      final f = _ControlledFetcher();
+      final c = await loaded25(f);
+
+      final refresh = c.refresh();
+      f.calls[2].complete([_Item('same'), _Item('same'), _Item('other')]);
+      await refresh;
+
+      expect(c.items.map((i) => i.id), ['same', 'other']);
+      c.dispose();
+    });
+  });
 }
 
 // ── Test doubles ─────────────────────────────────────────────────────────────
@@ -339,6 +635,28 @@ void main() {
 class _Item {
   _Item(this.id);
   final String id;
+}
+
+/// A fetch whose replies the test completes by hand, in any order, so it can
+/// control exactly which request answers first.
+class _ControlledFetcher {
+  final List<_PendingFetch> calls = [];
+
+  Future<List<_Item>> fetch({required int offset, required int limit}) {
+    final pending = _PendingFetch(offset);
+    calls.add(pending);
+    return pending._completer.future;
+  }
+}
+
+class _PendingFetch {
+  _PendingFetch(this.offset);
+
+  final int offset;
+  final Completer<List<_Item>> _completer = Completer<List<_Item>>();
+
+  void complete(List<_Item> rows) => _completer.complete(rows);
+  void fail(Object error) => _completer.completeError(error);
 }
 
 class _MockFetcher {

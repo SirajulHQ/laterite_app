@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/controller/auth_scope.dart';
 import '../../auth/model/permissions.dart';
@@ -52,15 +53,35 @@ class _AdminShellPageState extends State<AdminShellPage>
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() => _loadError = null);
+  /// Loads the quarry list. Returns the error if it failed (null on success),
+  /// so a caller can decide whether to tell the user.
+  ///
+  /// A failure only turns into the full-screen error state when there is
+  /// nothing on screen yet; a list that is already showing is kept. (It used
+  /// to be replaced by the error.)
+  Future<Object?> _load() async {
     try {
       final quarries = await _api.listQuarries();
-      if (!mounted) return;
-      setState(() => _quarries = quarries);
+      if (!mounted) return null;
+      setState(() {
+        _quarries = quarries;
+        _loadError = null;
+      });
+      return null;
     } catch (error) {
-      if (!mounted) return;
-      setState(() => _loadError = friendlyErrorMessage(error));
+      if (!mounted) return null;
+      if (_quarries == null) {
+        setState(() => _loadError = friendlyErrorMessage(error));
+      }
+      return error;
+    }
+  }
+
+  /// Pull-to-refresh: keeps the list on a failure and shows ONE toast.
+  Future<void> _refresh() async {
+    final error = await _load();
+    if (error != null && mounted) {
+      ToastificationHelper.showError(context, friendlyErrorMessage(error));
     }
   }
 
@@ -140,13 +161,15 @@ class _AdminShellPageState extends State<AdminShellPage>
         icon: const Icon(Icons.add),
         label: const Text('New quarry'),
       ),
-      body: RefreshIndicator(onRefresh: _load, child: _buildBody()),
+      body: RefreshIndicator(onRefresh: _refresh, child: _buildBody()),
     );
   }
 
   Widget _buildBody() {
     final quarries = _quarries;
-    if (_loadError != null) {
+    // The error state is for "nothing has loaded yet"; once there is a list, a
+    // failed reload leaves it alone (and a toast says why).
+    if (quarries == null && _loadError != null) {
       return ListView(
         children: [
           SizedBox(height: (Dimensions.height10 * 4)),

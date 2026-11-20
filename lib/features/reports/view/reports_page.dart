@@ -29,14 +29,26 @@ class _ReportsPageState extends State<ReportsPage> {
   String? _error;
   bool _loading = false;
 
+  /// Bumped by every [_fetchDay]; a reply whose number is no longer the latest
+  /// is stale and is discarded.
+  int _requestSeq = 0;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _fetchDay(_day);
   }
 
-  Future<void> _fetchDay(DateTime day) async {
-    if (_loading) return;
+  /// Loads the report for [day]. Returns the error if it failed (null on
+  /// success, or if a newer request has taken over), so a pull-to-refresh can
+  /// tell the user while the quiet reloads ignore it. The figures already on
+  /// screen are kept when a reload fails.
+  ///
+  /// The latest request wins: picking another date while one is still loading
+  /// used to be dropped, leaving the screen on the previous day's figures.
+  /// Now the newer request starts at once and the older reply is discarded.
+  Future<Object?> _fetchDay(DateTime day) async {
+    final seq = ++_requestSeq;
     setState(() {
       _loading = true;
       _error = null;
@@ -47,18 +59,29 @@ class _ReportsPageState extends State<ReportsPage> {
         repo.fetchDailySummary(day),
         repo.fetchProductBreakdown(day),
       ]);
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return null;
       setState(() {
         _summary = results[0] as Map<String, dynamic>;
         _products = results[1] as List<Map<String, dynamic>>;
         _loading = false;
       });
+      return null;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return null;
       setState(() {
         _loading = false;
         _error = friendlyErrorMessage(e);
       });
+      return e;
+    }
+  }
+
+  /// Pull-to-refresh: keeps the figures on screen on a failure and shows ONE
+  /// toast.
+  Future<void> _refresh() async {
+    final error = await _fetchDay(_day);
+    if (error != null && mounted) {
+      ToastificationHelper.showError(context, friendlyErrorMessage(error));
     }
   }
 
@@ -87,18 +110,7 @@ class _ReportsPageState extends State<ReportsPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Daily Report')),
       body: RefreshIndicator(
-        onRefresh: () async {
-          try {
-            await _fetchDay(_day);
-          } catch (error) {
-            if (context.mounted) {
-              ToastificationHelper.showError(
-                context,
-                friendlyErrorMessage(error),
-              );
-            }
-          }
-        },
+        onRefresh: _refresh,
         child: _loading && _summary == null
             ? const Center(child: CircularProgressIndicator())
             : _error != null && _summary == null

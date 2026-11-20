@@ -55,16 +55,37 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() => _loadError = null);
+  /// Loads the list. Returns the error if it failed (null on success), so a
+  /// caller can decide whether to tell the user.
+  ///
+  /// A failure only turns into the full-screen error state when there is
+  /// nothing on screen yet; if a list is already showing it is kept, and the
+  /// caller decides about a toast. (It used to replace the list with the error.)
+  Future<Object?> _load() async {
     try {
-      final entries = await RepositoryScope.read(context)
-          .fetchRecentlyDeleted();
-      if (!mounted) return;
-      setState(() => _entries = entries);
+      final entries = await RepositoryScope.read(
+        context,
+      ).fetchRecentlyDeleted();
+      if (!mounted) return null;
+      setState(() {
+        _entries = entries;
+        _loadError = null;
+      });
+      return null;
     } catch (error) {
-      if (!mounted) return;
-      setState(() => _loadError = friendlyErrorMessage(error));
+      if (!mounted) return null;
+      if (_entries == null) {
+        setState(() => _loadError = friendlyErrorMessage(error));
+      }
+      return error;
+    }
+  }
+
+  /// Pull-to-refresh: keeps the list on a failure and shows ONE toast.
+  Future<void> _refresh() async {
+    final error = await _load();
+    if (error != null && mounted) {
+      ToastificationHelper.showError(context, friendlyErrorMessage(error));
     }
   }
 
@@ -85,6 +106,17 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
       ).restoreEntity(entry.entity, entry.recordId);
       if (!mounted) return;
       ToastificationHelper.showSuccess(context, 'Restored "${entry.label}"');
+      // The server has confirmed the restore, so the row no longer belongs in
+      // this list. Take it out now: if the reload below fails, the list must
+      // not go on showing something that has already been restored.
+      setState(() {
+        _entries = _entries
+            ?.where(
+              (e) =>
+                  !(e.entity == entry.entity && e.recordId == entry.recordId),
+            )
+            .toList();
+      });
       await _load();
     } catch (error) {
       if (mounted) {
@@ -113,7 +145,7 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
       child: Scaffold(
         appBar: AppBar(title: const Text('Recently Deleted')),
         body: RefreshIndicator(
-          onRefresh: _load,
+          onRefresh: _refresh,
           child: _buildBody(colors, filtered),
         ),
       ),
@@ -121,7 +153,9 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
   }
 
   Widget _buildBody(AppThemeColors colors, List<DeletedEntry>? filtered) {
-    if (_loadError != null) {
+    // The error state is for "nothing has loaded yet". Once there is a list,
+    // a failed reload leaves it alone (and a toast says why).
+    if (filtered == null && _loadError != null) {
       return ListView(
         children: [
           SizedBox(height: (Dimensions.height10 * 4)),

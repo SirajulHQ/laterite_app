@@ -21,7 +21,7 @@ class RemoteDataSource implements QuarryDataSource {
   // Endpoint paths — adjust to match the real backend when available.
   static const _products = '/products';
   static const _customers = '/customers';
-  static const _trucks = '/trucks';
+  static const _trucks = '/trucks'; 
   static const _loads = '/loads';
   static const _payments = '/payments';
   static const _expenses = '/expenses';

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
+import '../../../core/utils/coalescer.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
@@ -30,9 +33,36 @@ class SalesHistoryPage extends StatefulWidget {
 }
 
 class _SalesHistoryPageState extends State<SalesHistoryPage> {
+  /// How long the search field waits after the last keystroke before it
+  /// reloads, so a typist triggers one request, not one per letter.
+  static const _searchDebounceDelay = Duration(milliseconds: 300);
+
+  /// A save usually notifies the repository more than once in quick
+  /// succession (the write, then a re-read of its payments). Everything inside
+  /// this window collapses into ONE background refresh.
+  static const _repoChangeWindow = Duration(seconds: 1);
+
   late PagedListController<LoadEntry> _controller;
   LoadsFilters _filters = const LoadsFilters();
   final _scrollController = ScrollController();
+  Timer? _searchDebounce;
+
+  /// This page is a tab, so it stays alive underneath every other screen. A
+  /// load, payment or restore made anywhere else would leave it stale, and the
+  /// screen that made the change cannot reach back here to say so. So the page
+  /// listens to the repository (which notifies after every write and restore)
+  /// and refreshes itself quietly, see [_onRepositoryChanged].
+  QuarryRepository? _repository;
+  late final Coalescer _backgroundRefresh = Coalescer(
+    window: _repoChangeWindow,
+    onFire: _runBackgroundRefresh,
+  );
+
+  /// [PagedListController.generation] as of the latest repository change. If
+  /// the generation has moved by the time the coalescing window closes, a
+  /// [PagedListController.loadFirst] started after the change and already read
+  /// the new data, so there is nothing left to refresh.
+  int _generationAtLastChange = 0;
 
   @override
   void didChangeDependencies() {
@@ -43,6 +73,8 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
       _controllerInitialised = true;
       _controller = _buildController();
       _controller.loadFirst();
+      _repository = RepositoryScope.read(context)
+        ..addListener(_onRepositoryChanged);
     }
   }
 
@@ -108,14 +140,68 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _backgroundRefresh.dispose();
+    _repository?.removeListener(_onRepositoryChanged);
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   void _applyFilters(LoadsFilters filters) {
+    if (filters == _filters) return;
     setState(() => _filters = filters);
+    // Supersedes any load still in flight (see PagedListController), so the
+    // list always ends up matching the filters on screen.
     _controller.loadFirst();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(_searchDebounceDelay, () {
+      if (!mounted) return;
+      _applyFilters(_filters.copyWith(searchQuery: value));
+    });
+  }
+
+  /// The repository changed (a load, payment, expense or restore was saved
+  /// somewhere). Start, or join, a coalescing window; one background refresh
+  /// follows when it closes.
+  void _onRepositoryChanged() {
+    _generationAtLastChange = _controller.generation;
+    _backgroundRefresh.trigger();
+  }
+
+  void _runBackgroundRefresh() {
+    if (!mounted) return;
+
+    // A loadFirst started after the change, so it already read the new data
+    // (this is the "skip while a user-driven load is running" case).
+    if (_controller.generation != _generationAtLastChange) return;
+
+    // A page load that began BEFORE the change is still running (a scroll to
+    // the next page, say). It may not include the change, and a refresh now
+    // would knock it aside, so wait for it and look again: still one refresh.
+    if (_controller.isLoading) {
+      _backgroundRefresh.trigger();
+      return;
+    }
+
+    // Quiet by design: no spinner, no toast, and the list stays as it is if
+    // this fails. It reads only; it never writes to the repository, so it
+    // cannot cause another notification and cannot trigger itself.
+    unawaited(_controller.refresh().catchError((Object _) {}));
+  }
+
+  /// Pull-to-refresh: keeps the list on failure and shows ONE toast.
+  Future<void> _refresh() async {
+    try {
+      await _controller.refresh();
+    } catch (error) {
+      if (mounted) {
+        ToastificationHelper.showError(context, friendlyErrorMessage(error));
+      }
+    }
   }
 
   @override
@@ -165,7 +251,7 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
               hintText: 'Search customer, truck, product, challan',
               prefixIcon: Icon(Icons.search),
             ),
-            onChanged: (v) => _applyFilters(_filters.copyWith(searchQuery: v)),
+            onChanged: _onSearchChanged,
           ),
         ),
 
@@ -221,20 +307,23 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
 
     // First load failed — error with retry.
     if (c.items.isEmpty && c.error != null) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          SizedBox(height: (Dimensions.height10 * 4)),
-          EmptyState(
-            icon: Icons.error_outline,
-            title: 'Could not load',
-            message: c.error,
-            action: ElevatedButton(
-              onPressed: c.retry,
-              child: const Text('Retry'),
+      return RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            SizedBox(height: (Dimensions.height10 * 4)),
+            EmptyState(
+              icon: Icons.error_outline,
+              title: 'Could not load',
+              message: c.error,
+              action: ElevatedButton(
+                onPressed: c.retry,
+                child: const Text('Retry'),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
 
@@ -306,16 +395,6 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
         ),
       ),
     );
-  }
-
-  Future<void> _refresh() async {
-    try {
-      await _controller.loadFirst();
-    } catch (error) {
-      if (mounted) {
-        ToastificationHelper.showError(context, friendlyErrorMessage(error));
-      }
-    }
   }
 
   Future<void> _openFilterSheet(

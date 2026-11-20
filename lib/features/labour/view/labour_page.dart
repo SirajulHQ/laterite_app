@@ -23,6 +23,18 @@ class LabourPage extends StatefulWidget {
 class _LabourPageState extends State<LabourPage> {
   String _query = '';
 
+  /// Pull-to-refresh. A failed reload keeps the list on screen (the repository
+  /// only swaps its data in once everything has been read) and shows ONE toast.
+  Future<void> _refresh() async {
+    try {
+      await RepositoryScope.read(context).refresh();
+    } catch (error) {
+      if (mounted) {
+        ToastificationHelper.showError(context, friendlyErrorMessage(error));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
@@ -53,18 +65,7 @@ class _LabourPageState extends State<LabourPage> {
             ),
       body: repo.labour.isEmpty
           ? RefreshIndicator(
-              onRefresh: () async {
-                try {
-                  await RepositoryScope.read(context).refresh();
-                } catch (error) {
-                  if (context.mounted) {
-                    ToastificationHelper.showError(
-                      context,
-                      friendlyErrorMessage(error),
-                    );
-                  }
-                }
-              },
+              onRefresh: _refresh,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: [
@@ -156,25 +157,23 @@ class _LabourPageState extends State<LabourPage> {
                 ),
                 Expanded(
                   child: labour.isEmpty
-                      ? Center(
-                          child: Text(
-                            'No matches',
-                            style: TextStyle(color: colors.textSecondary),
+                      ? RefreshIndicator(
+                          onRefresh: _refresh,
+                          child: ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: [
+                              SizedBox(height: (Dimensions.height10 * 4)),
+                              Center(
+                                child: Text(
+                                  'No matches',
+                                  style: TextStyle(color: colors.textSecondary),
+                                ),
+                              ),
+                            ],
                           ),
                         )
                       : RefreshIndicator(
-                          onRefresh: () async {
-                            try {
-                              await RepositoryScope.read(context).refresh();
-                            } catch (error) {
-                              if (context.mounted) {
-                                ToastificationHelper.showError(
-                                  context,
-                                  friendlyErrorMessage(error),
-                                );
-                              }
-                            }
-                          },
+                          onRefresh: _refresh,
                           child: ListView.separated(
                             padding: EdgeInsets.fromLTRB(
                               (Dimensions.width10 * 1.6),

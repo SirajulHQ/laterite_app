@@ -40,14 +40,26 @@ class _DashboardPageState extends State<DashboardPage> {
   String? _error;
   bool _loading = false;
 
+  /// Bumped by every [_loadData]; a reply whose number is no longer the latest
+  /// is stale and is discarded.
+  int _requestSeq = 0;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _loadData();
   }
 
-  Future<void> _loadData() async {
-    if (_loading) return;
+  /// Loads every dashboard figure. Returns the error if it failed (null on
+  /// success, or if a newer request has taken over), so a pull-to-refresh can
+  /// tell the user, while the quiet reloads that follow every repository
+  /// change ignore it. Figures already on screen are kept when a reload fails.
+  ///
+  /// The latest request wins: a call while one is running is NOT dropped (that
+  /// used to leave the dashboard on figures from before a change). It starts at
+  /// once, and the older reply is thrown away when it arrives.
+  Future<Object?> _loadData() async {
+    final seq = ++_requestSeq;
     setState(() {
       _loading = true;
       _error = null;
@@ -61,7 +73,7 @@ class _DashboardPageState extends State<DashboardPage> {
         repo.fetchSalesTrend(7),
         repo.fetchDashboardTotals(),
       ]);
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return null;
       setState(() {
         _summary = results[0] as Map<String, dynamic>;
         _productBreakdown = results[1] as List<Map<String, dynamic>>;
@@ -73,12 +85,23 @@ class _DashboardPageState extends State<DashboardPage> {
         _totals = results[3] as Map<String, dynamic>;
         _loading = false;
       });
+      return null;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return null;
       setState(() {
         _loading = false;
         _error = friendlyErrorMessage(e);
       });
+      return e;
+    }
+  }
+
+  /// Pull-to-refresh: keeps the figures on screen on a failure and shows ONE
+  /// toast.
+  Future<void> _refresh() async {
+    final error = await _loadData();
+    if (error != null && mounted) {
+      ToastificationHelper.showError(context, friendlyErrorMessage(error));
     }
   }
 
@@ -125,18 +148,7 @@ class _DashboardPageState extends State<DashboardPage> {
             )
           : null,
       body: RefreshIndicator(
-        onRefresh: () async {
-          try {
-            await _loadData();
-          } catch (error) {
-            if (context.mounted) {
-              ToastificationHelper.showError(
-                context,
-                friendlyErrorMessage(error),
-              );
-            }
-          }
-        },
+        onRefresh: _refresh,
         child: _loading && _summary == null
             ? const Center(child: CircularProgressIndicator())
             : _error != null && _summary == null

@@ -4,6 +4,7 @@ import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
@@ -38,6 +39,17 @@ class _ActivityLogPageState extends State<ActivityLogPage>
 
   bool _loadStarted = false;
   bool _loading = false;
+
+  /// True while a pull-to-refresh is fetching page 0. Not shown anywhere (the
+  /// pull indicator is the spinner); it only stops "Load more" from starting a
+  /// second request on top of it.
+  bool _refreshing = false;
+
+  /// Bumped by anything that supersedes the requests before it (a filter
+  /// change, a pull-to-refresh). A reply carrying an older number is stale and
+  /// is discarded, so rows fetched for the old filter can never be appended to
+  /// the new list.
+  int _requestSeq = 0;
   bool _hasMore = true;
   int _offset = 0;
   String? _loadError;
@@ -61,7 +73,8 @@ class _ActivityLogPageState extends State<ActivityLogPage>
   }
 
   Future<void> _loadMore() async {
-    if (_loading || !_hasMore) return;
+    if (_loading || _refreshing || !_hasMore) return;
+    final seq = _requestSeq;
     setState(() {
       _loading = true;
       _loadError = null;
@@ -73,21 +86,17 @@ class _ActivityLogPageState extends State<ActivityLogPage>
         tableName: _tableFilter,
         actorId: _actorIdFilter,
       );
-      if (!mounted) return;
+      // Superseded while it was loading (the filter changed): stale, drop it.
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _entries.addAll(page);
         _offset += page.length;
         _hasMore = page.length == _pageSize;
         _loading = false;
-        for (final entry in page) {
-          final id = entry.actorId;
-          if (id != null && entry.actorName.isNotEmpty) {
-            _knownActors[id] = entry.actorName;
-          }
-        }
+        _rememberActors(page);
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _loading = false;
         _loadError = friendlyErrorMessage(error);
@@ -95,14 +104,63 @@ class _ActivityLogPageState extends State<ActivityLogPage>
     }
   }
 
+  void _rememberActors(List<AuditLogEntry> page) {
+    for (final entry in page) {
+      final id = entry.actorId;
+      if (id != null && entry.actorName.isNotEmpty) {
+        _knownActors[id] = entry.actorName;
+      }
+    }
+  }
+
+  /// A filter changed: start again from the top. Anything still in flight for
+  /// the old filter is superseded (not waited for, and not allowed to land).
   void _resetAndReload() {
+    _requestSeq++;
     setState(() {
       _entries.clear();
       _offset = 0;
       _hasMore = true;
       _loadError = null;
+      _loading = false;
+      _refreshing = false;
     });
     _loadMore();
+  }
+
+  /// Pull-to-refresh. Fetches the first page with the current filters and
+  /// swaps it in only if that succeeds; on failure the list stays exactly as it
+  /// is and ONE toast says why. (It used to clear the list first, return before
+  /// the fetch finished, and never tell the user anything.)
+  Future<void> _refresh() async {
+    final seq = ++_requestSeq; // supersedes a page that is still loading
+    setState(() {
+      _loading = false;
+      _refreshing = true;
+    });
+    try {
+      final page = await RepositoryScope.read(context).fetchAuditLog(
+        limit: _pageSize,
+        offset: 0,
+        tableName: _tableFilter,
+        actorId: _actorIdFilter,
+      );
+      if (!mounted || seq != _requestSeq) return;
+      setState(() {
+        _entries
+          ..clear()
+          ..addAll(page);
+        _offset = page.length;
+        _hasMore = page.length == _pageSize;
+        _loadError = null;
+        _refreshing = false;
+        _rememberActors(page);
+      });
+    } catch (error) {
+      if (!mounted || seq != _requestSeq) return;
+      setState(() => _refreshing = false);
+      ToastificationHelper.showError(context, friendlyErrorMessage(error));
+    }
   }
 
   @override
@@ -110,7 +168,7 @@ class _ActivityLogPageState extends State<ActivityLogPage>
     return Scaffold(
       appBar: AppBar(title: const Text('Activity Log')),
       body: RefreshIndicator(
-        onRefresh: () async => _resetAndReload(),
+        onRefresh: _refresh,
         child: Column(
           children: [
             _filterRow(),
