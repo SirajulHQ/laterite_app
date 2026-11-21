@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(49);
+select plan(54);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -607,6 +607,58 @@ select is(
      and grantee = 'anon'),
   0,
   'anon cannot call customer_ledger()'
+);
+
+
+-- ── v_truck_stats (0025) ────────────────────────────────────────────────────
+-- security_invoker on every view is already asserted for all views above; these
+-- pin down this one view's shape and grants.
+select is(
+  (select count(*)::int
+   from pg_class c
+   join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public'
+     and c.relname = 'v_truck_stats'
+     and c.relkind = 'v'),
+  1,
+  'v_truck_stats exists as a view'
+);
+
+select set_eq(
+  $$select column_name::text from information_schema.columns
+    where table_schema = 'public' and table_name = 'v_truck_stats'$$,
+  array['quarry_id', 'truck_id', 'load_count', 'total_sales'],
+  'v_truck_stats exposes exactly quarry_id, truck_id, load_count and total_sales'
+);
+
+select set_eq(
+  $$select privilege_type::text from information_schema.table_privileges
+    where table_schema = 'public' and table_name = 'v_truck_stats'
+      and grantee = 'authenticated'$$,
+  array['SELECT'],
+  'authenticated holds nothing but SELECT on v_truck_stats'
+);
+
+select is(
+  (select count(*)::int from information_schema.table_privileges
+   where table_schema = 'public' and table_name = 'v_truck_stats'
+     and grantee = 'anon'),
+  0,
+  'anon has no privilege on v_truck_stats'
+);
+
+
+-- ── quarry_dashboard() result shape (0026) ──────────────────────────────────
+-- Installed app builds read this result by column name. The first five columns
+-- must therefore never change name, type or order; new columns may only be
+-- appended. This pins the whole result type, so changing any of it fails here.
+select is(
+  (select pg_get_function_result(p.oid)
+   from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'quarry_dashboard'),
+  'TABLE(total_outstanding numeric, total_expenses numeric, total_labour_pay numeric, total_loads bigint, total_sales numeric, overdue_customers bigint)',
+  'quarry_dashboard() keeps its five original columns in order and appends overdue_customers'
 );
 
 

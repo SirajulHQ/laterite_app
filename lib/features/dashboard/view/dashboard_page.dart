@@ -5,6 +5,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/startup_probe.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/model/permissions.dart';
@@ -85,6 +86,7 @@ class _DashboardPageState extends State<DashboardPage> {
         _totals = results[3] as Map<String, dynamic>;
         _loading = false;
       });
+      StartupProbe.mark('dashboard first data');
       return null;
     } catch (e) {
       if (!mounted || seq != _requestSeq) return null;

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/data/quarry_data_source.dart';
+import '../../../core/utils/startup_probe.dart';
 import '../../activity_log/model/audit_log_entry.dart';
 import '../../customers/model/customer.dart';
 import '../../customers/model/ledger_entry.dart';
@@ -91,6 +92,7 @@ class QuarryRepository extends ChangeNotifier {
   }
 
   Future<void> init() async {
+    StartupProbe.begin();
     await _dataSource.initialize();
     // The app no longer ships demo/seed data. Installs created by an earlier
     // version may still have sample records persisted, so clear them exactly
@@ -104,7 +106,7 @@ class QuarryRepository extends ChangeNotifier {
       await _dataSource.setSeeded(true);
       await _dataSource.setDemoPurged(true);
     }
-    await _load();
+    await _load('init');
   }
 
   /// Re-fetches every collection from the data source and notifies listeners.
@@ -115,14 +117,54 @@ class QuarryRepository extends ChangeNotifier {
   /// RefreshIndicator will show it and leave the existing lists untouched).
   Future<void> refresh() => _load();
 
-  Future<void> _load() async {
-    final products = await _dataSource.readProducts();
-    final customers = await _dataSource.readCustomers();
-    final trucks = await _dataSource.readTrucks();
-    final loads = await _dataSource.readLoads();
-    final payments = await _dataSource.readPayments();
-    final expenses = await _dataSource.readExpenses();
-    final labour = await _dataSource.readLabour();
+  Future<void> _load([String probeTitle = 'reload']) async {
+    // Timing only; does nothing unless the app was started with
+    // --dart-define=STARTUP_PROBE=true (see StartupProbe).
+    final probe = StartupProbe.startLoad(probeTitle);
+    int count(List<Map<String, dynamic>> r) => r.length;
+    final products = await probe.measure(
+      'products',
+      _dataSource.readProducts,
+      rows: count,
+    );
+    final customers = await probe.measure(
+      'customers',
+      _dataSource.readCustomers,
+      rows: count,
+    );
+    final trucks = await probe.measure(
+      'trucks',
+      _dataSource.readTrucks,
+      rows: count,
+    );
+    final loads = await probe.measure(
+      'loads',
+      _dataSource.readLoads,
+      rows: count,
+    );
+    final payments = await probe.measure(
+      'payments',
+      _dataSource.readPayments,
+      rows: count,
+    );
+    final expenses = await probe.measure(
+      'expenses',
+      _dataSource.readExpenses,
+      rows: count,
+    );
+    final labour = await probe.measure(
+      'labour+salary_payments',
+      _dataSource.readLabour,
+      // Labour rows plus the salary payments embedded in them.
+      rows: (r) =>
+          r.length +
+          r.fold<int>(
+            0,
+            (sum, l) => sum + ((l['payments'] as List?)?.length ?? 0),
+          ),
+      requests: 2,
+    );
+    probe.finish();
 
     _products
       ..clear()
