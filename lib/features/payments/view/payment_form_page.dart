@@ -37,6 +37,17 @@ class _PaymentFormPageState extends State<PaymentFormPage>
   final DateTime _paidAt = DateTime.now();
   bool _submitting = false;
 
+  /// The customer's outstanding balance, read from the server
+  /// (`v_customer_balances`). Null until it arrives or if it could not be
+  /// read; [_balanceFailed] tells those two apart. Nothing in this form
+  /// depends on it: saving only needs an amount above zero.
+  double? _outstanding;
+  bool _balanceFailed = false;
+
+  /// Bumped by every [_loadBalance]; a reply whose number is no longer the
+  /// latest (a retry started meanwhile) is discarded.
+  int _balanceSeq = 0;
+
   @override
   void initState() {
     super.initState();
@@ -44,6 +55,70 @@ class _PaymentFormPageState extends State<PaymentFormPage>
       text: widget.suggestedAmount != null && widget.suggestedAmount! > 0
           ? widget.suggestedAmount!.toStringAsFixed(0)
           : '',
+    );
+    _loadBalance();
+  }
+
+  /// Reads the balance. Shows the loading placeholder until it lands, and the
+  /// "Couldn't load balance" retry line if it fails. Never blocks saving.
+  Future<void> _loadBalance() async {
+    final seq = ++_balanceSeq;
+    final repo = RepositoryScope.read(context);
+    try {
+      final row = await repo.fetchCustomerBalance(widget.customerId);
+      final value = (row?['outstanding'] as num?)?.toDouble();
+      if (value == null) {
+        // The server has no balance for this customer: not "zero", unknown.
+        throw StateError('No balance was returned for this customer.');
+      }
+      if (!mounted || seq != _balanceSeq) return;
+      setState(() {
+        _outstanding = value;
+        _balanceFailed = false;
+      });
+    } catch (_) {
+      if (!mounted || seq != _balanceSeq) return;
+      setState(() {
+        _outstanding = null;
+        _balanceFailed = true;
+      });
+    }
+  }
+
+  void _retryBalance() {
+    setState(() {
+      _outstanding = null;
+      _balanceFailed = false;
+    });
+    _loadBalance();
+  }
+
+  /// The "Outstanding: ..." line: a dash while loading, the amount once it is
+  /// known, or a tappable "Couldn't load balance" if the read failed.
+  Widget _balanceLine(AppThemeColors colors) {
+    final fontSize = Dimensions.font16 * 0.8125;
+    if (_balanceFailed) {
+      return InkWell(
+        onTap: _retryBalance,
+        child: Text(
+          "Couldn't load balance. Tap to retry",
+          style: TextStyle(color: AppColors.warn, fontSize: fontSize),
+        ),
+      );
+    }
+    final outstanding = _outstanding;
+    if (outstanding == null) {
+      return Text(
+        'Outstanding: —',
+        style: TextStyle(color: colors.textSecondary, fontSize: fontSize),
+      );
+    }
+    return Text(
+      'Outstanding: ${Fmt.money(outstanding)}',
+      style: TextStyle(
+        color: outstanding > 0.5 ? AppColors.warn : AppColors.ok,
+        fontSize: fontSize,
+      ),
     );
   }
 
@@ -86,7 +161,6 @@ class _PaymentFormPageState extends State<PaymentFormPage>
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
     final customer = repo.customerById(widget.customerId);
-    final outstanding = repo.outstandingBalance(widget.customerId);
     final colors = context.colors;
 
     return PopScope(
@@ -121,15 +195,7 @@ class _PaymentFormPageState extends State<PaymentFormPage>
                                 color: colors.textPrimary,
                               ),
                             ),
-                            Text(
-                              'Outstanding: ${Fmt.money(outstanding)}',
-                              style: TextStyle(
-                                color: outstanding > 0.5
-                                    ? AppColors.warn
-                                    : AppColors.ok,
-                                fontSize: (Dimensions.font16 * 0.8125),
-                              ),
-                            ),
+                            _balanceLine(colors),
                           ],
                         ),
                       ),

@@ -4484,6 +4484,211 @@ async function testStep7Reads() {
   });
 }
 
+// ── 19. One balance, three screens (Step 7.3) ───────────────────────────────
+//
+// The payment form, the payments customer picker and the customer ledger each
+// read a customer's balance their own way. They must agree to the paisa for the
+// same customer, and with what the rows add up to. Reads use the query shapes
+// the app sends: v_customer_balances filtered by customer (form), the whole
+// view (picker), and customer_ledger()'s newest row (ledger header).
+
+async function testBalancesAgree() {
+  group("Balances: payment form, picker and ledger top agree, via the real API");
+
+  const QA = fx.quarries.a.id;
+  const aToken = fx.tokens.aSuper;
+  const a = fx.data.a;
+
+  async function makeCustomer(name, opening) {
+    const res = await rest("/customers", {
+      token: aToken,
+      method: "POST",
+      prefer: "return=representation",
+      body: { quarry_id: QA, name: `${TAG} ${name}`, opening_balance: opening },
+    });
+    assert(res.status < 300, `customer insert failed: ${res.raw}`);
+    return (Array.isArray(res.body) ? res.body[0] : res.body).id;
+  }
+
+  async function loadFor(customerId, amount, at) {
+    const res = await rpc(
+      "create_load",
+      {
+        p_customer_id: customerId,
+        p_truck_id: a.truck.id,
+        p_product_id: a.product.id,
+        p_quantity: 1,
+        p_rate: amount,
+        p_total_amount: amount,
+        p_payment_status: "credit",
+        p_payment_method: "cash",
+        p_paid_amount: 0,
+        ...(at ? { p_loaded_at: at } : {}),
+      },
+      aToken,
+    );
+    assert(res.status < 300, `create_load failed: ${res.raw}`);
+    return res.row.id;
+  }
+
+  async function payFor(customerId, amount, at, loadId) {
+    const res = await rpc(
+      "record_payment",
+      {
+        p_customer_id: customerId,
+        p_amount: amount,
+        p_method: "cash",
+        ...(at ? { p_paid_at: at } : {}),
+        ...(loadId ? { p_load_id: loadId } : {}),
+      },
+      aToken,
+    );
+    assert(res.status < 300, `record_payment failed: ${res.raw}`);
+    return res.row.id;
+  }
+
+  /** What the payment form reads: one customer's row. */
+  async function formBalance(customerId, token = aToken) {
+    const res = await rest(`/v_customer_balances?customer_id=eq.${customerId}&select=*`, { token });
+    eq(res.status, 200, `form read failed: ${res.raw}`);
+    eq((res.body ?? []).length, 1, "exactly one balance row for the customer");
+    return Number(res.body[0].outstanding);
+  }
+
+  /** What the picker reads: every customer's row, joined by id. */
+  async function pickerRows(token = aToken) {
+    const res = await rest("/v_customer_balances?select=*", { token });
+    eq(res.status, 200, `picker read failed: ${res.raw}`);
+    return new Map((res.body ?? []).map((r) => [r.customer_id, Number(r.outstanding)]));
+  }
+
+  /** What the ledger header shows: the newest entry's running balance. */
+  async function ledgerTop(customerId, token = aToken) {
+    const res = await rpc(
+      "customer_ledger",
+      {
+        p_customer_id: customerId,
+        p_type: null,
+        p_from: null,
+        p_to: null,
+        p_limit: 2,
+        p_offset: 0,
+      },
+      token,
+    );
+    eq(res.status, 200, `ledger read failed: ${res.raw}`);
+    assert((res.body ?? []).length > 0, "the ledger has entries");
+    return Number(res.body[0].balance_after);
+  }
+
+  /** Opening + loads - payments, from the raw rows. */
+  async function fromRows(customerId, opening) {
+    const l = await rest(`/loads?customer_id=eq.${customerId}&select=total_amount`, { token: aToken });
+    const p = await rest(`/payments?customer_id=eq.${customerId}&select=amount`, { token: aToken });
+    const billed = (l.body ?? []).reduce((s, r) => s + Number(r.total_amount), 0);
+    const paid = (p.body ?? []).reduce((s, r) => s + Number(r.amount), 0);
+    return opening + billed - paid;
+  }
+
+  // A customer with a messy history: an opening balance, loads and payments at
+  // an identical instant, a payment against a load, and a deleted load and
+  // payment that must not count anywhere.
+  const SAME = "2026-02-10T08:00:00.250000+00:00";
+  const opening = 1234.5;
+  const mixed = await makeCustomer("Balance Mixed", opening);
+  const l1 = await loadFor(mixed, 1000, SAME);
+  const l2 = await loadFor(mixed, 2500.75, SAME);
+  const l3 = await loadFor(mixed, 300, "2026-02-11T08:00:00+00:00");
+  await payFor(mixed, 400, SAME);
+  await payFor(mixed, 150.25, SAME, l1);
+  const pDeleted = await payFor(mixed, 999, "2026-02-12T08:00:00+00:00");
+  const lDeleted = await loadFor(mixed, 7777, "2026-02-13T08:00:00+00:00");
+  for (const [rpcName, id] of [
+    ["soft_delete_payment", pDeleted],
+    ["soft_delete_load", lDeleted],
+  ]) {
+    const del = await rpc(rpcName, { p_id: id }, aToken);
+    assert(del.status < 300, `${rpcName} failed: ${del.raw}`);
+  }
+  // l2 and l3 stay live.
+  void l2;
+  void l3;
+
+  const overpaidOpening = 100;
+  const overpaid = await makeCustomer("Balance Overpaid", overpaidOpening);
+  await payFor(overpaid, 350, "2026-02-14T08:00:00+00:00");
+
+  await t("form, picker and ledger top agree for a customer with a messy history", async () => {
+    const expected = await fromRows(mixed, opening);
+    const form = await formBalance(mixed);
+    const picker = (await pickerRows()).get(mixed);
+    const ledger = await ledgerTop(mixed);
+
+    close(form, expected, "form balance equals opening + loads - payments");
+    close(picker, form, "picker equals form");
+    close(ledger, form, "ledger top equals form");
+    // 1234.50 + (1000 + 2500.75 + 300) - (400 + 150.25)
+    close(form, 4485, "and it is the number worked out by hand");
+  });
+
+  await t("a customer who has overpaid reads the same negative number everywhere", async () => {
+    const expected = await fromRows(overpaid, overpaidOpening);
+    const form = await formBalance(overpaid);
+    close(form, -250, "100 - 350");
+    close(form, expected, "equals the rows");
+    close((await pickerRows()).get(overpaid), form, "picker equals form");
+    close(await ledgerTop(overpaid), form, "ledger top equals form");
+  });
+
+  await t("a read-only user sees the same three numbers", async () => {
+    const token = fx.tokens.aReader;
+    const form = await formBalance(mixed, token);
+    close(form, 4485, "form");
+    close((await pickerRows(token)).get(mixed), form, "picker");
+    close(await ledgerTop(mixed, token), form, "ledger top");
+  });
+
+  await t("after another payment all three drop by the same amount", async () => {
+    const before = await formBalance(mixed);
+    await payFor(mixed, 85.5, undefined);
+    const form = await formBalance(mixed);
+    close(form, before - 85.5, "form moved by the payment");
+    close((await pickerRows()).get(mixed), form, "picker follows");
+    close(await ledgerTop(mixed), form, "ledger top follows");
+    close(form, await fromRows(mixed, opening), "still equals the rows");
+  });
+
+  await t("another quarry sees none of these customers' balances", async () => {
+    const other = await pickerRows(fx.tokens.bSuper);
+    assert(!other.has(mixed) && !other.has(overpaid), "not in B's picker");
+    const res = await rest(`/v_customer_balances?customer_id=eq.${mixed}&select=*`, {
+      token: fx.tokens.bSuper,
+    });
+    eq(res.body, [], "B's form read finds no row");
+  });
+
+  await t("the dashboard's totals are the sum and the count of the picker rows", async () => {
+    const rows = await pickerRows();
+    const dash = await http("/rest/v1/rpc/quarry_dashboard", {
+      method: "POST",
+      token: aToken,
+      body: {},
+    });
+    eq(dash.status, 200, `quarry_dashboard failed: ${dash.raw}`);
+    const row = Array.isArray(dash.body) ? dash.body[0] : dash.body;
+    close(
+      row.total_outstanding,
+      [...rows.values()].reduce((s, v) => s + v, 0),
+      "total_outstanding equals the sum of every picker row",
+    );
+    eq(
+      Number(row.overdue_customers),
+      [...rows.values()].filter((v) => v > 0.5).length,
+      "overdue_customers equals the number of picker rows above 0.5",
+    );
+  });
+}
+
 async function main() {
   console.log(`# target ${URL_BASE}`);
   await setUp();
@@ -4506,6 +4711,7 @@ async function main() {
   await testTruckStats();
   await testDashboardOverdueCustomers();
   await testStep7Reads();
+  await testBalancesAgree();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);

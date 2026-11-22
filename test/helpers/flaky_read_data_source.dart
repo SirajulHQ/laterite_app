@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:laterite_app/core/data/local_data_source.dart';
@@ -189,9 +191,22 @@ class FlakyReadDataSource extends LocalDataSource {
     );
   }
 
+  /// When set, balance reads (one customer, or all) wait for it before they
+  /// answer, so a test can hold a screen in its "loading" state and release it
+  /// when it is ready. The answer is computed AFTER the wait.
+  Completer<void>? balanceGate;
+
+  /// How many single-customer / all-customer balance reads were made.
+  int balanceCalls = 0;
+  int balancesCalls = 0;
+
   @override
   Future<Map<String, dynamic>?> readCustomerBalance(String customerId) async {
     summaryCalls++;
+    balanceCalls++;
+    if (failSummaryReads) throw StateError(summaryError);
+    final gate = balanceGate;
+    if (gate != null) await gate.future;
     if (failSummaryReads) throw StateError(summaryError);
     return super.readCustomerBalance(customerId);
   }
@@ -199,6 +214,10 @@ class FlakyReadDataSource extends LocalDataSource {
   @override
   Future<List<Map<String, dynamic>>> readCustomerBalances() async {
     summaryCalls++;
+    balancesCalls++;
+    if (failSummaryReads) throw StateError(summaryError);
+    final gate = balanceGate;
+    if (gate != null) await gate.future;
     if (failSummaryReads) throw StateError(summaryError);
     return super.readCustomerBalances();
   }

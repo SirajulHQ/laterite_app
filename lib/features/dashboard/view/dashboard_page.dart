@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/coalescer.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
@@ -17,13 +18,14 @@ import '../../sales/view/sales_history_page.dart';
 
 /// Owner's at-a-glance view of the day (product plan §2).
 ///
-/// KPIs, product split, collections, outstanding balance, and the 7-day sales
-/// trend are read from server-side views/RPCs (v_daily_summary,
-/// v_product_daily_breakdown, sales_trend, quarry_dashboard) rather than
-/// computed from the in-memory lists, so they stay correct once the
-/// transaction lists are paginated. Recent loads still come from the
-/// repository (first 6, newest first) — that stays correct as long as loads
-/// are loaded newest-first.
+/// Every figure on this page comes from the server, none from the
+/// repository's in-memory lists: KPIs, product split, collections, outstanding
+/// balance, the overdue-customer count and the 7-day sales trend from
+/// server-side views/RPCs (v_daily_summary, v_product_daily_breakdown,
+/// sales_trend, quarry_dashboard), and the six most recent loads from a
+/// one-page loads read (newest first). All of them are fetched together by
+/// [_DashboardPageState._loadData], so they share one latest-request-wins
+/// guard and one failure path.
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key, this.onSeeAll});
 
@@ -34,10 +36,21 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DashboardPageState extends State<DashboardPage> {
+  /// How long a burst of repository notifications is gathered into one reload.
+  /// A single save can notify several times in a row; the dashboard needs to
+  /// refetch once, not once per notification.
+  static const _repoChangeWindow = Duration(seconds: 1);
+
   Map<String, dynamic>? _summary;
   List<Map<String, dynamic>> _productBreakdown = const [];
   List<MapEntry<DateTime, double>> _trend = const [];
   Map<String, dynamic>? _totals;
+
+  /// Customers owing more than 0.5, from `quarry_dashboard().overdue_customers`.
+  int _overdueCustomers = 0;
+
+  /// The six newest loads, from the server.
+  List<LoadEntry> _recent = const [];
   String? _error;
   bool _loading = false;
 
@@ -45,10 +58,47 @@ class _DashboardPageState extends State<DashboardPage> {
   /// is stale and is discarded.
   int _requestSeq = 0;
 
+  /// How many recent loads the dashboard lists.
+  static const _recentLoadCount = 6;
+
+  /// The repository this page listens to. The page is a tab and stays alive
+  /// under every other screen, so a load, payment or restore made elsewhere
+  /// reaches it only as a repository notification.
+  QuarryRepository? _repository;
+  late final Coalescer _reloadOnChange = Coalescer(
+    window: _repoChangeWindow,
+    onFire: _reloadQuietly,
+  );
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Reading (not depending) on purpose: this runs again for every repository
+    // notification because build() depends on the scope, and a notification is
+    // handled by the listener below, through the coalescer. Only the first
+    // call, or a different repository (a new session), loads straight away.
+    final repo = RepositoryScope.read(context);
+    if (!identical(repo, _repository)) {
+      _repository?.removeListener(_onRepositoryChanged);
+      _repository = repo..addListener(_onRepositoryChanged);
+      _loadData();
+    }
+  }
+
+  void _onRepositoryChanged() => _reloadOnChange.trigger();
+
+  /// The reload that follows a repository change: nobody asked for it, so a
+  /// failure keeps the figures on screen and says nothing.
+  void _reloadQuietly() {
+    if (!mounted) return;
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    _reloadOnChange.dispose();
+    _repository?.removeListener(_onRepositoryChanged);
+    super.dispose();
   }
 
   /// Loads every dashboard figure. Returns the error if it failed (null on
@@ -73,7 +123,14 @@ class _DashboardPageState extends State<DashboardPage> {
         repo.fetchProductBreakdown(today),
         repo.fetchSalesTrend(7),
         repo.fetchDashboardTotals(),
+        // One page of the newest loads. The read returns up to limit + 1 rows
+        // (for end-of-list detection elsewhere); only the first six are shown.
+        repo.fetchLoadsPage(offset: 0, limit: _recentLoadCount),
       ]);
+      final totals = results[3] as Map<String, dynamic>;
+      // Throws if the server did not send it, which fails this whole reload
+      // (figures already on screen stay) instead of showing "0 customers".
+      final overdue = QuarryRepository.overdueCustomersOf(totals);
       if (!mounted || seq != _requestSeq) return null;
       setState(() {
         _summary = results[0] as Map<String, dynamic>;
@@ -83,7 +140,11 @@ class _DashboardPageState extends State<DashboardPage> {
               DateTime.tryParse(row['day'] as String? ?? '') ?? DateTime.now();
           return MapEntry(day, (row['total'] as num?)?.toDouble() ?? 0);
         }).toList();
-        _totals = results[3] as Map<String, dynamic>;
+        _totals = totals;
+        _overdueCustomers = overdue;
+        _recent = (results[4] as List<LoadEntry>)
+            .take(_recentLoadCount)
+            .toList();
         _loading = false;
       });
       StartupProbe.mark('dashboard first data');
@@ -113,7 +174,6 @@ class _DashboardPageState extends State<DashboardPage> {
     final today = DateTime.now();
     final colors = context.colors;
     final canWrite = Permissions.of(context).canWrite;
-    final recent = repo.loads.take(6).toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -165,7 +225,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   ),
                 ],
               )
-            : _buildBody(context, repo, colors, canWrite, recent),
+            : _buildBody(context, repo, colors, canWrite, _recent),
       ),
     );
   }
@@ -431,7 +491,6 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget _outstanding(BuildContext context, Map<String, dynamic> totals) {
     final total = (totals['total_outstanding'] as num?)?.toDouble() ?? 0;
     if (total <= 0.5) return const SizedBox.shrink();
-    final overdue = _customersWithBalance(context);
     return Container(
       padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
       decoration: BoxDecoration(
@@ -455,7 +514,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   ),
                 ),
                 Text(
-                  '${Fmt.money(total)} across $overdue customers',
+                  '${Fmt.money(total)} across $_overdueCustomers customers',
                   style: const TextStyle(
                     fontWeight: FontWeight.w700,
                     color: AppColors.warn,
@@ -467,14 +526,6 @@ class _DashboardPageState extends State<DashboardPage> {
         ],
       ),
     );
-  }
-
-  /// Counts how many customers have an outstanding balance.
-  int _customersWithBalance(BuildContext context) {
-    final repo = RepositoryScope.of(context);
-    return repo.customers
-        .where((c) => repo.outstandingBalance(c.id) > 0.5)
-        .length;
   }
 
   Widget _trendChart(BuildContext context) {

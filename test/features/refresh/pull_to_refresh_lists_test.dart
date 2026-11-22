@@ -265,8 +265,10 @@ void main() {
       );
       await tester.pump(); // request 1 is now in flight
 
-      await addTodayLoad(repo); // notifies; the dashboard asks again (2)
-      await tester.pump(const Duration(milliseconds: 100)); // request 2 starts
+      await addTodayLoad(repo); // notifies; the dashboard will ask again (2)
+      // The dashboard gathers a burst of notifications into one reload one
+      // second later, which is still before the slow first reply (2 s).
+      await tester.pump(const Duration(milliseconds: 1100)); // request 2 starts
       expect(ds.dailySummaryCalls, 2, reason: 'the second request really ran');
       await tester.pump(const Duration(milliseconds: 100)); // ...and replies
       expect(find.text(Fmt.money(1234)), findsWidgets);

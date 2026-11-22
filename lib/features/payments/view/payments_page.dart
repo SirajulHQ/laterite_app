@@ -14,6 +14,7 @@ import '../../../core/widgets/paged_list_controller.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_controller.dart';
 import '../../loading/controller/repository_provider.dart';
+import '../../customers/model/customer.dart';
 import '../../customers/view/customer_detail_page.dart';
 import '../model/payment.dart';
 import '../model/payments_filters.dart';
@@ -204,39 +205,13 @@ class _PaymentsPageState extends State<PaymentsPage> {
           initialChildSize: 0.6,
           maxChildSize: 0.9,
           builder: (_, scrollController) {
-            return Column(
-              children: [
-                SizedBox(height: Dimensions.height10),
-                Padding(
-                  padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
-                  child: Text(
-                    'Payment from which customer?',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: (Dimensions.font16 * 0.9375),
-                      color: sheetCtx.colors.textPrimary,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: ListView.builder(
-                    controller: scrollController,
-                    itemCount: customers.length,
-                    itemBuilder: (_, i) {
-                      final c = customers[i];
-                      final outstanding = repo.outstandingBalance(c.id);
-                      return ListTile(
-                        leading: InitialsAvatar(name: c.name),
-                        title: Text(c.name),
-                        subtitle: Text(
-                          'Outstanding: ${Fmt.money(outstanding)}',
-                        ),
-                        onTap: () => Navigator.pop(sheetCtx, c.id),
-                      );
-                    },
-                  ),
-                ),
-              ],
+            // A new sheet state per opening: the balances are read again
+            // every time, never remembered from an earlier opening.
+            return _CustomerPickerSheet(
+              repository: repo,
+              customers: customers,
+              scrollController: scrollController,
+              onPicked: (id) => Navigator.pop(sheetCtx, id),
             );
           },
         );
@@ -496,6 +471,101 @@ class _SummaryCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+// ── Customer picker ──────────────────────────────────────────────────────────
+
+/// The "Payment from which customer?" sheet. It opens at once with every
+/// customer's name (masters are always in memory); each row's outstanding
+/// balance fills in when the server's `v_customer_balances` answers, matched to
+/// the customer by id. If that read fails the rows keep a dash and choosing a
+/// customer still works: the balance is information, not a requirement.
+///
+/// The read happens when the sheet is built, so every opening asks the server
+/// afresh and shows what a payment recorded a moment ago left behind.
+class _CustomerPickerSheet extends StatefulWidget {
+  const _CustomerPickerSheet({
+    required this.repository,
+    required this.customers,
+    required this.scrollController,
+    required this.onPicked,
+  });
+
+  final QuarryRepository repository;
+  final List<Customer> customers;
+  final ScrollController scrollController;
+  final ValueChanged<String> onPicked;
+
+  @override
+  State<_CustomerPickerSheet> createState() => _CustomerPickerSheetState();
+}
+
+class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
+  /// Outstanding balance by customer id. Null until the read lands, and left
+  /// null if it fails; both show a dash.
+  Map<String, double>? _outstanding;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBalances();
+  }
+
+  Future<void> _loadBalances() async {
+    try {
+      final rows = await widget.repository.fetchCustomerBalances();
+      final byId = <String, double>{
+        for (final row in rows)
+          if (row['customer_id'] is String && row['outstanding'] is num)
+            row['customer_id'] as String: (row['outstanding'] as num)
+                .toDouble(),
+      };
+      if (!mounted) return;
+      setState(() => _outstanding = byId);
+    } catch (_) {
+      // Dashes stay; picking a customer is not blocked by a missing balance.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final customers = widget.customers;
+    return Column(
+      children: [
+        SizedBox(height: Dimensions.height10),
+        Padding(
+          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
+          child: Text(
+            'Payment from which customer?',
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: (Dimensions.font16 * 0.9375),
+              color: context.colors.textPrimary,
+            ),
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            controller: widget.scrollController,
+            itemCount: customers.length,
+            itemBuilder: (_, i) {
+              final c = customers[i];
+              final outstanding = _outstanding?[c.id];
+              return ListTile(
+                leading: InitialsAvatar(name: c.name),
+                title: Text(c.name),
+                subtitle: Text(
+                  'Outstanding: '
+                  '${outstanding == null ? '—' : Fmt.money(outstanding)}',
+                ),
+                onTap: () => widget.onPicked(c.id),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
