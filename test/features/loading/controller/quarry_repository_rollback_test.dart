@@ -9,6 +9,7 @@ import 'package:laterite_app/features/loading/controller/quarry_controller.dart'
 import 'package:laterite_app/features/loading/model/load_entry.dart';
 import 'package:laterite_app/features/products/model/product.dart';
 import 'package:laterite_app/features/trucks/model/truck.dart';
+import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 
 import '../../../helpers/failing_data_source.dart';
 
@@ -529,6 +530,7 @@ class FailingReadDataSource implements QuarryDataSource {
     required int limit,
     String? customerId,
     String? productId,
+    String? truckId,
     String? paymentStatus,
     DateTime? dateFrom,
     DateTime? dateTo,
@@ -538,6 +540,7 @@ class FailingReadDataSource implements QuarryDataSource {
     limit: limit,
     customerId: customerId,
     productId: productId,
+    truckId: truckId,
     paymentStatus: paymentStatus,
     dateFrom: dateFrom,
     dateTo: dateTo,
@@ -602,6 +605,24 @@ class FailingReadDataSource implements QuarryDataSource {
   @override
   Future<Map<String, dynamic>?> readCustomerBalance(String customerId) =>
       _inner.readCustomerBalance(customerId);
+
+  @override
+  Future<List<TruckStats>> readTruckStats() => _inner.readTruckStats();
+
+  @override
+  Future<Map<String, dynamic>?> readExpense(String id) =>
+      _inner.readExpense(id);
+
+  @override
+  Future<CustomerHistoryCounts> countCustomerHistory(String customerId) =>
+      _inner.countCustomerHistory(customerId);
+
+  @override
+  Future<ExportChunk> readExportChunk(
+    QuarryCollection collection, {
+    ExportCursor? cursor,
+    required int limit,
+  }) => _inner.readExportChunk(collection, cursor: cursor, limit: limit);
 
   @override
   Future<Map<String, dynamic>> readExpensesSummary({

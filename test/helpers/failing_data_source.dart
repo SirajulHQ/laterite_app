@@ -1,5 +1,6 @@
 import 'package:laterite_app/core/data/quarry_data_source.dart';
 import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 
 /// A [QuarryDataSource] that delegates reads to a [LocalDataSource]-backed
 /// [QuarryRepository] for initial seeding, then optionally throws on every
@@ -325,6 +326,15 @@ class FailingDataSource implements QuarryDataSource {
       ),
       'total_loads': _loads.length,
       'total_sales': _loads.fold(0.0, (s, l) => s + _n(l['totalAmount'])),
+      'overdue_customers': _customers.where((c) {
+        final billed = _loads
+            .where((l) => l['customerId'] == c['id'])
+            .fold(0.0, (s, l) => s + _n(l['totalAmount']));
+        final collected = _payments
+            .where((p) => p['customerId'] == c['id'])
+            .fold(0.0, (s, p) => s + _n(p['amount']));
+        return _n(c['openingBalance']) + billed - collected > 0.5;
+      }).length,
     };
   }
 
@@ -353,6 +363,7 @@ class FailingDataSource implements QuarryDataSource {
     required int limit,
     String? customerId,
     String? productId,
+    String? truckId,
     String? paymentStatus,
     DateTime? dateFrom,
     DateTime? dateTo,
@@ -364,6 +375,9 @@ class FailingDataSource implements QuarryDataSource {
     }
     if (productId != null) {
       rows = rows.where((l) => l['productId'] == productId).toList();
+    }
+    if (truckId != null) {
+      rows = rows.where((l) => l['truckId'] == truckId).toList();
     }
     if (paymentStatus != null) {
       rows = rows.where((l) => l['paymentStatus'] == paymentStatus).toList();
@@ -585,6 +599,50 @@ class FailingDataSource implements QuarryDataSource {
       'total_collected': collected,
       'opening_balance': opening,
     };
+  }
+
+  // ── Batch F step 7 reads (always succeed, like the other reads) ───────────
+
+  @override
+  Future<List<TruckStats>> readTruckStats() async {
+    final byTruck = <String, List<Map<String, dynamic>>>{};
+    for (final l in _loads) {
+      byTruck.putIfAbsent(l['truckId'] as String, () => []).add(l);
+    }
+    return [
+      for (final e in byTruck.entries)
+        TruckStats(
+          truckId: e.key,
+          loadCount: e.value.length,
+          totalSales: e.value.fold(0.0, (s, l) => s + _n(l['totalAmount'])),
+        ),
+    ];
+  }
+
+  @override
+  Future<Map<String, dynamic>?> readExpense(String id) async =>
+      _expenses.where((e) => e['id'] == id).firstOrNull;
+
+  @override
+  Future<CustomerHistoryCounts> countCustomerHistory(String customerId) async =>
+      CustomerHistoryCounts(
+        loads: _loads.where((l) => l['customerId'] == customerId).length,
+        payments: _payments.where((p) => p['customerId'] == customerId).length,
+      );
+
+  @override
+  Future<ExportChunk> readExportChunk(
+    QuarryCollection collection, {
+    ExportCursor? cursor,
+    required int limit,
+  }) async {
+    final (rows, dateKey) = switch (collection) {
+      QuarryCollection.loads => (_loads, 'loadedAt'),
+      QuarryCollection.payments => (_payments, 'paidAt'),
+      QuarryCollection.expenses => (_expenses, 'spentAt'),
+      _ => throw ArgumentError.value(collection, 'collection'),
+    };
+    return keysetChunk(rows, dateKey: dateKey, limit: limit, cursor: cursor);
   }
 
   /// Shared by the paged read and the summary, mirroring the single predicate

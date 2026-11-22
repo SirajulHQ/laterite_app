@@ -353,6 +353,17 @@ class SupabaseRowMapper {
     'notes': _nullToEmpty(row['notes']),
   };
 
+  // ── truck stats — rows of v_truck_stats (migration 0025) ───────────────
+  //
+  // Read-only. `load_count` is a bigint and `total_sales` a numeric; both
+  // arrive as JSON numbers. A truck with no live loads has no row at all.
+
+  static Map<String, dynamic> truckStatsFromRow(Map<String, dynamic> row) => {
+    'truckId': row['truck_id'],
+    'loadCount': row['load_count'],
+    'totalSales': row['total_sales'],
+  };
+
   // ── expenses ────────────────────────────────────────────────────────────
 
   static Map<String, dynamic> expenseFromRow(Map<String, dynamic> row) => {

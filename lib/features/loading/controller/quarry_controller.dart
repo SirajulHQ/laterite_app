@@ -15,6 +15,7 @@ import '../../payments/model/payment.dart';
 import '../../products/model/product.dart';
 import '../../recently_deleted/model/deleted_entry.dart';
 import '../../trucks/model/truck.dart';
+import '../../trucks/model/truck_stats.dart';
 
 /// Single source of operational truth for the whole app.
 ///
@@ -844,9 +845,27 @@ class QuarryRepository extends ChangeNotifier {
   Future<List<Map<String, dynamic>>> fetchSalesTrend(int days) =>
       _dataSource.readSalesTrend(days);
 
-  /// Returns aggregate dashboard totals from the server RPC.
+  /// Returns aggregate dashboard totals from the server RPC:
+  /// `total_outstanding, total_expenses, total_labour_pay, total_loads,
+  /// total_sales` and, last, `overdue_customers`. Read the last one through
+  /// [overdueCustomersOf].
   Future<Map<String, dynamic>> fetchDashboardTotals() =>
       _dataSource.readDashboardTotals();
+
+  /// The `overdue_customers` figure (customers owing more than 0.5) from a
+  /// [fetchDashboardTotals] result. Throws if the key is missing instead of
+  /// quietly reading it as 0: a server that has not had migration 0026 applied
+  /// must show up as an error, not as "nobody owes anything".
+  static int overdueCustomersOf(Map<String, dynamic> totals) {
+    final value = totals['overdue_customers'];
+    if (value is! num) {
+      throw StateError(
+        'quarry_dashboard() did not return overdue_customers '
+        '(is migration 0026 applied?).',
+      );
+    }
+    return value.toInt();
+  }
 
   /// Returns all customer balances from the server view.
   Future<List<Map<String, dynamic>>> fetchCustomerBalances() =>
@@ -866,6 +885,7 @@ class QuarryRepository extends ChangeNotifier {
     required int limit,
     String? customerId,
     String? productId,
+    String? truckId,
     String? paymentStatus,
     DateTime? dateFrom,
     DateTime? dateTo,
@@ -876,6 +896,7 @@ class QuarryRepository extends ChangeNotifier {
       limit: limit,
       customerId: customerId,
       productId: productId,
+      truckId: truckId,
       paymentStatus: paymentStatus,
       dateFrom: dateFrom,
       dateTo: dateTo,
@@ -1045,6 +1066,43 @@ class QuarryRepository extends ChangeNotifier {
   /// the server, or null if the customer is not visible.
   Future<Map<String, dynamic>?> fetchCustomerBalance(String customerId) =>
       _dataSource.readCustomerBalance(customerId);
+
+  // ── Batch F step 7: reads that replace the full in-memory lists ──────────
+  //
+  // Read-only wrappers. They never touch the in-memory collections, and
+  // nothing in the UI calls them yet.
+
+  /// Live-load count and sales total for every truck that has loads. A truck
+  /// missing from the result has no loads; see [TruckStats.forTruck].
+  Future<List<TruckStats>> fetchTruckStats() => _dataSource.readTruckStats();
+
+  /// One load by id from the server, or null if there is no live load with
+  /// that id (never existed, deleted, or another quarry's).
+  Future<LoadEntry?> fetchLoad(String id) async {
+    final row = await _dataSource.fetchLoad(id);
+    return row == null ? null : LoadEntry.fromJson(row);
+  }
+
+  /// One expense by id from the server, or null if there is no live expense
+  /// with that id.
+  Future<Expense?> fetchExpense(String id) async {
+    final row = await _dataSource.readExpense(id);
+    return row == null ? null : Expense.fromJson(row);
+  }
+
+  /// Exact numbers of live loads and payments for one customer, counted on the
+  /// server. Throws on failure; never reports a failed count as zero.
+  Future<CustomerHistoryCounts> countCustomerHistory(String customerId) =>
+      _dataSource.countCustomerHistory(customerId);
+
+  /// One keyset-paged chunk of loads, payments or expenses for the CSV
+  /// export. Pass the previous chunk's [ExportChunk.next] as [cursor] (null for
+  /// the first chunk); a null `next` means that was the last chunk.
+  Future<ExportChunk> fetchExportChunk(
+    QuarryCollection collection, {
+    ExportCursor? cursor,
+    required int limit,
+  }) => _dataSource.readExportChunk(collection, cursor: cursor, limit: limit);
 
   // ── Legacy demo cleanup ────────────────────────────────────────────────
 

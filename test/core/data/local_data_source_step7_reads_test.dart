@@ -1,0 +1,335 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:laterite_app/core/data/local_data_source.dart';
+import 'package:laterite_app/core/data/local_store.dart';
+import 'package:laterite_app/core/data/quarry_data_source.dart';
+import 'package:laterite_app/features/trucks/model/truck_stats.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Contract tests for the Step 7 reads on [LocalDataSource], so dev mode
+/// (`DATA_SOURCE=local`) answers them the way the Supabase source does: the
+/// same null for a missing row, the same missing-row-means-zero for a truck
+/// with no loads, the same keyset order, the same exact counts.
+void main() {
+  late LocalDataSource ds;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    ds = LocalDataSource(await LocalStore.create());
+  });
+
+  Map<String, dynamic> load(
+    String id, {
+    String customerId = 'c1',
+    String truckId = 't1',
+    double total = 100,
+    String at = '2026-04-01T06:00:00.000000',
+  }) => {
+    'id': id,
+    'customerId': customerId,
+    'truckId': truckId,
+    'productId': 'p1',
+    'driverName': '',
+    'driverPhone': '',
+    'quantity': 1,
+    'unit': 'truckLoad',
+    'rate': total,
+    'totalAmount': total,
+    'paymentStatus': 'credit',
+    'paymentMethod': 'cash',
+    'paidAmount': 0,
+    'notes': '',
+    'loadedAt': at,
+    'challanNumber': 'LQ-2026-$id',
+  };
+
+  Map<String, dynamic> payment(
+    String id, {
+    String customerId = 'c1',
+    double amount = 10,
+    String at = '2026-04-01T06:00:00.000000',
+  }) => {
+    'id': id,
+    'customerId': customerId,
+    'loadId': '',
+    'amount': amount,
+    'method': 'cash',
+    'reference': '',
+    'notes': '',
+    'paidAt': at,
+  };
+
+  Map<String, dynamic> expense(
+    String id, {
+    String at = '2026-04-01T06:00:00.000000',
+  }) => {
+    'id': id,
+    'category': 'fuel',
+    'title': '',
+    'amount': 50,
+    'hours': 0,
+    'hourlyRate': 0,
+    'notes': '',
+    'billImagePath': '',
+    'spentAt': at,
+    'createdAt': at,
+    'labourId': '',
+    'otHours': 0,
+    'quantity': null,
+    'rate': null,
+  };
+
+  Map<String, dynamic> customer(String id, double opening) => {
+    'id': id,
+    'name': 'Customer $id',
+    'phone': '',
+    'address': '',
+    'company': '',
+    'gstNumber': '',
+    'openingBalance': opening,
+    'createdAt': '2026-01-01T00:00:00.000000',
+  };
+
+  group('readLoadsPage truckId', () {
+    test('returns only that truck\'s loads, newest first', () async {
+      await ds.writeLoads([
+        load('a', truckId: 't1', at: '2026-04-01T06:00:00.000000'),
+        load('b', truckId: 't2', at: '2026-04-02T06:00:00.000000'),
+        load('c', truckId: 't1', at: '2026-04-03T06:00:00.000000'),
+      ]);
+
+      final rows = await ds.readLoadsPage(offset: 0, limit: 10, truckId: 't1');
+      expect(rows.map((r) => r['id']), ['c', 'a']);
+
+      final none = await ds.readLoadsPage(offset: 0, limit: 10, truckId: 'zz');
+      expect(none, isEmpty);
+
+      final all = await ds.readLoadsPage(offset: 0, limit: 10);
+      expect(all, hasLength(3), reason: 'no truckId means no filter');
+    });
+  });
+
+  group('readTruckStats', () {
+    test(
+      'counts and sums per truck; a truck with no loads has no entry',
+      () async {
+        await ds.writeLoads([
+          load('a', truckId: 't1', total: 100),
+          load('b', truckId: 't1', total: 250.5),
+          load('c', truckId: 't2', total: 9000),
+        ]);
+
+        final stats = await ds.readTruckStats();
+
+        expect(stats.map((s) => s.truckId).toSet(), {'t1', 't2'});
+        final t1 = TruckStats.forTruck(stats, 't1');
+        expect(t1.loadCount, 2);
+        expect(t1.totalSales, 350.5);
+        expect(TruckStats.forTruck(stats, 't2').loadCount, 1);
+
+        final empty = TruckStats.forTruck(stats, 't3-no-loads');
+        expect(empty.loadCount, 0);
+        expect(empty.totalSales, 0);
+      },
+    );
+
+    test('no loads at all is an empty list', () async {
+      expect(await ds.readTruckStats(), isEmpty);
+    });
+  });
+
+  group('readExpense / fetchLoad by id', () {
+    test('readExpense returns the row, or null when there is none', () async {
+      await ds.writeExpenses([expense('e1'), expense('e2')]);
+      expect((await ds.readExpense('e2'))!['id'], 'e2');
+      expect(await ds.readExpense('missing'), isNull);
+    });
+
+    test('fetchLoad returns the row, or null when there is none', () async {
+      await ds.writeLoads([load('l1')]);
+      expect((await ds.fetchLoad('l1'))!['id'], 'l1');
+      expect(await ds.fetchLoad('missing'), isNull);
+    });
+  });
+
+  group('countCustomerHistory', () {
+    test('counts one customer\'s loads and payments exactly', () async {
+      await ds.writeLoads([
+        load('l1', customerId: 'c1'),
+        load('l2', customerId: 'c1'),
+        load('l3', customerId: 'c2'),
+      ]);
+      await ds.writePayments([
+        payment('p1', customerId: 'c1'),
+        payment('p2', customerId: 'c2'),
+        payment('p3', customerId: 'c2'),
+        payment('p4', customerId: 'c2'),
+      ]);
+
+      final c1 = await ds.countCustomerHistory('c1');
+      expect(c1.loads, 2);
+      expect(c1.payments, 1);
+      expect(c1.hasHistory, isTrue);
+
+      final c2 = await ds.countCustomerHistory('c2');
+      expect(c2.loads, 1);
+      expect(c2.payments, 3);
+    });
+
+    test('a customer with nothing has zero of each and no history', () async {
+      await ds.writeLoads([load('l1', customerId: 'c1')]);
+      final none = await ds.countCustomerHistory('nobody');
+      expect(none.loads, 0);
+      expect(none.payments, 0);
+      expect(none.hasHistory, isFalse);
+    });
+  });
+
+  group('readExportChunk', () {
+    const same = '2026-04-01T06:00:00.123456';
+
+    Future<List<String>> walk(QuarryCollection c, int limit) async {
+      final ids = <String>[];
+      ExportCursor? cursor;
+      var guard = 0;
+      do {
+        final chunk = await ds.readExportChunk(c, cursor: cursor, limit: limit);
+        ids.addAll(chunk.rows.map((r) => r['id'] as String));
+        cursor = chunk.next;
+        expect(++guard, lessThan(50));
+      } while (cursor != null);
+      return ids;
+    }
+
+    test(
+      'loads: identical timestamps, every row once, same order as the page read',
+      () async {
+        await ds.writeLoads([
+          for (var i = 0; i < 5; i++) load('l$i', at: same),
+          load('newer', at: '2026-04-02T00:00:00.000000'),
+        ]);
+
+        final plain = (await ds.readLoadsPage(
+          offset: 0,
+          limit: 100,
+        )).map((r) => r['id'] as String).toList();
+
+        for (final limit in [1, 2, 3, 6, 7]) {
+          final ids = await walk(QuarryCollection.loads, limit);
+          expect(ids, plain, reason: 'limit $limit');
+          expect(ids.toSet(), hasLength(6));
+        }
+      },
+    );
+
+    test('payments and expenses page the same way', () async {
+      await ds.writePayments([
+        for (var i = 0; i < 5; i++) payment('p$i', at: same),
+      ]);
+      await ds.writeExpenses([
+        for (var i = 0; i < 4; i++) expense('e$i', at: same),
+      ]);
+
+      expect(
+        await walk(QuarryCollection.payments, 2),
+        (await ds.readPaymentsPage(
+          offset: 0,
+          limit: 100,
+        )).map((r) => r['id'] as String).toList(),
+      );
+      expect(
+        await walk(QuarryCollection.expenses, 2),
+        (await ds.readExpensesPage(
+          offset: 0,
+          limit: 100,
+        )).map((r) => r['id'] as String).toList(),
+      );
+    });
+
+    test('an empty collection is one empty final chunk', () async {
+      final chunk = await ds.readExportChunk(QuarryCollection.loads, limit: 2);
+      expect(chunk.rows, isEmpty);
+      expect(chunk.next, isNull);
+    });
+
+    test('an exact multiple has no trailing empty chunk', () async {
+      await ds.writeLoads([for (var i = 0; i < 4; i++) load('l$i', at: same)]);
+      final first = await ds.readExportChunk(QuarryCollection.loads, limit: 2);
+      expect(first.rows, hasLength(2));
+      expect(first.next, isNotNull);
+      final second = await ds.readExportChunk(
+        QuarryCollection.loads,
+        cursor: first.next,
+        limit: 2,
+      );
+      expect(second.rows, hasLength(2));
+      expect(second.next, isNull);
+    });
+
+    test('rows come back in the shape the page readers use', () async {
+      await ds.writeLoads([load('l1')]);
+      final chunk = await ds.readExportChunk(QuarryCollection.loads, limit: 5);
+      expect(chunk.rows.single['customerId'], 'c1');
+      expect(chunk.rows.single['loadedAt'], '2026-04-01T06:00:00.000000');
+    });
+
+    test('other collections and a limit below 1 are refused', () async {
+      for (final c in [
+        QuarryCollection.products,
+        QuarryCollection.customers,
+        QuarryCollection.trucks,
+        QuarryCollection.labour,
+      ]) {
+        await expectLater(
+          ds.readExportChunk(c, limit: 10),
+          throwsA(isA<ArgumentError>()),
+        );
+      }
+      await expectLater(
+        ds.readExportChunk(QuarryCollection.loads, limit: 0),
+        throwsA(isA<ArgumentError>()),
+      );
+    });
+  });
+
+  group('readDashboardTotals overdue_customers', () {
+    test(
+      'keeps the five original keys first and adds overdue_customers last',
+      () async {
+        final totals = await ds.readDashboardTotals();
+        expect(totals.keys.toList(), [
+          'total_outstanding',
+          'total_expenses',
+          'total_labour_pay',
+          'total_loads',
+          'total_sales',
+          'overdue_customers',
+        ]);
+        expect(totals['overdue_customers'], 0);
+      },
+    );
+
+    test('counts customers owing MORE than 0.5, and only those', () async {
+      await ds.writeCustomers([
+        customer('exactly-half', 0.5),
+        customer('just-over', 0.51),
+        customer('zero', 0),
+        customer('paid-up', 100),
+        customer('overpaid', 100),
+        customer('owes-by-load', 0),
+      ]);
+      await ds.writePayments([
+        payment('pp1', customerId: 'paid-up', amount: 100),
+        payment('pp2', customerId: 'overpaid', amount: 150),
+      ]);
+      await ds.writeLoads([load('l1', customerId: 'owes-by-load', total: 200)]);
+
+      final totals = await ds.readDashboardTotals();
+
+      expect(
+        totals['overdue_customers'],
+        2,
+        reason: 'only "just-over" and "owes-by-load"',
+      );
+    });
+  });
+}

@@ -1,3 +1,8 @@
+import '../../features/trucks/model/truck_stats.dart';
+import 'export_chunk.dart';
+
+export 'export_chunk.dart';
+
 /// Abstraction over where the app's data lives.
 ///
 /// [QuarryRepository] talks only to this interface, so the app can switch
@@ -168,7 +173,10 @@ abstract class QuarryDataSource {
   Future<List<Map<String, dynamic>>> readSalesTrend(int days);
 
   /// Single-row result from the `quarry_dashboard()` RPC:
-  /// `{total_outstanding, total_expenses, total_labour_pay, total_loads, total_sales}`.
+  /// `{total_outstanding, total_expenses, total_labour_pay, total_loads,
+  /// total_sales, overdue_customers}`. The first five keys are unchanged since
+  /// migration 0019; `overdue_customers` (customers owing more than 0.5) was
+  /// added last by migration 0026.
   Future<Map<String, dynamic>> readDashboardTotals();
 
   /// All rows from `v_customer_balances` for the caller's quarry:
@@ -192,11 +200,14 @@ abstract class QuarryDataSource {
   /// is resolved to IDs by the caller (in-memory master data) and passed as
   /// [customerId]/[productId]. Truck number search is done the same way (the
   /// caller resolves truck IDs from the in-memory truck list).
+  ///
+  /// [truckId] narrows to one truck's loads (a plain equality on `truck_id`).
   Future<List<Map<String, dynamic>>> readLoadsPage({
     required int offset,
     required int limit,
     String? customerId,
     String? productId,
+    String? truckId,
     String? paymentStatus,
     DateTime? dateFrom,
     DateTime? dateTo,
@@ -314,6 +325,53 @@ abstract class QuarryDataSource {
   /// the header balance on the customer screen always matches the customers
   /// list.
   Future<Map<String, dynamic>?> readCustomerBalance(String customerId);
+
+  // ── Batch F step 7: reads that replace the full in-memory lists ──────────
+  //
+  // Added alongside the existing reads; nothing in the UI calls them yet.
+
+  /// Every row of `v_truck_stats`: live-load count and total sales per truck.
+  /// A truck with no loads has no row, which means 0 loads and 0 sales; see
+  /// [TruckStats.forTruck].
+  Future<List<TruckStats>> readTruckStats();
+
+  /// One expense by id, in the same camelCase shape as [readExpensesPage]
+  /// rows, or null when there is no live expense with that id (never
+  /// existed, soft-deleted, or another quarry's). Null is an answer, not an
+  /// error. A load by id is [fetchLoad].
+  Future<Map<String, dynamic>?> readExpense(String id);
+
+  /// Exact numbers of live loads and live payments for one customer. A
+  /// remote source counts on the server and transfers no rows. A failure
+  /// throws; it is never reported as zero.
+  Future<CustomerHistoryCounts> countCustomerHistory(String customerId);
+
+  /// One chunk of [collection] (loads, payments or expenses only) for the CSV
+  /// export, using KEYSET paging: newest first by the collection's date column
+  /// then id, starting after [cursor] (null for the first chunk). Unlike
+  /// offset paging, a row saved or deleted while the export runs cannot shift
+  /// later chunks, so no row is skipped or repeated. Returns up to [limit]
+  /// rows and the cursor of the next chunk, null on the last one. Throws
+  /// [ArgumentError] for any other collection.
+  Future<ExportChunk> readExportChunk(
+    QuarryCollection collection, {
+    ExportCursor? cursor,
+    required int limit,
+  });
+}
+
+/// Result of [QuarryDataSource.countCustomerHistory].
+class CustomerHistoryCounts {
+  const CustomerHistoryCounts({required this.loads, required this.payments});
+
+  /// Live loads billed to the customer.
+  final int loads;
+
+  /// Live payments received from the customer.
+  final int payments;
+
+  /// True when the customer has any live load or payment.
+  bool get hasHistory => loads > 0 || payments > 0;
 }
 
 /// How two ledger entries that share the exact same instant are ordered

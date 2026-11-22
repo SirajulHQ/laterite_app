@@ -1,3 +1,4 @@
+import '../../features/trucks/model/truck_stats.dart';
 import '../network/api_client.dart';
 import 'quarry_data_source.dart';
 
@@ -21,7 +22,7 @@ class RemoteDataSource implements QuarryDataSource {
   // Endpoint paths — adjust to match the real backend when available.
   static const _products = '/products';
   static const _customers = '/customers';
-  static const _trucks = '/trucks'; 
+  static const _trucks = '/trucks';
   static const _loads = '/loads';
   static const _payments = '/payments';
   static const _expenses = '/expenses';
@@ -231,6 +232,7 @@ class RemoteDataSource implements QuarryDataSource {
     required int limit,
     String? customerId,
     String? productId,
+    String? truckId,
     String? paymentStatus,
     DateTime? dateFrom,
     DateTime? dateTo,
@@ -315,6 +317,40 @@ class RemoteDataSource implements QuarryDataSource {
   Future<Map<String, dynamic>?> readCustomerBalance(String customerId) {
     throw UnimplementedError(
       'RemoteDataSource.readCustomerBalance is not implemented.',
+    );
+  }
+
+  // ── Batch F step 7 reads (stubbed, never activated) ─────────────────────
+
+  @override
+  Future<List<TruckStats>> readTruckStats() {
+    throw UnimplementedError(
+      'RemoteDataSource.readTruckStats is not implemented.',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>?> readExpense(String id) {
+    throw UnimplementedError(
+      'RemoteDataSource.readExpense is not implemented.',
+    );
+  }
+
+  @override
+  Future<CustomerHistoryCounts> countCustomerHistory(String customerId) {
+    throw UnimplementedError(
+      'RemoteDataSource.countCustomerHistory is not implemented.',
+    );
+  }
+
+  @override
+  Future<ExportChunk> readExportChunk(
+    QuarryCollection collection, {
+    ExportCursor? cursor,
+    required int limit,
+  }) {
+    throw UnimplementedError(
+      'RemoteDataSource.readExportChunk is not implemented.',
     );
   }
 

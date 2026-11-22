@@ -1,5 +1,6 @@
 import 'package:uuid/uuid.dart';
 
+import '../../features/trucks/model/truck_stats.dart';
 import 'local_store.dart';
 import 'quarry_data_source.dart';
 
@@ -465,12 +466,28 @@ class LocalDataSource implements QuarryDataSource {
     final totalLoads = loads.length;
     final totalSales = loads.fold(0.0, (s, l) => s + _num(l['totalAmount']));
 
+    // Customers owing more than 0.5: the same rule as `overdue_customers` in
+    // quarry_dashboard() (migration 0026).
+    var overdueCustomers = 0;
+    for (final c in customers) {
+      final billed = loads
+          .where((l) => l['customerId'] == c['id'])
+          .fold(0.0, (s, l) => s + _num(l['totalAmount']));
+      final collected = payments
+          .where((p) => p['customerId'] == c['id'])
+          .fold(0.0, (s, p) => s + _num(p['amount']));
+      if (_num(c['openingBalance']) + billed - collected > 0.5) {
+        overdueCustomers++;
+      }
+    }
+
     return {
       'total_outstanding': totalOutstanding,
       'total_expenses': totalExpensesVal,
       'total_labour_pay': totalLabourPay,
       'total_loads': totalLoads,
       'total_sales': totalSales,
+      'overdue_customers': overdueCustomers,
     };
   }
 
@@ -504,6 +521,7 @@ class LocalDataSource implements QuarryDataSource {
     required int limit,
     String? customerId,
     String? productId,
+    String? truckId,
     String? paymentStatus,
     DateTime? dateFrom,
     DateTime? dateTo,
@@ -517,6 +535,9 @@ class LocalDataSource implements QuarryDataSource {
     }
     if (productId != null) {
       rows = rows.where((l) => l['productId'] == productId).toList();
+    }
+    if (truckId != null) {
+      rows = rows.where((l) => l['truckId'] == truckId).toList();
     }
     if (paymentStatus != null) {
       rows = rows.where((l) => l['paymentStatus'] == paymentStatus).toList();
@@ -711,6 +732,69 @@ class LocalDataSource implements QuarryDataSource {
         .firstOrNull;
     if (row == null) return null;
     return {...row, 'opening_balance': _num(customer['openingBalance'])};
+  }
+
+  // ── Batch F step 7: reads that replace the full in-memory lists ──────────
+
+  @override
+  Future<List<TruckStats>> readTruckStats() async {
+    // Same shape as `v_truck_stats`: one entry per truck that has at least one
+    // load, none for a truck with no loads.
+    final byTruck = <String, List<Map<String, dynamic>>>{};
+    for (final l in await readLoads()) {
+      final truckId = l['truckId'] as String?;
+      if (truckId == null || truckId.isEmpty) continue;
+      byTruck.putIfAbsent(truckId, () => []).add(l);
+    }
+    return [
+      for (final entry in byTruck.entries)
+        TruckStats(
+          truckId: entry.key,
+          loadCount: entry.value.length,
+          totalSales: entry.value.fold(
+            0.0,
+            (sum, l) => sum + _num(l['totalAmount']),
+          ),
+        ),
+    ];
+  }
+
+  @override
+  Future<Map<String, dynamic>?> readExpense(String id) async {
+    final expenses = await readExpenses();
+    return expenses.where((e) => e['id'] == id).firstOrNull;
+  }
+
+  @override
+  Future<CustomerHistoryCounts> countCustomerHistory(String customerId) async {
+    final loads = await readLoads();
+    final payments = await readPayments();
+    return CustomerHistoryCounts(
+      loads: loads.where((l) => l['customerId'] == customerId).length,
+      payments: payments.where((p) => p['customerId'] == customerId).length,
+    );
+  }
+
+  @override
+  Future<ExportChunk> readExportChunk(
+    QuarryCollection collection, {
+    ExportCursor? cursor,
+    required int limit,
+  }) async {
+    if (limit < 1) {
+      throw ArgumentError.value(limit, 'limit', 'must be at least 1');
+    }
+    final (rows, dateKey) = switch (collection) {
+      QuarryCollection.loads => (await readLoads(), 'loadedAt'),
+      QuarryCollection.payments => (await readPayments(), 'paidAt'),
+      QuarryCollection.expenses => (await readExpenses(), 'spentAt'),
+      _ => throw ArgumentError.value(
+        collection,
+        'collection',
+        'only loads, payments and expenses can be exported in chunks',
+      ),
+    };
+    return keysetChunk(rows, dateKey: dateKey, limit: limit, cursor: cursor);
   }
 
   static DateTime _ledgerAt(Map<String, dynamic> row) =>

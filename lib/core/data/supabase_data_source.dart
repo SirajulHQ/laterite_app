@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../features/trucks/model/truck_stats.dart';
 import '../utils/error_helper.dart';
 import 'quarry_data_source.dart';
 import 'supabase_mapper.dart';
@@ -490,8 +492,12 @@ class SupabaseDataSource implements QuarryDataSource {
           'total_labour_pay': 0,
           'total_loads': 0,
           'total_sales': 0,
+          'overdue_customers': 0,
         };
       }
+      // The row is passed through whole, so `overdue_customers` (the last
+      // column, added by migration 0026) reaches the caller with the five
+      // original keys untouched.
       return Map<String, dynamic>.from(result.first as Map);
     }
     return Map<String, dynamic>.from(result as Map);
@@ -513,6 +519,7 @@ class SupabaseDataSource implements QuarryDataSource {
     required int limit,
     String? customerId,
     String? productId,
+    String? truckId,
     String? paymentStatus,
     DateTime? dateFrom,
     DateTime? dateTo,
@@ -526,6 +533,9 @@ class SupabaseDataSource implements QuarryDataSource {
     }
     if (productId != null) {
       builder = builder.eq('product_id', productId);
+    }
+    if (truckId != null) {
+      builder = builder.eq('truck_id', truckId);
     }
     if (paymentStatus != null) {
       builder = builder.eq('payment_status', paymentStatus);
@@ -752,6 +762,148 @@ class SupabaseDataSource implements QuarryDataSource {
     final list = rows as List;
     if (list.isEmpty) return null;
     return Map<String, dynamic>.from(list.first as Map);
+  }
+
+  // ── Batch F step 7: reads that replace the full in-memory lists ──────────
+
+  @override
+  Future<List<TruckStats>> readTruckStats() async {
+    final rows = await _client
+        .from('v_truck_stats')
+        .select('truck_id,load_count,total_sales');
+    return (rows as List)
+        .map(
+          (row) => TruckStats.fromJson(
+            SupabaseRowMapper.truckStatsFromRow(
+              Map<String, dynamic>.from(row as Map),
+            ),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>?> readExpense(String id) async {
+    // RLS already hides soft-deleted and other quarries' rows, so "no row" is
+    // the whole answer for all three; maybeSingle turns it into null. Reads
+    // only: unlike [fetchLoad] this does not touch the write snapshot, which
+    // is seeded by the list reads and by writes.
+    final row = await _client
+        .from('expenses')
+        .select()
+        .eq('id', id)
+        .maybeSingle();
+    if (row == null) return null;
+    return SupabaseRowMapper.expenseFromRow(Map<String, dynamic>.from(row));
+  }
+
+  @override
+  Future<CustomerHistoryCounts> countCustomerHistory(String customerId) async {
+    // HEAD requests with `Prefer: count=exact`: the server answers with the
+    // count in a header and sends no rows. Live rows only, by RLS, like every
+    // other read here. Two requests in parallel; either failing throws.
+    final results = await Future.wait([
+      _client
+          .from('loads')
+          .count(CountOption.exact)
+          .eq('customer_id', customerId),
+      _client
+          .from('payments')
+          .count(CountOption.exact)
+          .eq('customer_id', customerId),
+    ]);
+    return CustomerHistoryCounts(loads: results[0], payments: results[1]);
+  }
+
+  /// Date column each exportable collection is ordered and cursored by.
+  static const Map<QuarryCollection, String> _exportDateColumn = {
+    QuarryCollection.loads: 'loaded_at',
+    QuarryCollection.payments: 'paid_at',
+    QuarryCollection.expenses: 'spent_at',
+  };
+
+  static const Map<
+    QuarryCollection,
+    Map<String, dynamic> Function(Map<String, dynamic>)
+  >
+  _exportRowMapper = {
+    QuarryCollection.loads: SupabaseRowMapper.loadFromRow,
+    QuarryCollection.payments: SupabaseRowMapper.paymentFromRow,
+    QuarryCollection.expenses: SupabaseRowMapper.expenseFromRow,
+  };
+
+  @override
+  Future<ExportChunk> readExportChunk(
+    QuarryCollection collection, {
+    ExportCursor? cursor,
+    required int limit,
+  }) async {
+    final dateColumn = _exportDateColumn[collection];
+    final mapRow = _exportRowMapper[collection];
+    if (dateColumn == null || mapRow == null) {
+      throw ArgumentError.value(
+        collection,
+        'collection',
+        'only loads, payments and expenses can be exported in chunks',
+      );
+    }
+    if (limit < 1) {
+      throw ArgumentError.value(limit, 'limit', 'must be at least 1');
+    }
+
+    var builder = _client.from(collection.key).select();
+    if (cursor != null) {
+      builder = builder.or(exportKeysetFilter(dateColumn, cursor));
+    }
+    // limit + 1 rows: the extra one only says whether another chunk exists.
+    final rows =
+        (await builder
+                .order(dateColumn, ascending: false)
+                .order('id', ascending: false)
+                .limit(limit + 1))
+            as List;
+
+    final raw = rows
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
+    final hasMore = raw.length > limit;
+    final kept = hasMore ? raw.sublist(0, limit) : raw;
+
+    return ExportChunk(
+      rows: kept.map(mapRow).toList(),
+      // The cursor comes from the RAW strings of the last kept row, before
+      // the mapper converts the timestamp to a local-time string.
+      next: hasMore
+          ? ExportCursor(
+              at: kept.last[dateColumn] as String,
+              id: kept.last['id'] as String,
+            )
+          : null,
+    );
+  }
+
+  /// The PostgREST `or=(...)` body that selects every row strictly after
+  /// [cursor] in `date desc, id desc` order. With `at` and `id` standing for
+  /// the cursor's two values it reads
+  /// `date.lt."at",and(date.eq."at",id.lt."id")`.
+  ///
+  /// Both values are double-quoted because a timestamp holds `:` and `.`,
+  /// which are reserved inside a logical filter. The query builder turns the
+  /// whole string into one URL query parameter, so the `+` of a `+00:00`
+  /// offset leaves as `%2B`; a bare `+` in a URL query reads as a space on the
+  /// server, which would silently shift the cursor.
+  @visibleForTesting
+  static String exportKeysetFilter(String dateColumn, ExportCursor cursor) {
+    final at = _quoteFilterValue(cursor.at);
+    final id = _quoteFilterValue(cursor.id);
+    return '$dateColumn.lt.$at,and($dateColumn.eq.$at,id.lt.$id)';
+  }
+
+  /// A double-quoted PostgREST filter value, with `\` and `"` escaped so a
+  /// value can never close the quote early.
+  static String _quoteFilterValue(String value) {
+    final escaped = value.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+    return '"$escaped"';
   }
 
   /// PostgREST `or=(...)` body for the expenses text search, or null when
