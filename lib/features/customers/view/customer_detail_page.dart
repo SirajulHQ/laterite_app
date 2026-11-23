@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
+import '../../../core/data/quarry_data_source.dart';
 import '../../../core/enums/enums.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/delete_confirmation.dart';
@@ -181,22 +182,17 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
 
   Future<void> _confirmDelete(Customer customer) async {
     final repo = RepositoryScope.read(context);
-    // Counts only, for the confirmation text. The in-memory lists are still
-    // loaded in full, so these are right.
-    final loadCount = repo.loadsForCustomer(widget.customerId).length;
-    final paymentCount = repo.paymentsForCustomer(widget.customerId).length;
-    final hasHistory = loadCount > 0 || paymentCount > 0;
-    final ok = await confirmDialog(
-      context,
-      title: 'Delete customer?',
-      message: hasHistory
-          ? 'Delete "${customer.name}"? Their $loadCount '
-                'load(s) and $paymentCount payment(s) will '
-                'show no customer until restored. '
-                '$recentlyDeletedNote'
-          : 'Delete "${customer.name}"? $recentlyDeletedNote',
+    // The dialog counts the customer's loads and payments on the server (exact
+    // counts, no rows transferred) and keeps Delete disabled until it knows,
+    // or until the count has failed; see _DeleteCustomerDialog.
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => _DeleteCustomerDialog(
+        customerName: customer.name,
+        countHistory: () => repo.countCustomerHistory(widget.customerId),
+      ),
     );
-    if (!ok || !mounted) return;
+    if (ok != true || !mounted) return;
     try {
       await repo.deleteCustomer(widget.customerId);
       if (mounted) Navigator.pop(context);
@@ -649,6 +645,115 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+// ── Delete confirmation ──────────────────────────────────────────────────────
+
+/// The "Delete customer?" confirmation. It says how many loads and payments
+/// the customer has, and those numbers come from the server's exact counts.
+///
+///  * while counting: a small placeholder, and Delete is disabled (Cancel is
+///    not), so nobody confirms on the strength of a number that is not there;
+///  * counted: the sentence names the numbers;
+///  * the count failed: Delete is enabled and the sentence drops the numbers.
+///    It never says "0 loads" for a count it does not have.
+///
+/// Deleting a customer does not delete their loads or payments; they stay and
+/// show no customer until the customer is restored.
+class _DeleteCustomerDialog extends StatefulWidget {
+  const _DeleteCustomerDialog({
+    required this.customerName,
+    required this.countHistory,
+  });
+
+  final String customerName;
+  final Future<CustomerHistoryCounts> Function() countHistory;
+
+  @override
+  State<_DeleteCustomerDialog> createState() => _DeleteCustomerDialogState();
+}
+
+class _DeleteCustomerDialogState extends State<_DeleteCustomerDialog> {
+  CustomerHistoryCounts? _counts;
+  bool _countFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _count();
+  }
+
+  Future<void> _count() async {
+    try {
+      final counts = await widget.countHistory();
+      if (!mounted) return;
+      setState(() => _counts = counts);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _countFailed = true);
+    }
+  }
+
+  bool get _counting => _counts == null && !_countFailed;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = widget.customerName;
+    final counts = _counts;
+
+    final Widget content;
+    if (_counting) {
+      content = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Delete "$name"?'),
+          const SizedBox(height: 12),
+          const Row(
+            children: [
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              SizedBox(width: 12),
+              Expanded(child: Text('Checking their loads and payments…')),
+            ],
+          ),
+        ],
+      );
+    } else if (counts != null && counts.hasHistory) {
+      content = Text(
+        'Delete "$name"? Their ${counts.loads} load(s) and '
+        '${counts.payments} payment(s) will show no customer until '
+        'restored. $recentlyDeletedNote',
+      );
+    } else if (counts != null) {
+      content = Text('Delete "$name"? $recentlyDeletedNote');
+    } else {
+      // The count failed: no numbers, and nothing that reads as "none".
+      content = Text(
+        'Delete "$name"? Their loads and payments will show no customer '
+        'until restored. $recentlyDeletedNote',
+      );
+    }
+
+    return AlertDialog(
+      title: const Text('Delete customer?'),
+      content: content,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: _counting ? null : () => Navigator.pop(context, true),
+          style: TextButton.styleFrom(foregroundColor: AppColors.warn),
+          child: const Text('Delete'),
+        ),
+      ],
     );
   }
 }

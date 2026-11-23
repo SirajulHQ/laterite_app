@@ -4689,6 +4689,260 @@ async function testBalancesAgree() {
   });
 }
 
+// ── 20. Truck screens and the delete-customer counts (Step 7.4) ─────────────
+//
+// What the Truck detail header, its paged load history and the delete-customer
+// dialog read, with the query shapes the app sends, against a truck and a
+// customer that span more than one page.
+
+async function testTruckScreensAndCustomerCounts() {
+  group("Truck header and history, delete-customer counts: more than one page");
+
+  const QA = fx.quarries.a.id;
+  const aToken = fx.tokens.aSuper;
+  const bToken = fx.tokens.bSuper;
+  const a = fx.data.a;
+  const b = fx.data.b;
+
+  async function makeTruck(token, quarryId, number) {
+    const res = await rest("/trucks", {
+      token,
+      method: "POST",
+      prefer: "return=representation",
+      body: { quarry_id: quarryId, number },
+    });
+    assert(res.status < 300, `truck insert failed: ${res.raw}`);
+    return (Array.isArray(res.body) ? res.body[0] : res.body).id;
+  }
+
+  async function makeLoad(token, d, { truckId, customerId, amount, at }) {
+    const res = await rpc(
+      "create_load",
+      {
+        p_customer_id: customerId ?? d.customer.id,
+        p_truck_id: truckId,
+        p_product_id: d.product.id,
+        p_quantity: 1,
+        p_rate: amount,
+        p_total_amount: amount,
+        p_payment_status: "credit",
+        p_payment_method: "cash",
+        p_paid_amount: 0,
+        p_loaded_at: at,
+      },
+      token,
+    );
+    assert(res.status < 300, `create_load failed: ${res.raw}`);
+    return res.row.id;
+  }
+
+  /** The header read: the whole view, picking the truck's row (none = 0, 0). */
+  async function header(truckId, token = aToken) {
+    const res = await rest("/v_truck_stats?select=truck_id,load_count,total_sales", { token });
+    eq(res.status, 200, `stats read failed: ${res.raw}`);
+    const row = (res.body ?? []).find((r) => r.truck_id === truckId);
+    return {
+      count: row ? Number(row.load_count) : 0,
+      sum: row ? Number(row.total_sales) : 0,
+      listed: (res.body ?? []).map((r) => r.truck_id),
+    };
+  }
+
+  /** The history read: pages of 20 with limit + 1, as the paged list asks. */
+  async function history(truckId, token = aToken) {
+    const rows = [];
+    const pages = [];
+    for (let offset = 0; ; offset += 20) {
+      const params = new URLSearchParams();
+      params.set("select", "*");
+      params.set("truck_id", `eq.${truckId}`);
+      params.set("order", "loaded_at.desc.nullslast,id.desc.nullslast");
+      params.set("offset", String(offset));
+      params.set("limit", "21");
+      const res = await rest(`/loads?${params.toString()}`, { token });
+      eq(res.status, 200, `history page failed: ${res.raw}`);
+      const page = res.body ?? [];
+      pages.push(page.length);
+      rows.push(...page.slice(0, 20));
+      if (page.length <= 20) break;
+      assert(pages.length < 50, "history must terminate");
+    }
+    return { rows, pages };
+  }
+
+  // ── a truck with 23 loads, two of them soft-deleted ──────────────────────
+  const truck = await makeTruck(aToken, QA, `${TAG}-S74-BIG`);
+  const loadIds = [];
+  const amounts = [];
+  for (let i = 0; i < 23; i++) {
+    const amount = 100 + i * 1.25;
+    amounts.push(amount);
+    loadIds.push(
+      await makeLoad(aToken, a, {
+        truckId: truck,
+        amount,
+        at: new Date(Date.UTC(2026, 1, 1, i, 0, 0)).toISOString(),
+      }),
+    );
+  }
+  for (const id of [loadIds[3], loadIds[17]]) {
+    const del = await rpc("soft_delete_load", { p_id: id }, aToken);
+    assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
+  }
+  const liveAmounts = amounts.filter((_, i) => i !== 3 && i !== 17);
+
+  // Quarry B has loads of its own; none can be on A's truck.
+  const bTruck = await makeTruck(bToken, fx.quarries.b.id, `${TAG}-S74-B`);
+  for (let i = 0; i < 3; i++) {
+    await makeLoad(bToken, b, {
+      truckId: bTruck,
+      amount: 9000 + i,
+      at: new Date(Date.UTC(2026, 1, 1, i, 0, 0)).toISOString(),
+    });
+  }
+
+  await t("header equals an independent count and sum, soft-deleted loads excluded", async () => {
+    const h = await header(truck);
+    eq(h.count, 21, "23 loads minus the two deleted");
+    close(h.sum, liveAmounts.reduce((s, v) => s + v, 0), "the sum of the 21 live amounts");
+
+    const all = await rest(`/loads?truck_id=eq.${truck}&select=total_amount`, { token: aToken });
+    eq((all.body ?? []).length, 21, "an independent read agrees on the count");
+    close(
+      h.sum,
+      (all.body ?? []).reduce((s, r) => s + Number(r.total_amount), 0),
+      "and on the sum",
+    );
+  });
+
+  await t("the header is the whole truck, not the first page", async () => {
+    const h = await header(truck);
+    const first = await history(truck);
+    assert(first.rows.length === 21, "history walks 21 rows over two pages");
+    eq(first.pages, [21, 1], "page one is full (limit + 1), page two has the last row");
+    const firstPageSum = first.rows.slice(0, 20).reduce((s, r) => s + Number(r.total_amount), 0);
+    assert(Math.abs(h.sum - firstPageSum) > 1, "so the header differs from a sum of one page");
+    assert(h.count > 20, "and counts past a page");
+  });
+
+  await t("the paged history is this truck's live loads, newest first, each once", async () => {
+    const { rows } = await history(truck);
+    eq(rows.length, 21, "21 live loads");
+    assert(rows.every((r) => r.truck_id === truck), "only this truck's loads");
+    eq(new Set(rows.map((r) => r.id)).size, 21, "no duplicates across pages");
+    assert(!rows.some((r) => r.id === loadIds[3] || r.id === loadIds[17]), "deleted loads absent");
+    const times = rows.map((r) => Date.parse(r.loaded_at));
+    eq(times, [...times].sort((x, y) => y - x), "newest first");
+    close(
+      rows.reduce((s, r) => s + Number(r.total_amount), 0),
+      (await header(truck)).sum,
+      "the rows add up to the header",
+    );
+  });
+
+  await t("a read-only user reads the same header and history", async () => {
+    const token = fx.tokens.aReader;
+    const h = await header(truck, token);
+    eq(h.count, 21, "same count");
+    eq((await history(truck, token)).rows.length, 21, "same rows");
+  });
+
+  await t("another quarry's loads are absent from this truck, and this truck from theirs", async () => {
+    const mine = await history(truck);
+    assert(mine.rows.every((r) => r.quarry_id === QA), "no other quarry's row");
+    const h = await header(truck);
+    assert(!h.listed.includes(bTruck), "B's truck is not in A's stats");
+    eq((await history(truck, bToken)).rows, [], "B reads nothing for A's truck");
+    eq((await header(truck, bToken)).count, 0, "B's header for A's truck is empty");
+    eq((await header(bTruck, bToken)).count, 3, "B sees its own truck");
+    eq((await history(bTruck)).rows, [], "A reads nothing for B's truck");
+  });
+
+  await t("a truck with no live loads has no row (the header reads 0 and 0)", async () => {
+    const empty = await makeTruck(aToken, QA, `${TAG}-S74-EMPTY`);
+    const h = await header(empty);
+    eq(h.count, 0, "zero");
+    eq(h.sum, 0, "zero");
+    assert(!h.listed.includes(empty), "and it has no row at all");
+    eq((await history(empty)).rows, [], "no history either");
+  });
+
+  // ── the delete-customer dialog's numbers ─────────────────────────────────
+  const custRes = await rest("/customers", {
+    token: aToken,
+    method: "POST",
+    prefer: "return=representation",
+    body: { quarry_id: QA, name: `${TAG} S74 Delete Dialog` },
+  });
+  assert(custRes.status < 300, `customer insert failed: ${custRes.raw}`);
+  const customer = (Array.isArray(custRes.body) ? custRes.body[0] : custRes.body).id;
+  const custLoads = [];
+  for (let i = 0; i < 25; i++) {
+    custLoads.push(
+      await makeLoad(aToken, a, {
+        truckId: truck,
+        customerId: customer,
+        amount: 10 + i,
+        at: new Date(Date.UTC(2026, 2, 1, i, 0, 0)).toISOString(),
+      }),
+    );
+  }
+  const custPayments = [];
+  for (let i = 0; i < 4; i++) {
+    const res = await rpc(
+      "record_payment",
+      {
+        p_customer_id: customer,
+        p_amount: 5 + i,
+        p_method: "cash",
+        // The first two are recorded against loads, the others are general.
+        ...(i < 2 ? { p_load_id: custLoads[i] } : {}),
+      },
+      aToken,
+    );
+    assert(res.status < 300, `record_payment failed: ${res.raw}`);
+    custPayments.push(res.row.id);
+  }
+
+  async function dialogCounts(customerId, token = aToken) {
+    return {
+      loads: await headCount("loads", `customer_id=eq.${customerId}`, token),
+      payments: await headCount("payments", `customer_id=eq.${customerId}`, token),
+    };
+  }
+  async function independentDialogCounts(customerId, token = aToken) {
+    const l = await rest(`/loads?customer_id=eq.${customerId}&select=id`, { token });
+    const p = await rest(`/payments?customer_id=eq.${customerId}&select=id`, { token });
+    return { loads: (l.body ?? []).length, payments: (p.body ?? []).length };
+  }
+
+  await t("the dialog's counts equal independent counts for a customer past one page", async () => {
+    const got = await dialogCounts(customer);
+    eq(got, { loads: 25, payments: 4 }, "25 loads and 4 payments, counted without rows");
+    eq(got, await independentDialogCounts(customer), "same as reading the rows");
+  });
+
+  await t("deleting a load and a payment changes the counts the dialog would show", async () => {
+    // A load deleted takes its own payments with it (custPayments[0] was on
+    // custLoads[0]); one general payment is deleted separately.
+    let del = await rpc("soft_delete_load", { p_id: custLoads[0] }, aToken);
+    assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
+    del = await rpc("soft_delete_payment", { p_id: custPayments[3] }, aToken);
+    assert(del.status < 300, `soft_delete_payment failed: ${del.raw}`);
+
+    const got = await dialogCounts(customer);
+    eq(got, await independentDialogCounts(customer), "still equals the rows");
+    eq(got.loads, 24, "one load fewer");
+    eq(got.payments, 2, "four, minus the deleted load's payment, minus the general one");
+  });
+
+  await t("a read-only user gets the same dialog numbers; a stranger gets zeros", async () => {
+    const mine = await dialogCounts(customer);
+    eq(await dialogCounts(customer, fx.tokens.aReader), mine, "read-only sees the same");
+    eq(await dialogCounts(customer, bToken), { loads: 0, payments: 0 }, "B sees nothing");
+  });
+}
+
 async function main() {
   console.log(`# target ${URL_BASE}`);
   await setUp();
@@ -4712,6 +4966,7 @@ async function main() {
   await testDashboardOverdueCustomers();
   await testStep7Reads();
   await testBalancesAgree();
+  await testTruckScreensAndCustomerCounts();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);

@@ -4,7 +4,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:laterite_app/core/data/local_data_source.dart';
 import 'package:laterite_app/core/data/local_store.dart';
+import 'package:laterite_app/core/data/quarry_data_source.dart';
 import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 
 /// A [LocalDataSource] whose READS can be made to fail or lag on demand, and
 /// which counts how many paged reads were made.
@@ -220,6 +222,45 @@ class FlakyReadDataSource extends LocalDataSource {
     if (gate != null) await gate.future;
     if (failSummaryReads) throw StateError(summaryError);
     return super.readCustomerBalances();
+  }
+
+  // ── Truck stats and customer history counts ────────────────────────────
+
+  /// When true the per-truck stats read throws [statsError].
+  bool failStatsReads = false;
+  String statsError = 'simulated stats outage';
+
+  /// When set, the stats read waits for it before answering, so a test can
+  /// hold a screen in its "loading" state.
+  Completer<void>? statsGate;
+  int truckStatsCalls = 0;
+
+  @override
+  Future<List<TruckStats>> readTruckStats() async {
+    truckStatsCalls++;
+    if (failStatsReads) throw StateError(statsError);
+    final gate = statsGate;
+    if (gate != null) await gate.future;
+    if (failStatsReads) throw StateError(statsError);
+    return super.readTruckStats();
+  }
+
+  /// When true the customer history count throws [countError].
+  bool failCountReads = false;
+  String countError = 'simulated count outage';
+
+  /// When set, the count waits for it before answering.
+  Completer<void>? countGate;
+  int countCalls = 0;
+
+  @override
+  Future<CustomerHistoryCounts> countCustomerHistory(String customerId) async {
+    countCalls++;
+    if (failCountReads) throw StateError(countError);
+    final gate = countGate;
+    if (gate != null) await gate.future;
+    if (failCountReads) throw StateError(countError);
+    return super.countCustomerHistory(customerId);
   }
 
   // ── Dashboard and Daily Report reads ───────────────────────────────────
