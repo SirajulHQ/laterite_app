@@ -1104,6 +1104,11 @@ class QuarryRepository extends ChangeNotifier {
     required int limit,
   }) => _dataSource.readExportChunk(collection, cursor: cursor, limit: limit);
 
+  /// How many live rows [collection] (loads, payments or expenses) has, counted
+  /// on the server, for the export's progress bar.
+  Future<int> countExportRows(QuarryCollection collection) =>
+      _dataSource.countCollection(collection);
+
   // ── Legacy demo cleanup ────────────────────────────────────────────────
 
   /// Clears sample records persisted by an earlier version that shipped demo

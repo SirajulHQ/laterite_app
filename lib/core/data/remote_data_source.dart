@@ -354,6 +354,13 @@ class RemoteDataSource implements QuarryDataSource {
     );
   }
 
+  @override
+  Future<int> countCollection(QuarryCollection collection) {
+    throw UnimplementedError(
+      'RemoteDataSource.countCollection is not implemented.',
+    );
+  }
+
   // ── Phase 3B: recently deleted, restore, audit log ──────────────────────
   // Same situation as the server-authoritative operations above: stubbed
   // only to satisfy the interface, never activated.

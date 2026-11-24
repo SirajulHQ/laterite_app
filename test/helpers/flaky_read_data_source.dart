@@ -224,6 +224,51 @@ class FlakyReadDataSource extends LocalDataSource {
     return super.readCustomerBalances();
   }
 
+  // ── CSV export reads ─────────────────────────────────────────────────────
+
+  /// Called at the start of every export chunk read, with the collection, the
+  /// 1-based number of the call (over all collections) and the cursor. A test
+  /// uses it to throw (a failure mid-way), to wait (so it can press Cancel
+  /// while a read is in flight) or to look at the files written so far.
+  Future<void> Function(
+    QuarryCollection collection,
+    int callNumber,
+    ExportCursor? cursor,
+  )?
+  onExportChunk;
+  int exportChunkCalls = 0;
+
+  /// Called at the start of every export row count; may throw.
+  Future<void> Function(QuarryCollection collection)? onExportCount;
+  int exportCountCalls = 0;
+
+  /// Rows handed out by [readExportChunk] so far, over all collections.
+  int exportRowsDelivered = 0;
+
+  @override
+  Future<ExportChunk> readExportChunk(
+    QuarryCollection collection, {
+    ExportCursor? cursor,
+    required int limit,
+  }) async {
+    final call = ++exportChunkCalls;
+    await onExportChunk?.call(collection, call, cursor);
+    final chunk = await super.readExportChunk(
+      collection,
+      cursor: cursor,
+      limit: limit,
+    );
+    exportRowsDelivered += chunk.rows.length;
+    return chunk;
+  }
+
+  @override
+  Future<int> countCollection(QuarryCollection collection) async {
+    exportCountCalls++;
+    await onExportCount?.call(collection);
+    return super.countCollection(collection);
+  }
+
   // ── By-id reads (the load, challan and expense detail screens) ──────────
 
   /// When true the by-id load and expense reads throw [byIdError].

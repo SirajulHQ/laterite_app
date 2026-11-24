@@ -906,6 +906,20 @@ class SupabaseDataSource implements QuarryDataSource {
     return '"$escaped"';
   }
 
+  @override
+  Future<int> countCollection(QuarryCollection collection) {
+    if (!_exportDateColumn.containsKey(collection)) {
+      throw ArgumentError.value(
+        collection,
+        'collection',
+        'only loads, payments and expenses can be counted for an export',
+      );
+    }
+    // HEAD with `Prefer: count=exact`: the count comes back in a header, no
+    // rows are sent. Live rows only, by RLS.
+    return _client.from(collection.key).count(CountOption.exact);
+  }
+
   /// PostgREST `or=(...)` body for the expenses text search, or null when
   /// there is nothing to search for. Mirrors the RPC's search predicate:
   /// `title ILIKE '%q%' OR notes ILIKE '%q%'`.

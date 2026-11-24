@@ -358,6 +358,13 @@ abstract class QuarryDataSource {
     ExportCursor? cursor,
     required int limit,
   });
+
+  /// The exact number of live rows in [collection] (loads, payments or
+  /// expenses only), for the export's progress bar. A remote source counts on
+  /// the server with a head-only request and transfers no rows. Throws
+  /// [ArgumentError] for any other collection; a failure throws, it is never
+  /// reported as zero.
+  Future<int> countCollection(QuarryCollection collection);
 }
 
 /// Result of [QuarryDataSource.countCustomerHistory].

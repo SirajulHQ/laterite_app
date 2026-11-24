@@ -645,6 +645,15 @@ class FailingDataSource implements QuarryDataSource {
     return keysetChunk(rows, dateKey: dateKey, limit: limit, cursor: cursor);
   }
 
+  @override
+  Future<int> countCollection(QuarryCollection collection) async =>
+      switch (collection) {
+        QuarryCollection.loads => _loads.length,
+        QuarryCollection.payments => _payments.length,
+        QuarryCollection.expenses => _expenses.length,
+        _ => throw ArgumentError.value(collection, 'collection'),
+      };
+
   /// Shared by the paged read and the summary, mirroring the single predicate
   /// the real sources share.
   List<Map<String, dynamic>> _filterExpenses({

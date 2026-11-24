@@ -797,6 +797,21 @@ class LocalDataSource implements QuarryDataSource {
     return keysetChunk(rows, dateKey: dateKey, limit: limit, cursor: cursor);
   }
 
+  @override
+  Future<int> countCollection(QuarryCollection collection) async {
+    final rows = switch (collection) {
+      QuarryCollection.loads => await readLoads(),
+      QuarryCollection.payments => await readPayments(),
+      QuarryCollection.expenses => await readExpenses(),
+      _ => throw ArgumentError.value(
+        collection,
+        'collection',
+        'only loads, payments and expenses can be counted for an export',
+      ),
+    };
+    return rows.length;
+  }
+
   static DateTime _ledgerAt(Map<String, dynamic> row) =>
       DateTime.tryParse(row['entryAt'] as String? ?? '') ??
       DateTime.fromMillisecondsSinceEpoch(0);

@@ -625,6 +625,10 @@ class FailingReadDataSource implements QuarryDataSource {
   }) => _inner.readExportChunk(collection, cursor: cursor, limit: limit);
 
   @override
+  Future<int> countCollection(QuarryCollection collection) =>
+      _inner.countCollection(collection);
+
+  @override
   Future<Map<String, dynamic>> readExpensesSummary({
     String? category,
     DateTime? dateFrom,
