@@ -269,7 +269,11 @@ class _LoadFormPageState extends State<LoadFormPage>
       // Offer the delivery challan immediately after saving.
       Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => ChallanPage(loadId: load.id)),
+        // The row the server just created is passed along so the challan is
+        // up at once; the page re-reads it by id straight away.
+        MaterialPageRoute(
+          builder: (_) => ChallanPage(loadId: load.id, initial: load),
+        ),
       );
     } catch (error) {
       if (!mounted) return;

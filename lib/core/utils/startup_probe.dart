@@ -35,7 +35,7 @@ class StartupProbe {
     if (!enabled) return;
     _session
       ..reset()
-      ..start();
+      ..start(); 
     _marked.clear();
   }
 

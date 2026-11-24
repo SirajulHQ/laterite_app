@@ -365,7 +365,9 @@ class _ExpensesPageState extends State<ExpensesPage> {
               return _ExpenseTile(
                 expense: expense,
                 colors: colors,
-                onTap: () => _open(ExpenseDetailPage(expenseId: expense.id)),
+                onTap: () => _open(
+                  ExpenseDetailPage(expenseId: expense.id, initial: expense),
+                ),
               );
             }
             return _BottomRow(controller: c);

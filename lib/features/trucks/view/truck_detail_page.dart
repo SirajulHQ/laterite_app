@@ -411,7 +411,9 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
         borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
         onTap: () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => LoadDetailPage(loadId: l.id)),
+          MaterialPageRoute(
+            builder: (_) => LoadDetailPage(loadId: l.id, initial: l),
+          ),
         ),
         child: Container(
           padding: EdgeInsets.symmetric(

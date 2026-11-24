@@ -224,6 +224,56 @@ class FlakyReadDataSource extends LocalDataSource {
     return super.readCustomerBalances();
   }
 
+  // ── By-id reads (the load, challan and expense detail screens) ──────────
+
+  /// When true the by-id load and expense reads throw [byIdError].
+  bool failByIdReads = false;
+  String byIdError = 'simulated by-id outage';
+
+  /// When set, by-id reads wait for it before answering, so a test can hold a
+  /// detail screen in its "loading" state.
+  Completer<void>? byIdGate;
+  int loadByIdCalls = 0;
+  int expenseByIdCalls = 0;
+
+  /// Extra latency for a by-id load read, chosen per call from the 1-based
+  /// call number. The reply is computed BEFORE the delay, so a slow early call
+  /// returns what the row looked like when it STARTED.
+  Duration? Function(int callNumber)? loadByIdLatency;
+
+  @override
+  Future<Map<String, dynamic>?> fetchLoad(String id) async {
+    final call = ++loadByIdCalls;
+    if (failByIdReads) throw StateError(byIdError);
+    final gate = byIdGate;
+    if (gate != null) await gate.future;
+    if (failByIdReads) throw StateError(byIdError);
+    final row = await super.fetchLoad(id);
+    final delay = loadByIdLatency?.call(call);
+    if (delay != null) await Future<void>.delayed(delay);
+    return row;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> readExpense(String id) async {
+    expenseByIdCalls++;
+    if (failByIdReads) throw StateError(byIdError);
+    final gate = byIdGate;
+    if (gate != null) await gate.future;
+    if (failByIdReads) throw StateError(byIdError);
+    return super.readExpense(id);
+  }
+
+  /// When true every delete is refused, as the server does for a record it
+  /// will not delete.
+  bool failDeletes = false;
+
+  @override
+  Future<void> softDelete(QuarryCollection collection, String id) async {
+    if (failDeletes) throw StateError('simulated delete refusal');
+    return super.softDelete(collection, id);
+  }
+
   // ── Truck stats and customer history counts ────────────────────────────
 
   /// When true the per-truck stats read throws [statsError].

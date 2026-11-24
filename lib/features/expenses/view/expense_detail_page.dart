@@ -1,12 +1,15 @@
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/image_helper.dart';
-import '../../../core/utils/refresh_helper.dart';
+import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/by_id_loader.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_controller.dart';
 import '../../loading/controller/repository_provider.dart';
@@ -16,20 +19,32 @@ import 'expense_form_page.dart';
 /// Read-only detail view for a single expense. Opened by tapping an entry on
 /// the expenses list; the amount breakdown, date, notes and the bill photo
 /// (if any) are shown here, with edit/delete in the app bar.
+///
+/// The expense is read by id from the server ([ByIdLoader]), so the screen
+/// works whether or not the repository happens to hold the row in memory. Pass
+/// [initial] when the caller already has the row (the tile that was tapped):
+/// it is shown at once and re-read straight away.
 class ExpenseDetailPage extends StatelessWidget {
-  const ExpenseDetailPage({super.key, required this.expenseId});
+  const ExpenseDetailPage({super.key, required this.expenseId, this.initial});
 
   final String expenseId;
+  final Expense? initial;
 
   @override
   Widget build(BuildContext context) {
+    return ByIdLoader<Expense>(
+      title: 'Expense',
+      notFoundMessage: 'This expense no longer exists',
+      initial: initial,
+      fetch: (repo) => repo.fetchExpense(expenseId),
+      equals: (a, b) => mapEquals(a.toJson(), b.toJson()),
+      builder: (context, expense, handle) => _content(context, expense, handle),
+    );
+  }
+
+  Widget _content(BuildContext context, Expense expense, ByIdHandle handle) {
     final repo = RepositoryScope.of(context);
     final canWrite = Permissions.of(context).canWrite;
-    final expense = repo.expenseById(expenseId);
-    if (expense == null) {
-      return const Scaffold(body: Center(child: Text('Expense not found')));
-    }
-
     final colors = context.colors;
     final accent = expense.category.color;
 
@@ -59,11 +74,22 @@ class ExpenseDetailPage extends StatelessWidget {
                           'Delete this expense entry? '
                           '$recentlyDeletedNote',
                     );
-                    if (ok && context.mounted) {
-                      await RepositoryScope.read(
-                        context,
-                      ).deleteExpense(expenseId);
+                    if (!ok || !context.mounted) return;
+                    try {
+                      // Marks the page as closing BEFORE the repository
+                      // notifies, so no reload lands on "no longer exists".
+                      final repository = RepositoryScope.read(context);
+                      await handle.closeAfter(
+                        () => repository.deleteExpense(expenseId),
+                      );
                       if (context.mounted) Navigator.pop(context);
+                    } catch (error) {
+                      if (context.mounted) {
+                        ToastificationHelper.showError(
+                          context,
+                          friendlyErrorMessage(error),
+                        );
+                      }
                     }
                   },
                 ),
@@ -71,7 +97,7 @@ class ExpenseDetailPage extends StatelessWidget {
             : null,
       ),
       body: RefreshIndicator(
-        onRefresh: () => refreshRepository(context),
+        onRefresh: handle.refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.all((Dimensions.width10 * 1.6)),

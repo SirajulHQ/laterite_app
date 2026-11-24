@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
@@ -5,31 +6,45 @@ import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
-import '../../../core/utils/refresh_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/by_id_loader.dart';
 import '../../../core/enums/enums.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
+import '../../loading/model/load_entry.dart';
 import '../../loading/view/load_form_page.dart';
 import '../../challan/view/challan_page.dart';
 import '../../payments/view/payment_form_page.dart';
 
 /// Full detail of a single load / sale transaction.
+///
+/// The load is read by id from the server ([ByIdLoader]), so the screen works
+/// whether or not the repository happens to hold the row in memory. Pass
+/// [initial] when the caller already has the row (a tile in a list, a load
+/// that was just saved): it is shown at once and re-read straight away.
+/// Customer, truck and product names still come from the repository's masters.
 class LoadDetailPage extends StatelessWidget {
-  const LoadDetailPage({super.key, required this.loadId});
+  const LoadDetailPage({super.key, required this.loadId, this.initial});
 
   final String loadId;
+  final LoadEntry? initial;
 
   @override
   Widget build(BuildContext context) {
+    return ByIdLoader<LoadEntry>(
+      title: 'Load Details',
+      notFoundMessage: 'This load no longer exists',
+      initial: initial,
+      fetch: (repo) => repo.fetchLoad(loadId),
+      equals: (a, b) => mapEquals(a.toJson(), b.toJson()),
+      builder: (context, load, handle) => _content(context, load, handle),
+    );
+  }
+
+  Widget _content(BuildContext context, LoadEntry load, ByIdHandle handle) {
     final repo = RepositoryScope.of(context);
     final canWrite = Permissions.of(context).canWrite;
-    final load = repo.loadById(loadId);
-    if (load == null) {
-      return const Scaffold(body: Center(child: Text('Load not found')));
-    }
-
     final customer = repo.customerById(load.customerId);
     final truck = repo.truckById(load.truckId);
     final product = repo.productById(load.productId);
@@ -63,7 +78,12 @@ class LoadDetailPage extends StatelessWidget {
                     );
                     if (!ok || !context.mounted) return;
                     try {
-                      await RepositoryScope.read(context).deleteLoad(loadId);
+                      // Marks the page as closing BEFORE the repository
+                      // notifies, so no reload lands on "no longer exists".
+                      final repository = RepositoryScope.read(context);
+                      await handle.closeAfter(
+                        () => repository.deleteLoad(loadId),
+                      );
                       if (context.mounted) Navigator.pop(context);
                     } catch (error) {
                       if (context.mounted) {
@@ -79,7 +99,7 @@ class LoadDetailPage extends StatelessWidget {
             : null,
       ),
       body: RefreshIndicator(
-        onRefresh: () => refreshRepository(context),
+        onRefresh: handle.refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
@@ -167,7 +187,8 @@ class LoadDetailPage extends StatelessWidget {
                     onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => ChallanPage(loadId: loadId),
+                        builder: (_) =>
+                            ChallanPage(loadId: loadId, initial: load),
                       ),
                     ),
                     icon: Icon(

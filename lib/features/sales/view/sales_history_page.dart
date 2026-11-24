@@ -834,7 +834,9 @@ class LoadListTile extends StatelessWidget {
       onTap: () async {
         await Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => LoadDetailPage(loadId: load.id)),
+          MaterialPageRoute(
+            builder: (_) => LoadDetailPage(loadId: load.id, initial: load),
+          ),
         );
         onMutated?.call();
       },
