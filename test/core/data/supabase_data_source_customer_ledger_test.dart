@@ -4,15 +4,7 @@ import 'package:laterite_app/core/data/supabase_mapper.dart';
 import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/features/customers/model/ledger_entry.dart';
 
-/// Parsing side of `SupabaseDataSource.readCustomerLedgerPage`.
-///
-/// The paged read hands every row of `customer_ledger()` to
-/// [SupabaseRowMapper.ledgerEntryFromRow] and then to [LedgerEntry.fromJson],
-/// so feeding the mapper rows in the exact shape PostgREST returns (the
-/// function's `returns table` columns, snake_case, `timestamptz` with a UTC
-/// offset, nulls for the columns that do not apply to the row's type) covers
-/// the whole conversion. The ledger twin of the loads/payments/expenses page
-/// tests.
+/// Row-mapping tests for [SupabaseRowMapper.ledgerEntryFromRow].
 void main() {
   /// A load row as `customer_ledger()` returns it.
   Map<String, dynamic> loadRow({
@@ -88,8 +80,6 @@ void main() {
       expect(mapped['challanNumber'], 'LQ-2026-0007');
       expect(mapped['productName'], 'Laterite 6 inch');
       expect(mapped['paymentStatus'], 'partial');
-      // entry_at comes back as UTC and is handed on as local time, the shape
-      // every Dart model in this app parses.
       expect(
         DateTime.parse(mapped['entryAt'] as String).isUtc,
         false,
@@ -192,9 +182,6 @@ void main() {
 
   group('kLedgerTypeRank', () {
     test('lists a payment above a load at the same instant', () {
-      // Lower rank is listed first in the newest-first ledger. A payment
-      // recorded at loading time shares the load's instant and must read as
-      // "billed, then paid" — so the payment is above the load.
       expect(kLedgerTypeRank['payment']!, lessThan(kLedgerTypeRank['load']!));
     });
 

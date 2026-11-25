@@ -1,11 +1,4 @@
-/// Where the next chunk of a keyset-paged export starts.
-///
-/// [at] is the date column of the last row already read, EXACTLY as the server
-/// sent it (a string such as `2026-04-01T06:00:00.123456+00:00`), and [id] is
-/// that row's id. Both are kept as raw strings on purpose: parsing [at] into a
-/// `DateTime` would round it to milliseconds on the web and to microseconds
-/// elsewhere in a way that is not guaranteed to match what Postgres holds, and
-/// a cursor that is a hair off silently skips or repeats rows.
+/// Keyset cursor for a paged CSV export, keeping [at] as the raw server string.
 class ExportCursor {
   const ExportCursor({required this.at, required this.id});
 
@@ -23,14 +16,7 @@ class ExportCursor {
   String toString() => 'ExportCursor($at, $id)';
 }
 
-/// One chunk of an export: up to `limit` rows, newest first, and the cursor
-/// for the chunk after it. [next] is null when this chunk is the last one, so
-/// a caller never has to ask for a chunk that turns out to be empty.
-///
-/// [rows] are maps in the same camelCase shape every other paged reader
-/// returns (what `LoadEntry.fromJson` and friends consume), so an export
-/// formats a row exactly as the app does. Only the cursor is built from the
-/// raw server strings.
+/// One chunk of an export (newest first) and the cursor for the next chunk.
 class ExportChunk {
   const ExportChunk({required this.rows, required this.next});
 
@@ -38,15 +24,7 @@ class ExportChunk {
   final ExportCursor? next;
 }
 
-/// Keyset paging over rows that are already in memory, for the local data
-/// source and the test doubles. Same contract as the server query:
-///
-///   order by date desc, id desc
-///   where  date < cursor.at  or  (date = cursor.at and id < cursor.id)
-///
-/// [dateKey] is the camelCase key of the date column (`loadedAt`, `paidAt`,
-/// `spentAt`). Dates compare as the strings stored, which is how every local
-/// ordering in this app already works.
+/// Keyset paging over in-memory rows (`order by date desc, id desc`).
 ExportChunk keysetChunk(
   List<Map<String, dynamic>> source, {
   required String dateKey,

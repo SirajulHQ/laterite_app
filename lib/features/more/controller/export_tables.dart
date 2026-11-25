@@ -3,15 +3,6 @@ import '../../expenses/model/expense.dart';
 import '../../loading/model/load_entry.dart';
 import '../../payments/model/payment.dart';
 
-/// The columns of the three CSV files that are streamed from the server (loads,
-/// payments, expenses) and how one row becomes cells.
-///
-/// Headers and cells are exactly what the export has always written: the
-/// models' own fields, formatted with `toString()` (dates as
-/// `toIso8601String()`, enums by `name`). A CSV that an accountant opened
-/// before this change must open the same way after it, so a test pins the
-/// output byte for byte against what `toCsv` made of the same rows.
-
 const List<String> kLoadsCsvHeaders = [
   'id',
   'challan_number',

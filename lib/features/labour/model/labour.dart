@@ -104,14 +104,9 @@ class Labour {
   };
 
   factory Labour.fromJson(Map<String, dynamic> json) {
-    // Backward compatibility: older records stored a single flat `overtime`
-    // amount with no hours/rate. Carry that value over as a 1-hour entry so
-    // the computed overtime stays the same.
     final hasHourly = json.containsKey('otHours') || json.containsKey('otRate');
     final legacyOt = (json['overtime'] as num?)?.toDouble() ?? 0;
 
-    // jsonDecode only types the outer collection map; nested maps come back as
-    // Map<dynamic, dynamic>, so normalize each entry before parsing.
     final rawPayments = json['payments'] as List<dynamic>? ?? const [];
     final payments =
         rawPayments

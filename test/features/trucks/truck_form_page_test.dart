@@ -6,10 +6,6 @@ import 'package:laterite_app/features/trucks/view/truck_form_page.dart';
 
 import '../../helpers/fake_data_source.dart';
 
-/// A minimal host page that pushes [TruckFormPage] right after the first
-/// frame — the same way every real entry point reaches it (a FAB or a list
-/// tile's `Navigator.push`), so the guard under test runs exactly like it
-/// would via a route, not as the first widget ever pumped.
 class _Host extends StatelessWidget {
   const _Host();
 
@@ -43,20 +39,12 @@ void main() {
         child: const _Host(),
       ),
     );
-    // One frame to let the post-frame callback push the form, then let
-    // the form's own guard (also scheduled via a post-frame callback) pop
-    // it back off and show the toast.
     await tester.pumpAndSettle();
 
     expect(find.text('New Truck'), findsNothing);
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Read-only access'), findsOneWidget);
 
-    // The toast's own auto-close timer (3s, see ToastificationHelper) is a
-    // bare `Timer`, not a ticker `pumpAndSettle` waits out — advance past
-    // it explicitly so it fires and cancels itself before the test tears
-    // down the widget tree, or the binding's "no pending timers" teardown
-    // check fails even though the assertions above already passed.
     await tester.pump(const Duration(seconds: 4));
   });
 

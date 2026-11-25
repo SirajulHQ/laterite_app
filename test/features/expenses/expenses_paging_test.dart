@@ -7,17 +7,7 @@ import 'package:laterite_app/features/loading/controller/quarry_controller.dart'
 
 import '../../helpers/fake_data_source.dart';
 
-/// Expenses pagination and server-side filtering (Batch F step 3b).
-///
-/// These run against the real [QuarryRepository] over a LocalDataSource, so
-/// they exercise the production filter/sort/page code path rather than a
-/// second implementation written for the test. The Supabase source applies the
-/// same predicates (and its `expenses_summary()` twin is proved against real
-/// Postgres in scripts/test-security.mjs).
-///
-/// The invariant worth protecting: a filter describes *every* expense, not just
-/// the ones already loaded, and the summary always describes exactly the same
-/// rows as the list.
+/// Tests for expenses pagination, server-side filtering, and summary parity.
 void main() {
   Future<QuarryRepository> newRepo() => buildTestRepository(canWrite: true);
 
@@ -91,8 +81,6 @@ void main() {
         final repo = await newRepo();
         final base = DateTime(2026, 11, 14, 15, 0);
 
-        // 10 unique timestamps, then two that share the 11th, then 10 more:
-        // 22 rows, so the shared pair straddles the page-20 boundary.
         for (var i = 0; i < 10; i++) {
           await repo.saveExpense(
             expense('e-$i', spentAt: base.subtract(Duration(minutes: i))),
@@ -172,8 +160,6 @@ void main() {
       () async {
         final repo = await newRepo();
 
-        // 25 fuel expenses — more than one page — plus noise the filter must
-        // exclude.
         var expected = 0.0;
         for (var i = 0; i < 25; i++) {
           final amount = 100.0 + i;
@@ -211,8 +197,6 @@ void main() {
         expect(amountOf(summary), walkedAmount);
         expect(amountOf(summary), expected);
 
-        // The first page alone is *not* the total — which is the whole reason
-        // the card reads the server instead of the loaded rows.
         final firstPage = await repo.fetchExpensesPage(
           offset: 0,
           limit: kPageSize,
@@ -255,8 +239,6 @@ void main() {
       () async {
         final repo = await newRepo();
 
-        // 24 fuel expenses, newest first, then one older Padhaar — unfiltered it
-        // would sit on page 1.
         for (var i = 0; i < 24; i++) {
           await repo.saveExpense(
             expense(

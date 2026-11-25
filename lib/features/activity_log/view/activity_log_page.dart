@@ -11,10 +11,7 @@ import '../../loading/controller/repository_provider.dart';
 import '../model/audit_log_entry.dart';
 import '../utils/audit_log_sentence.dart';
 
-/// Superuser-only, read-only: the quarry's audit trail, newest first, 50 at
-/// a time. Reuses [ReadOnlyFormGuard] as a whole-page guard, same as
-/// [RecentlyDeletedPage] — see that page's doc comment for why its
-/// `canWrite` condition is exactly what both screens need.
+/// Superuser-only, read-only audit trail of quarry changes.
 class ActivityLogPage extends StatefulWidget {
   const ActivityLogPage({super.key});
 
@@ -39,16 +36,7 @@ class _ActivityLogPageState extends State<ActivityLogPage>
 
   bool _loadStarted = false;
   bool _loading = false;
-
-  /// True while a pull-to-refresh is fetching page 0. Not shown anywhere (the
-  /// pull indicator is the spinner); it only stops "Load more" from starting a
-  /// second request on top of it.
   bool _refreshing = false;
-
-  /// Bumped by anything that supersedes the requests before it (a filter
-  /// change, a pull-to-refresh). A reply carrying an older number is stale and
-  /// is discarded, so rows fetched for the old filter can never be appended to
-  /// the new list.
   int _requestSeq = 0;
   bool _hasMore = true;
   int _offset = 0;
@@ -58,9 +46,6 @@ class _ActivityLogPageState extends State<ActivityLogPage>
   String? _tableFilter;
   String? _actorIdFilter;
 
-  /// Actor id/name pairs seen so far, built up as pages load — the cheapest
-  /// way to offer a "filter by user" control without a separate user-list
-  /// endpoint this screen has no other reason to call.
   final Map<String, String> _knownActors = {};
 
   @override
@@ -113,8 +98,6 @@ class _ActivityLogPageState extends State<ActivityLogPage>
     }
   }
 
-  /// A filter changed: start again from the top. Anything still in flight for
-  /// the old filter is superseded (not waited for, and not allowed to land).
   void _resetAndReload() {
     _requestSeq++;
     setState(() {
@@ -128,10 +111,6 @@ class _ActivityLogPageState extends State<ActivityLogPage>
     _loadMore();
   }
 
-  /// Pull-to-refresh. Fetches the first page with the current filters and
-  /// swaps it in only if that succeeds; on failure the list stays exactly as it
-  /// is and ONE toast says why. (It used to clear the list first, return before
-  /// the fetch finished, and never tell the user anything.)
   Future<void> _refresh() async {
     final seq = ++_requestSeq; // supersedes a page that is still loading
     setState(() {

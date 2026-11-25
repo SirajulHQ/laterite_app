@@ -10,11 +10,7 @@ import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/deleted_entry.dart';
 
-/// Superuser-only: every row soft-deleted within the last 30 days, across
-/// all 8 entities, with a restore action. Reuses [ReadOnlyFormGuard] as a
-/// whole-page guard — its condition (`canWrite`, true only for superuser)
-/// already excludes both the read-only role and admin, which is exactly
-/// what this screen needs; see its own doc comment.
+/// Superuser-only view of soft-deleted records from the last 30 days.
 class RecentlyDeletedPage extends StatefulWidget {
   const RecentlyDeletedPage({super.key});
 
@@ -45,22 +41,11 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_loadStarted) return;
-    // Only a superuser session can actually call fetchRecentlyDeleted (it is
-    // _requireWrite()-gated, same as every mutation) — ReadOnlyFormGuard,
-    // above, is already popping this page for anyone else, so skip the
-    // doomed-to-fail fetch rather than let it throw and get silently caught
-    // below.
     if (!Permissions.of(context).canWrite) return;
     _loadStarted = true;
     _load();
   }
 
-  /// Loads the list. Returns the error if it failed (null on success), so a
-  /// caller can decide whether to tell the user.
-  ///
-  /// A failure only turns into the full-screen error state when there is
-  /// nothing on screen yet; if a list is already showing it is kept, and the
-  /// caller decides about a toast. (It used to replace the list with the error.)
   Future<Object?> _load() async {
     try {
       final entries = await RepositoryScope.read(
@@ -106,9 +91,6 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
       ).restoreEntity(entry.entity, entry.recordId);
       if (!mounted) return;
       ToastificationHelper.showSuccess(context, 'Restored "${entry.label}"');
-      // The server has confirmed the restore, so the row no longer belongs in
-      // this list. Take it out now: if the reload below fails, the list must
-      // not go on showing something that has already been restored.
       setState(() {
         _entries = _entries
             ?.where(
@@ -138,9 +120,6 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
               : entries.where((e) => e.entity == _entityFilter).toList());
 
     return PopScope(
-      // Don't let the user navigate away mid-restore — a restore in flight
-      // that the page then tears down would have nothing left to show its
-      // result (success toast, or the server's refusal) to.
       canPop: _restoringIds.isEmpty,
       child: Scaffold(
         appBar: AppBar(title: const Text('Recently Deleted')),
@@ -153,8 +132,6 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
   }
 
   Widget _buildBody(AppThemeColors colors, List<DeletedEntry>? filtered) {
-    // The error state is for "nothing has loaded yet". Once there is a list,
-    // a failed reload leaves it alone (and a toast says why).
     if (filtered == null && _loadError != null) {
       return ListView(
         children: [

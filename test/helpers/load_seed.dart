@@ -6,10 +6,7 @@ import 'package:laterite_app/features/payments/model/payment.dart';
 import 'package:laterite_app/features/products/model/product.dart';
 import 'package:laterite_app/features/trucks/model/truck.dart';
 
-/// Shared seeding for the screens that read per-truck and per-customer data.
-///
-/// Masters: product `p1`, customer `c1` (Alpha Traders), trucks `t1`
-/// (KL-01-AA-1111) and `t2` (KL-02-BB-2222).
+/// Seeds product `p1`, customer `c1`, and trucks `t1` and `t2`.
 Future<void> seedMasters(QuarryRepository repo) async {
   await repo.saveProduct(
     Product(
@@ -31,10 +28,7 @@ Future<void> seedMasters(QuarryRepository repo) async {
   );
 }
 
-/// Loads for [truckId], oldest first: load `i` is worth `1000 + i` and was
-/// loaded `i` hours after the previous one, so a higher amount is always a
-/// newer load and the amounts are unique and easy to read off the screen.
-/// Returns the created loads in that same oldest-first order.
+/// Creates [count] sequential loads for [truckId], returned oldest first.
 Future<List<LoadEntry>> seedTruckLoads(
   QuarryRepository repo, {
   String truckId = 't1',

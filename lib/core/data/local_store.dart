@@ -2,11 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Thin persistence layer over [SharedPreferences] that stores each entity
-/// collection as a JSON-encoded list of maps.
-///
-/// This keeps the app fully offline-first: everything is written to local
-/// storage and is available with no network connection (product plan §11).
+/// Thin persistence layer over [SharedPreferences] storing collections as JSON.
 class LocalStore {
   LocalStore(this._prefs);
 

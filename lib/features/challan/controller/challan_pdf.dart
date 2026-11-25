@@ -26,8 +26,6 @@ class ChallanPdf {
     final balance = load.totalAmount - load.paidAmount;
     final accent = PdfColor.fromInt(0xFF0D47A1);
 
-    // Use a bundled font that supports the rupee sign (₹); the default PDF
-    // font (Helvetica) would render it as a blank box. See [PdfFonts].
     final doc = pw.Document(theme: await PdfFonts.theme());
 
     doc.addPage(

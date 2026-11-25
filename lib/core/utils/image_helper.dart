@@ -7,10 +7,7 @@ import 'package:laterite_app/core/apptheme/apptheme.dart';
 class ImageHelper {
   static final ImagePicker _picker = ImagePicker();
 
-  /// Picks a single image from the given [source] (camera or gallery) and
-  /// returns its local file path, or `null` if the user cancelled.
-  ///
-  /// Images are compressed a little on the way in to keep local storage light.
+  /// Picks an image from [source] and returns its path, or `null` if cancelled.
   static Future<String?> pickImagePath(ImageSource source) async {
     final file = await _picker.pickImage(
       source: source,
@@ -82,12 +79,8 @@ class ImageHelper {
     return imagePath.startsWith('http://') || imagePath.startsWith('https://');
   }
 
-  /// Checks if the image path points to a file on the local filesystem
-  /// (a camera/gallery capture) rather than a bundled asset or URL.
   static bool isLocalFile(String imagePath) {
     if (isNetworkImage(imagePath)) return false;
-    // Picked images live outside the bundle; asset paths are relative and
-    // typically start with "assets/".
     return imagePath.startsWith('/') ||
         imagePath.startsWith('file:') ||
         RegExp(r'^[A-Za-z]:[\\/]').hasMatch(imagePath);

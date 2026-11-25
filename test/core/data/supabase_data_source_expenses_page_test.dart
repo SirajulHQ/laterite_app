@@ -2,16 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laterite_app/core/data/supabase_mapper.dart';
 import 'package:laterite_app/features/expenses/model/expense.dart';
 
-/// Parsing side of `SupabaseDataSource.readExpensesPage`.
-///
-/// The paged read hands every row to [SupabaseRowMapper.expenseFromRow] and
-/// then to [Expense.fromJson], so feeding the mapper a row in the exact shape
-/// PostgREST returns for `public.expenses` (snake_case, nullable columns, the
-/// `timestamptz` columns with a UTC offset, plus the tenant/audit columns the
-/// mapper must ignore) covers the whole conversion.
-///
-/// The expenses twin of supabase_data_source_payments_page_test.dart and
-/// supabase_data_source_loads_page_test.dart.
+/// Row-mapping tests for [SupabaseRowMapper.expenseFromRow].
 void main() {
   /// A full PostgREST row with every column of public.expenses (0003 + 0018).
   Map<String, dynamic> postgrestRow({
@@ -62,8 +53,6 @@ void main() {
       expect(mapped['hourlyRate'], 0);
       expect(mapped['otHours'], 0);
 
-      // spent_at comes back as UTC and is handed on as local time, the shape
-      // every Dart model in this app parses.
       expect(
         DateTime.parse(mapped['spentAt'] as String).isUtc,
         false,
@@ -106,11 +95,8 @@ void main() {
         expect(e.isPadhaar, isTrue);
         expect(e.quantity, 4.0);
         expect(e.rate, 250.0);
-        // The stored total is the resolved quantity x rate...
         expect(e.amount, 1000.0);
         expect(e.amount, e.quantity! * e.rate!);
-        // ...and it is what computeAmount produces for those inputs, so the
-        // form, the stored row and a row read back from the server agree.
         expect(
           Expense.computeAmount(
             category: ExpenseCategory.padhaar,
@@ -126,8 +112,6 @@ void main() {
     );
 
     test('a Padhaar amount equals quantity x rate for fractional values', () {
-      // numeric(14,4) quantity and numeric(14,2) rate, as the columns store
-      // them. 2.5 x 120.5 = 301.25 exactly representable, so no tolerance.
       final e = Expense.fromJson(
         SupabaseRowMapper.expenseFromRow(
           postgrestRow(
@@ -204,8 +188,6 @@ void main() {
     });
 
     test('every expense_category value round-trips, Padhaar included', () {
-      // The Postgres enum holds exactly these labels (0001 + 0017), so each
-      // has to parse back to its Dart twin.
       for (final category in ExpenseCategory.values) {
         final e = Expense.fromJson(
           SupabaseRowMapper.expenseFromRow(
@@ -224,8 +206,6 @@ void main() {
     });
 
     test('a 23:50 spent_at keeps its own local day after mapping', () {
-      // The date-boundary case: on the phone (IST) this belongs to
-      // 2026-03-05 and must still read as 2026-03-05 23:50.
       final lateEvening = DateTime(2026, 3, 5, 23, 50);
       final e = Expense.fromJson(
         SupabaseRowMapper.expenseFromRow(

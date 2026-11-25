@@ -2,12 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 
-/// Categories of operating expense a quarry records.
-///
-/// Two of them — [tipper] and [jcb] — are billed by the hour, so an expense in
-/// those categories is captured as `hours × hourlyRate` instead of a single
-/// lump amount. [padhaar] records goods taken on credit: quantity × rate.
-/// The rest are plain amounts.
+/// Operating expense categories.
 enum ExpenseCategory {
   fuel('Fuel', false),
   spare('Spare', false),
@@ -87,13 +82,6 @@ extension ExpenseCategoryUi on ExpenseCategory {
 }
 
 /// A single operating-expense entry.
-///
-/// For hourly-rated categories (tipper, JCB) the [amount] is derived from
-/// [hours] × [hourlyRate]; for Padhaar (goods on credit) it is derived from
-/// [quantity] × [rate]; for all other categories [amount] is entered directly.
-///
-/// [billImagePath] optionally points at a photo of the bill — a local file
-/// path (camera/gallery) or a remote URL once a backend is wired up.
 class Expense {
   final String id;
   final ExpenseCategory category;
@@ -143,10 +131,6 @@ class Expense {
 
   bool get isPadhaar => category == ExpenseCategory.padhaar;
 
-  /// Computes the amount for derived-value categories:
-  /// - hourly (tipper/JCB): hours × hourlyRate
-  /// - padhaar: quantity × rate
-  /// - all others: plain [amount]
   static double computeAmount({
     required ExpenseCategory category,
     required double amount,
@@ -171,8 +155,6 @@ class Expense {
     DateTime? spentAt,
     String? labourId,
     double? otHours,
-    // Nullable sentinel: use a boxed value so callers can explicitly pass null
-    // to clear quantity/rate when switching away from Padhaar.
     Object? quantity = _keep,
     Object? rate = _keep,
   }) {

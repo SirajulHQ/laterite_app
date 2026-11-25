@@ -23,27 +23,13 @@ class TrucksPage extends StatefulWidget {
 }
 
 class _TrucksPageState extends State<TrucksPage> {
-  /// How long a burst of repository notifications is gathered into one reload
-  /// of the load counts.
   static const _repoChangeWindow = Duration(seconds: 1);
 
   String _query = '';
-
-  /// Load counts from `v_truck_stats`, one row per truck that has loads. Null
-  /// until the first read lands. A truck missing from the list has no loads
-  /// (see [TruckStats.forTruck]).
   List<TruckStats>? _stats;
-
-  /// True when the counts could not be read and there is nothing earlier to
-  /// show: the tiles then show a dash. Never replaced by a guessed 0.
   bool _statsFailed = false;
-
-  /// Bumped by every [_loadStats]; a reply whose number is no longer the
-  /// latest is stale and is discarded.
   int _statsSeq = 0;
 
-  /// This screen is a tab and stays alive under every other one, so a load
-  /// saved elsewhere reaches it only as a repository notification.
   QuarryRepository? _repository;
   late final Coalescer _reloadOnChange = Coalescer(
     window: _repoChangeWindow,
@@ -53,10 +39,6 @@ class _TrucksPageState extends State<TrucksPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Reading, not depending: build() depends on the scope, which makes this
-    // run again for every notification, and those are handled by the listener
-    // (through the coalescer). Only the first call, or a different repository
-    // (a new session), reads straight away.
     final repo = RepositoryScope.read(context);
     if (!identical(repo, _repository)) {
       _repository?.removeListener(_onRepositoryChanged);
@@ -67,8 +49,6 @@ class _TrucksPageState extends State<TrucksPage> {
 
   void _onRepositoryChanged() => _reloadOnChange.trigger();
 
-  /// The reload that follows a repository change: nobody asked for it, so a
-  /// failure keeps what is on screen and says nothing.
   void _reloadQuietly() {
     if (!mounted) return;
     _loadStats();
@@ -81,10 +61,6 @@ class _TrucksPageState extends State<TrucksPage> {
     super.dispose();
   }
 
-  /// Reads the per-truck counts. Returns the error if it failed (null on
-  /// success, or if a newer read has taken over). Counts already on screen are
-  /// kept when a later read fails; with nothing earlier to show the tiles show
-  /// a dash.
   Future<Object?> _loadStats() async {
     final seq = ++_statsSeq;
     final repo = RepositoryScope.read(context);
@@ -103,9 +79,6 @@ class _TrucksPageState extends State<TrucksPage> {
     }
   }
 
-  /// Pull-to-refresh: reloads the repository's masters and the counts, keeps
-  /// what is on screen on a failure, and shows ONE toast (the first thing that
-  /// fails ends the refresh).
   Future<void> _refresh() async {
     try {
       await RepositoryScope.read(context).refresh();
@@ -121,8 +94,6 @@ class _TrucksPageState extends State<TrucksPage> {
     }
   }
 
-  /// What a tile says about one truck's loads: a placeholder until the counts
-  /// arrive, a dash if they could not be read, the number otherwise.
   String _countLabel(String truckId) {
     final stats = _stats;
     if (stats != null) {
@@ -144,9 +115,6 @@ class _TrucksPageState extends State<TrucksPage> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Trucks & Drivers')),
-      // Hide the bottom-right FAB only when there are no trucks at all, so the
-      // centered EmptyState button is the single call to action. Gated on the
-      // unfiltered list so a no-match search still shows the FAB.
       floatingActionButton: (!canWrite || repo.trucks.isEmpty)
           ? null
           : FloatingActionButton.extended(

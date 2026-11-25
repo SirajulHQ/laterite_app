@@ -8,14 +8,6 @@ import '../controller/auth_controller.dart';
 import '../controller/auth_scope.dart';
 import '../utils/password_validator.dart';
 
-/// Lets the signed-in user (any role — superuser, read-only, or admin)
-/// change their own password. Reachable from `MorePage` (superuser/user) and
-/// `AdminShellPage` (admin, who never sees `MorePage`) — this page depends
-/// only on [AuthScope], never on `RepositoryScope`, so it works the same way
-/// from either place.
-///
-/// Stays on this page and stays signed in after a successful change —
-/// `AuthController.changePassword` never touches the session it holds.
 class ChangePasswordPage extends StatefulWidget {
   const ChangePasswordPage({super.key});
 
@@ -127,8 +119,6 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                 obscure: _obscureNew,
                 onToggle: () => setState(() => _obscureNew = !_obscureNew),
                 autofillHint: AutofillHints.newPassword,
-                // Full strength check — same rule as the admin-set temp
-                // password, centralised in validateNewPassword.
                 validator: validateNewPassword,
               ),
               SizedBox(height: (Dimensions.height10 * 0.6)),

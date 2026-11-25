@@ -93,19 +93,7 @@ class ExportFailure implements Exception {
   String toString() => '$message ($cause)';
 }
 
-/// Writes the export's CSV files into [directory], one per step, and either
-/// returns all of them complete or leaves no file behind.
-///
-/// Small collections (the [TextExportStep]s) are written as one string, as
-/// before. Loads, payments and expenses (the [StreamExportStep]s) are read from
-/// the server [chunkSize] rows at a time with keyset paging and written through
-/// [File.openWrite]: the header, then each chunk, then close. A chunk is
-/// flushed to disk before the next one is asked for, so at most one chunk is
-/// in memory however large the collection is.
-///
-/// Any failure (network, auth, disk) and a cancel both close the open sink and
-/// delete every file this run created before the exception leaves [run], so a
-/// partial file can never reach the share sheet.
+/// Writes the export's CSV files into [directory], cleaning up on error or cancel.
 class QuarryCsvExporter {
   QuarryCsvExporter({
     required this.repository,
@@ -188,8 +176,6 @@ class QuarryCsvExporter {
     }
 
     report(0);
-    // The count only feeds the progress bar. If it cannot be read the bar is
-    // indeterminate and the export carries on.
     try {
       total = await repository.countExportRows(step.collection);
       report(0);
@@ -213,8 +199,6 @@ class QuarryCsvExporter {
         for (final row in chunk.rows) {
           sink.write(csvRowLine(step.cells(row), columns: step.headers.length));
         }
-        // On disk before the next chunk is requested: this is what keeps the
-        // export at one chunk in memory.
         await sink.flush();
         written += chunk.rows.length;
         report(written);
@@ -234,10 +218,7 @@ class QuarryCsvExporter {
     for (final file in _created) {
       try {
         if (await file.exists()) await file.delete();
-      } catch (_) {
-        // Best effort, as the share cleanup is: a leftover temp file is never
-        // worth a second error on top of the one being reported.
-      }
+      } catch (_) {}
     }
     _created.clear();
   }

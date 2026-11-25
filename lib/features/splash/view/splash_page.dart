@@ -9,14 +9,7 @@ import '../../auth/model/auth_session.dart';
 import '../../auth/view/login_page.dart';
 import '../../main_navigation/view/main_navigation_page.dart';
 
-/// Branded splash screen shown on launch. After a short cosmetic delay it
-/// routes based on the session `main.dart` already restored and verified
-/// (`AuthController.restoreSession`, awaited before `runApp`):
-///   no session       -> LoginPage
-///   AppRole.admin     -> AdminShellPage
-///   superuser / user  -> MainNavigationPage (its QuarryRepository is
-///                        already provided by RepositoryGate, above this
-///                        page's Navigator — see that class's doc comment)
+/// Launch splash screen that routes based on the restored auth session.
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
 

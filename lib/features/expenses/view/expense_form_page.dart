@@ -16,11 +16,6 @@ import '../../loading/controller/repository_provider.dart';
 import '../model/expense.dart';
 
 /// Add or edit an expense.
-///
-/// Fuel / spare / food / others take a plain amount. Tipper and JCB are billed
-/// by the hour, so when either is selected the form swaps the amount field for
-/// "hours" and "rate per hour" and shows the computed total live. A photo of
-/// the bill can be attached from the camera or gallery.
 class ExpenseFormPage extends StatefulWidget {
   const ExpenseFormPage({super.key, this.expense});
 
@@ -217,8 +212,6 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
                   ? 0
                   : (double.tryParse(_amount.text.trim()) ?? 0),
               hours: _isHourly ? (double.tryParse(_hours.text.trim()) ?? 0) : 0,
-              // For salary, stash the labour's OT rate so the detail view can
-              // show the OT breakdown without re-reading the labour record.
               hourlyRate: _isHourly
                   ? (double.tryParse(_rate.text.trim()) ?? 0)
                   : (_isSalary ? (labour?.otRate ?? 0) : 0),
@@ -227,8 +220,6 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
               spentAt: _spentAt,
               labourId: _isSalary ? _labourId : '',
               otHours: _isSalary ? otHours : 0,
-              // Padhaar: store quantity and rate for the breakdown view;
-              // clear them for all other categories so old data never leaks.
               quantity: _isPadhaar
                   ? double.tryParse(_padhaarQty.text.trim())
                   : null,

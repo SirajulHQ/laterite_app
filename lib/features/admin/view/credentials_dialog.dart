@@ -5,14 +5,7 @@ import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/toastification_helper.dart';
 
-/// Shows [phone]/[tempPassword] exactly once, right after `create-quarry`,
-/// `create-user`, or `reset-user-password` succeeds — the server never
-/// returns either again after this.
-///
-/// `phone`/`tempPassword` live only as this function's parameters and the
-/// dialog widget's constructor fields — never a `TextEditingController`,
-/// never assigned to any `State` field on the calling screen. Once
-/// [showCredentialsDialog] returns, nothing in the app still holds them.
+/// One-time dialog displaying newly created or reset user credentials.
 Future<void> showCredentialsDialog(
   BuildContext context, {
   required String title,

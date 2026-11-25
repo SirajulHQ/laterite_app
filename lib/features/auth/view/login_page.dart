@@ -12,17 +12,6 @@ import '../controller/auth_controller.dart';
 import '../controller/auth_scope.dart';
 import '../model/auth_session.dart';
 
-/// Real sign-in: phone + password against Supabase Auth. There is
-/// deliberately no sign-up link anywhere on this screen — accounts exist only
-/// because an admin created one (docs/backend.md §2) — and "Forgot password"
-/// points at the admin rather than a self-service reset, because the login
-/// identifier maps to a synthetic email that receives no mail.
-///
-/// On success this navigates straight to `AdminShellPage` or
-/// `MainNavigationPage` — it does not need to know anything about building a
-/// `QuarryRepository`. `RepositoryGate`, above this page's `Navigator`,
-/// already reacted to the same `AuthController.login()` call and has the
-/// right `RepositoryScope` ready by the time `MainNavigationPage` mounts.
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -46,10 +35,6 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   String? _validatePassword(String? value) {
-    // Deliberately not FormValidators.validatePassword: that enforces
-    // strength rules appropriate for *choosing* a password, not for a login
-    // field, where the only thing worth checking client-side is that
-    // something was typed at all — the server decides if it's correct.
     if (value == null || value.isEmpty) return 'Password is required';
     return null;
   }

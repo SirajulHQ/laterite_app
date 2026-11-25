@@ -21,11 +21,6 @@ class ProductFormPage extends StatefulWidget {
   State<ProductFormPage> createState() => _ProductFormPageState();
 }
 
-// Pops immediately for a read-only session in both create and edit mode —
-// unlike the other entities, there is no separate product detail page, and
-// the ProductsPage list row already surfaces every field (name, unit, rate,
-// active) this form would show, so nothing is lost by refusing to open it
-// at all.
 class _ProductFormPageState extends State<ProductFormPage>
     with ReadOnlyFormGuard<ProductFormPage> {
   final _formKey = GlobalKey<FormState>();

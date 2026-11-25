@@ -7,9 +7,6 @@ class AppColors {
   const AppColors._();
 
   // ── Brand colors ────────────────────────────────────────────────────────
-  // Business blue palette: trustworthy and B2B-appropriate, with strong
-  // contrast for the app's data-dense ledger and report screens. The modern
-  // structural styling (pill buttons, rounded cards, floating nav) is kept.
   static const Color primary = Color(0xFF0D47A1);
   static const Color primaryDark = Color(0xFF093378);
   static const Color primaryLight = Color(0xFF1976D2);
@@ -153,8 +150,6 @@ class AppTheme {
         surfaceTintColor: colors.background,
         foregroundColor: colors.textPrimary,
         elevation: 0,
-        // Status-bar icon contrast. On iOS statusBarBrightness drives the
-        // icon color; on a light background we want dark icons and vice versa.
         systemOverlayStyle: brightness == Brightness.light
             ? const SystemUiOverlayStyle(
                 statusBarColor: Colors.transparent,
@@ -175,8 +170,6 @@ class AppTheme {
       popupMenuTheme: PopupMenuThemeData(color: colors.card),
 
       // ── Component themes ──────────────────────────────────────────────
-      // Pill-shaped buttons with white text on the brand blue. The rounded,
-      // modern control shape is retained from the design refresh.
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
@@ -257,8 +250,6 @@ class AppTheme {
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
-      // Floating nav bar with a blue active indicator pill (white icon when
-      // selected, muted icon otherwise).
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: colors.card,
         indicatorColor: AppColors.primary,

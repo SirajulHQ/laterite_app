@@ -104,12 +104,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// The ids of the recent-load tiles, top to bottom.
-  ///
-  /// The page is a lazy list and everything on it scales with the screen
-  /// height, so at any test size only some of the tiles are built at a time.
-  /// This scrolls from the top to the bottom in half-screen steps, collecting
-  /// the tiles it meets in order, then scrolls back to the top.
+  /// Collects recent-load tile ids from top to bottom.
   Future<List<String>> shownLoadIds(WidgetTester tester) async {
     final position = tester
         .state<ScrollableState>(find.byType(Scrollable).first)
@@ -165,8 +160,6 @@ void main() {
       await pumpDashboard(tester, repo);
       expect(await shownLoadIds(tester), ids.reversed.toList());
 
-      // A newer load saved straight to the data source: the repository's
-      // memory has never heard of it.
       await ds.createLoad({
         'id': 'behind-the-back',
         'customerId': 'c1',

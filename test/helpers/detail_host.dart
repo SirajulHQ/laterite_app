@@ -8,11 +8,7 @@ import 'package:laterite_app/core/enums/enums.dart';
 
 import 'fake_data_source.dart';
 
-/// Pumps a home screen with an "open" button that pushes [page], the way a
-/// list pushes a detail screen, so the page can pop itself (after a delete)
-/// and "Back" has somewhere to go. Taps the button and waits for the route
-/// transition, but NOT for everything to settle (the challan preview never
-/// does).
+/// Pumps a host route and opens [page] so detail screens can pop back cleanly.
 Future<void> pumpOpened(
   WidgetTester tester,
   QuarryRepository repo,
@@ -43,9 +39,7 @@ Future<void> pumpOpened(
   await tester.pump(const Duration(milliseconds: 400));
 }
 
-/// A load row as the data source stores it (camelCase), for writing a load
-/// straight to the data source without telling the repository: the server has
-/// it, the repository's memory does not.
+/// Builds a camelCase load row directly for data-source seeding.
 Map<String, dynamic> dataSourceLoad(
   String id, {
   String customerId = 'c1',

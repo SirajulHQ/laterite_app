@@ -20,18 +20,7 @@ import '../model/payment.dart';
 import '../model/payments_filters.dart';
 import 'payment_form_page.dart';
 
-/// Paginated, server-filtered list of every payment received.
-///
-/// Pages of [kPageSize] payments are fetched from the server newest-first
-/// (paid_at desc, id desc) and every filter — date range, customer, method,
-/// text search — is applied server-side, so a filter describes all payments
-/// rather than the ones already scrolled past.
-///
-/// The "Total collected" card is read from `payments_summary()` with exactly
-/// the same filters, never by adding up the loaded rows: at any scroll
-/// position it is the true total for what the user is looking at. After any
-/// write (record / delete) the list reloads from the top and the summary is
-/// re-read, both only once the server has confirmed the change.
+/// Paginated, server-filtered list of payments received.
 class PaymentsPage extends StatefulWidget {
   const PaymentsPage({super.key});
 
@@ -46,20 +35,14 @@ class _PaymentsPageState extends State<PaymentsPage> {
 
   bool _controllerInitialised = false;
 
-  /// `{total_amount, total_count}` from the server for the active filters.
   Map<String, dynamic>? _summary;
   String? _summaryError;
 
-  /// Debounce for the search field: a reload per keystroke would also mean a
-  /// summary round-trip per keystroke. (The controller itself makes the latest
-  /// request win, so a fast typist cannot be left on an earlier query's rows.)
   Timer? _searchDebounce;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Build the controller once — the fetch fn captures the repo reference
-    // so it always uses the current session.
     if (!_controllerInitialised) {
       _controllerInitialised = true;
       _controller = _buildController();
@@ -74,9 +57,6 @@ class _PaymentsPageState extends State<PaymentsPage> {
       idOf: (p) => p.id,
       fetch: ({required int offset, required int limit}) {
         final f = _filters;
-        // Customer-name search is resolved to ids inside the repository (it
-        // owns the full-load customer list) and the same resolution feeds the
-        // summary, so list and total cannot drift apart.
         return repo.fetchPaymentsPage(
           offset: offset,
           limit: limit,
@@ -100,14 +80,6 @@ class _PaymentsPageState extends State<PaymentsPage> {
     super.dispose();
   }
 
-  /// Reads the server total for the current filters. Returns the error if the
-  /// read failed (null on success or if the reply was no longer wanted), so a
-  /// caller can decide whether to tell the user.
-  ///
-  /// With [keepOnError] a failure leaves the total already on screen alone
-  /// instead of replacing it with "Total unavailable": right for a pull-to-
-  /// refresh of the same filters, wrong after a filter change (the old total
-  /// then belongs to different filters).
   Future<Object?> _loadSummary({bool keepOnError = false}) async {
     final f = _filters;
     final repo = RepositoryScope.read(context);
@@ -120,8 +92,6 @@ class _PaymentsPageState extends State<PaymentsPage> {
         searchQuery: f.searchQuery.trim().isEmpty ? null : f.searchQuery.trim(),
       );
       if (!mounted) return null;
-      // Ignore a reply that belongs to a filter set the user has already moved
-      // on from, otherwise a slow response could overwrite a newer total.
       if (f != _filters) return null;
       setState(() {
         _summary = row;
@@ -156,14 +126,11 @@ class _PaymentsPageState extends State<PaymentsPage> {
     });
   }
 
-  /// Reloads list and total from the server. Called after a confirmed write.
   Future<void> _reloadAll() async {
     await _controller.loadFirst();
     await _loadSummary();
   }
 
-  /// Pull-to-refresh. Keeps the list and the total on a failure and shows ONE
-  /// toast: if the list fails there is no point reading the total as well.
   Future<void> _refresh() async {
     try {
       await _controller.refresh();
@@ -182,8 +149,6 @@ class _PaymentsPageState extends State<PaymentsPage> {
     }
   }
 
-  /// Lets the user pick a customer, then opens the payment form for them.
-  /// A payment always belongs to a customer, so we choose one first.
   Future<void> _addPayment(BuildContext context) async {
     final repo = RepositoryScope.of(context);
     final customers = repo.customers.toList()
@@ -205,8 +170,6 @@ class _PaymentsPageState extends State<PaymentsPage> {
           initialChildSize: 0.6,
           maxChildSize: 0.9,
           builder: (_, scrollController) {
-            // A new sheet state per opening: the balances are read again
-            // every time, never remembered from an earlier opening.
             return _CustomerPickerSheet(
               repository: repo,
               customers: customers,
@@ -225,9 +188,6 @@ class _PaymentsPageState extends State<PaymentsPage> {
           builder: (_) => PaymentFormPage(customerId: customerId),
         ),
       );
-      // The form writes through the repository, which only updates in-memory
-      // state after the server accepts the payment; reloading here picks up
-      // whatever was actually persisted.
       await _reloadAll();
     }
   }
@@ -411,10 +371,6 @@ class _PaymentsPageState extends State<PaymentsPage> {
 
 // ── Total collected card ─────────────────────────────────────────────────────
 
-/// The screen's one aggregate figure. [summary] is the server's
-/// `{total_amount, total_count}` for the active filters; null means it has not
-/// arrived yet (or failed), and the card says so rather than showing a sum of
-/// the loaded rows, which would be a different number.
 class _SummaryCard extends StatelessWidget {
   const _SummaryCard({required this.summary, required this.error});
 
@@ -477,14 +433,6 @@ class _SummaryCard extends StatelessWidget {
 
 // ── Customer picker ──────────────────────────────────────────────────────────
 
-/// The "Payment from which customer?" sheet. It opens at once with every
-/// customer's name (masters are always in memory); each row's outstanding
-/// balance fills in when the server's `v_customer_balances` answers, matched to
-/// the customer by id. If that read fails the rows keep a dash and choosing a
-/// customer still works: the balance is information, not a requirement.
-///
-/// The read happens when the sheet is built, so every opening asks the server
-/// afresh and shows what a payment recorded a moment ago left behind.
 class _CustomerPickerSheet extends StatefulWidget {
   const _CustomerPickerSheet({
     required this.repository,
@@ -582,14 +530,7 @@ class _PaymentListTile extends StatelessWidget {
 
   final Payment payment;
   final bool canWrite;
-
-  /// Called when the customer screen this tile opens is popped. That screen
-  /// can record payments and loads, so the list and total are reloaded from
-  /// the top rather than left showing what was true before it opened.
   final Future<void> Function() onReturned;
-
-  /// Called once the server has confirmed the delete, so the parent can
-  /// reload the page and the total together.
   final Future<void> Function() onDeleted;
 
   @override
@@ -667,20 +608,11 @@ class _PaymentListTile extends StatelessWidget {
       ),
     );
 
-    // A read-only session gets the plain tile with no Dismissible wrapper at
-    // all — not a Dismissible whose confirmDismiss is guarded, which would
-    // still let the swipe gesture play out before refusing it. Removing the
-    // widget from the tree is the only way to also remove the gesture itself.
     if (!canWrite) return tile;
 
     return Dismissible(
       key: ValueKey(p.id),
       direction: DismissDirection.endToStart,
-      // The delete happens inside confirmDismiss, and the row is never
-      // actually dismissed: the list is owned by a paged controller, so the
-      // row disappears when the reload comes back without it. That keeps the
-      // visible list and the server in step — if the delete is refused the row
-      // simply stays, and nothing was removed on the strength of a swipe.
       confirmDismiss: (_) async {
         final ok = await confirmDialog(
           context,
@@ -693,9 +625,6 @@ class _PaymentListTile extends StatelessWidget {
         );
         if (ok != true) return false;
         try {
-          // `repo` was captured in build, before the dialog's await — reading
-          // it off `context` again here is what trips
-          // use_build_context_synchronously.
           await repo.deletePayment(p.id);
           await onDeleted();
         } catch (error) {
@@ -777,8 +706,6 @@ class _BottomRow extends StatelessWidget {
         ),
       );
     }
-    // hasMore but not loading and no error — invisible spacer (scrolling
-    // triggers loadMore via the NotificationListener).
     return const SizedBox.shrink();
   }
 }
@@ -872,9 +799,7 @@ class _PaymentsFilterSheet extends StatefulWidget {
 
   final PaymentsFilters current;
 
-  /// Typed on purpose. Held as `dynamic`, the customer dropdown below loses
-  /// its element type and throws a _TypeError when the sheet is built, which
-  /// shows as a blank grey sheet in a release build.
+  // Typed explicitly so dropdown builders preserve their String? element type.
   final QuarryRepository repository;
 
   @override

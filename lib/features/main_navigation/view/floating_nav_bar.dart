@@ -15,9 +15,6 @@ class FloatingNavItem {
 }
 
 /// Bottom navigation bar for the primary modules of the app.
-///
-/// Extracted from the main navigation page so the bar can be reused and
-/// styled independently of the shell that hosts it.
 class FloatingNavBar extends StatelessWidget {
   const FloatingNavBar({
     super.key,
@@ -37,8 +34,6 @@ class FloatingNavBar extends StatelessWidget {
         theme.navigationBarTheme.backgroundColor ?? theme.colorScheme.surface;
     final isLight = theme.brightness == Brightness.light;
 
-    // Floating, rounded, detached bar matching the finance kit. The inner
-    // NavigationBar inherits the app's navigationBarTheme (blue active pill).
     return SafeArea(
       top: false,
       child: Container(

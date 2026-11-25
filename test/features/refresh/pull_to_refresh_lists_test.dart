@@ -19,15 +19,7 @@ import 'package:laterite_app/features/trucks/view/trucks_page.dart';
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 
-/// Pull-to-refresh on the plain list screens and the figures screens.
-///
-/// The two things that were wrong: a list shorter than the screen could not be
-/// pulled at all (no always-scrollable physics), and the dashboard and Daily
-/// Report swallowed their own errors, so the pull never showed a toast.
-///
-/// The way these tests tell whether a pull really ran: they switch the
-/// "network" off first, pull, and look for the error toast. A pull that never
-/// started shows no toast, so a short list that cannot be pulled fails here.
+/// Pull-to-refresh tests for list and summary screens.
 void main() {
   Future<void> pull(WidgetTester tester) async {
     await tester.drag(find.byType(ListView).first, const Offset(0, 400));
@@ -174,8 +166,6 @@ void main() {
       ds.failSummaryReads = true;
       await pull(tester);
 
-      // Each new toast replaces the last, so seeing the first and not the
-      // second proves the second was never raised.
       expect(find.text('simulated reload outage'), findsOneWidget);
       expect(find.text('simulated total outage'), findsNothing);
       await flushToast(tester);
@@ -252,8 +242,6 @@ void main() {
     testWidgets('a change that lands while the dashboard is loading is not '
         'dropped: the screen ends on the NEW figures', (tester) async {
       final (repo, ds) = await buildFlakyRepository();
-      // The first read is slow, and it computes its answer when it STARTS, so
-      // its late reply describes the world before the load below was saved.
       ds.dailySummaryLatency = (call) =>
           call == 1 ? const Duration(seconds: 2) : null;
       await tester.pumpWidget(
@@ -266,8 +254,6 @@ void main() {
       await tester.pump(); // request 1 is now in flight
 
       await addTodayLoad(repo); // notifies; the dashboard will ask again (2)
-      // The dashboard gathers a burst of notifications into one reload one
-      // second later, which is still before the slow first reply (2 s).
       await tester.pump(const Duration(milliseconds: 1100)); // request 2 starts
       expect(ds.dailySummaryCalls, 2, reason: 'the second request really ran');
       await tester.pump(const Duration(milliseconds: 100)); // ...and replies

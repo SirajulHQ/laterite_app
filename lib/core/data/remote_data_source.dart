@@ -2,24 +2,12 @@ import '../../features/trucks/model/truck_stats.dart';
 import '../network/api_client.dart';
 import 'quarry_data_source.dart';
 
-/// REST-backed [QuarryDataSource]. Wired but INACTIVE until the backend is
-/// ready and `ApiConfig.useRemoteApi` is flipped to `true`.
-///
-/// ── How to activate when the API exists ──────────────────────────────────
-///   1. Confirm the endpoint paths below match the real backend routes.
-///   2. Adjust [_extractList] if the server wraps lists (e.g. `{ "data": [] }`).
-///   3. Set `ApiConfig.useRemoteApi = true` and point `ApiConfig.baseUrl` at
-///      the server.
-///
-/// The repository serializes/deserializes with the models' `toJson` /
-/// `fromJson`, so this layer only moves JSON in and out — it does not need to
-/// know the model classes.
+/// Inactive REST-backed [QuarryDataSource] stub.
 class RemoteDataSource implements QuarryDataSource {
   RemoteDataSource(this._api);
 
   final ApiClient _api;
 
-  // Endpoint paths — adjust to match the real backend when available.
   static const _products = '/products';
   static const _customers = '/customers';
   static const _trucks = '/trucks';
@@ -31,9 +19,6 @@ class RemoteDataSource implements QuarryDataSource {
   @override
   Future<void> initialize() async {}
 
-  /// Normalizes a list response. Supports both a bare JSON array and the common
-  /// `{ "status": "success", "data": [ ... ] }` envelope. Adjust the wrapper
-  /// key here if the backend uses a different one.
   List<Map<String, dynamic>> _extractList(dynamic decoded) {
     final raw = decoded is Map<String, dynamic>
         ? (decoded['data'] ?? decoded['items'] ?? const [])
@@ -50,11 +35,6 @@ class RemoteDataSource implements QuarryDataSource {
     return _extractList(decoded);
   }
 
-  /// Replaces the whole collection on the server.
-  ///
-  /// NOTE: A real REST API usually mutates single resources (POST/PUT/DELETE by
-  /// id) rather than accepting a full-collection overwrite. When the endpoints
-  /// are finalized, prefer per-item calls and remove these bulk writes.
   Future<void> _writeCollection(String path, List<Map<String, dynamic>> value) {
     return _api.put(path, body: value);
   }
@@ -113,45 +93,28 @@ class RemoteDataSource implements QuarryDataSource {
       _writeCollection(_labour, value);
 
   // ── Scalar values ────────────────────────────────────────────────────────
-  // With a real backend, first-run seeding and challan numbering are server
-  // concerns. Report "already seeded" so the client never re-seeds demo data
-  // over live records, and let the server own the challan sequence.
 
   @override
   Future<bool> getSeeded() async => true;
 
   @override
-  Future<void> setSeeded(bool value) async {
-    // No-op: seeding is owned by the backend when running against the API.
-  }
+  Future<void> setSeeded(bool value) async {}
 
   @override
-  Future<bool> getDemoPurged() async => true; // nothing to purge on a backend
+  Future<bool> getDemoPurged() async => true;
 
   @override
-  Future<void> setDemoPurged(bool value) async {
-    // No-op: the backend never holds local demo data to purge.
-  }
+  Future<void> setDemoPurged(bool value) async {}
 
   @override
   Future<int> getChallanSeq() async {
-    // TODO: fetch the current sequence from the server if it exposes one.
     return 0;
   }
 
   @override
-  Future<void> setChallanSeq(int value) async {
-    // No-op: the server assigns challan numbers when running against the API.
-  }
+  Future<void> setChallanSeq(int value) async {}
 
   // ── Server-authoritative operations ─────────────────────────────────────
-  // This REST stub predates phase 1's Supabase backend and has never been
-  // activated (`ApiConfig.useRemoteApi` stays false — see the class doc
-  // comment). `SupabaseDataSource` is the real implementation of these.
-  // Stubbed here only so this file keeps satisfying `QuarryDataSource`;
-  // reaching any of them would mean `useRemoteApi` was switched on without
-  // actually finishing this class, which should fail loudly rather than
-  // silently do nothing.
 
   @override
   Future<Map<String, dynamic>> createLoad(Map<String, dynamic> input) {
@@ -189,7 +152,7 @@ class RemoteDataSource implements QuarryDataSource {
     throw UnimplementedError('RemoteDataSource.softDelete is not implemented.');
   }
 
-  // ── Phase 5F: server-side aggregate reads (stubbed, never activated) ────
+  // ── Aggregate and paged reads (stubbed) ─────────────────────────────────
 
   @override
   Future<Map<String, dynamic>?> readDailySummary(String isoDay) {
@@ -320,8 +283,6 @@ class RemoteDataSource implements QuarryDataSource {
     );
   }
 
-  // ── Batch F step 7 reads (stubbed, never activated) ─────────────────────
-
   @override
   Future<List<TruckStats>> readTruckStats() {
     throw UnimplementedError(
@@ -361,9 +322,7 @@ class RemoteDataSource implements QuarryDataSource {
     );
   }
 
-  // ── Phase 3B: recently deleted, restore, audit log ──────────────────────
-  // Same situation as the server-authoritative operations above: stubbed
-  // only to satisfy the interface, never activated.
+  // ── Recently deleted, restore, audit log ───────────────────────────────
 
   @override
   Future<List<Map<String, dynamic>>> recentlyDeleted() {

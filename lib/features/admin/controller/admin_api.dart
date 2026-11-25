@@ -3,15 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../model/admin_quarry.dart';
 import '../model/admin_user.dart';
 
-/// Thin wrapper over the nine admin Edge Functions (docs/backend.md §9),
-/// each called through `supabase.functions.invoke` — never a direct table
-/// write, and never holding or asking for a service-role key, which exists
-/// only inside the functions themselves.
-///
-/// Stateless on purpose: unlike `QuarryRepository`, there is no shared
-/// in-memory collection to keep in sync across screens, so each screen
-/// constructs its own `AdminApi(Supabase.instance.client)` rather than
-/// reaching for a shared scope that would have nothing to coordinate.
+/// Client for the admin Edge Functions.
 class AdminApi {
   const AdminApi(this._client);
 
@@ -174,11 +166,6 @@ class AdminApi {
 
   // ── Plumbing ─────────────────────────────────────────────────────────
 
-  /// Calls [functionName], unwraps the `{"data": ...}` envelope every admin
-  /// function uses (docs/backend.md §9), and turns any failure into a
-  /// `StateError` carrying the server's own `error.message` — the same
-  /// "surface the server's own sentence" rule `SupabaseDataSource` follows
-  /// for RPCs, so `friendlyErrorMessage` needs no admin-specific case.
   Future<Map<String, dynamic>> _invoke(
     String functionName,
     Map<String, dynamic> body,
@@ -201,10 +188,6 @@ class AdminApi {
     throw StateError('Unexpected response from "$functionName".');
   }
 
-  /// Pulls `error.message` out of `{"error": {"code", "message"}}` — the
-  /// shape every admin function's failure body uses (docs/backend.md §9).
-  /// Falls back to the HTTP status if the body isn't that shape at all
-  /// (a relay failure, a non-JSON body) — never a raw exception dump.
   String _messageFrom(FunctionException e) {
     final details = e.details;
     if (details is Map) {

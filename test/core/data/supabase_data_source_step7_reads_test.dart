@@ -13,15 +13,7 @@ import 'package:laterite_app/features/payments/model/payment.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// The Step 7 readers, run through a REAL [SupabaseClient] whose HTTP client is
-/// replaced by a canned one. Everything above the wire is therefore the real
-/// code (query builder, URL encoding, response parsing, the shared mapper); only
-/// the server's answer is made up, in the exact shape PostgREST sends (real
-/// snake_case column names, nulls, `timestamptz` with a UTC offset).
-///
-/// What this cannot prove is that PostgREST ACCEPTS the filter strings it is
-/// sent. That is what the security suite's keyset walk against the real API is
-/// for.
+/// Tests for [SupabaseDataSource] query serialization and response parsing using a mocked HTTP client.
 void main() {
   var requests = <http.Request>[];
   SupabaseClient? client;
@@ -40,8 +32,6 @@ void main() {
     final mock = MockClient((request) async {
       requests.add(request);
       final answer = handler(request);
-      // The real client hands every response back with the request that
-      // produced it, and PostgREST's parser reads `response.request`.
       return http.Response.bytes(
         answer.bodyBytes,
         answer.statusCode,
@@ -520,8 +510,6 @@ void main() {
             'adds the outer parentheses of or=(...)',
       );
 
-      // On the wire: no bare `+` anywhere in the query (a bare + is a space to
-      // the server), and the offset's plus is %2B.
       expect(url.query.contains('+'), isFalse);
       expect(url.query, contains('%2B00%3A00'));
     });
@@ -563,10 +551,6 @@ void main() {
     test(
       'walking a table: wiring from raw cursor to next filter, identical timestamps',
       () async {
-        // A tiny PostgREST stand-in that understands exactly the filter this
-        // code sends. It proves the cursor travels from one chunk's raw row to
-        // the next request intact; it cannot prove PostgREST parses the string,
-        // which the security suite checks against the real API.
         const sameInstant = '2026-04-01T06:00:00.123456+00:00';
         final table = <Map<String, dynamic>>[
           loadRow(id: 'a-1', loadedAt: sameInstant),

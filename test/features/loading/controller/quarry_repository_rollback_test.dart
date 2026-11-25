@@ -66,16 +66,12 @@ LoadEntry buildLoad({String id = 'l1', double totalAmount = 1000}) => LoadEntry(
 Future<(dynamic, FailingDataSource)> _buildSeededRepo() async {
   final (repo, ds) = await buildFailingRepository(canWrite: true);
 
-  // Seed one of each entity so edit-then-fail tests have something to roll
-  // back to.
   await repo.saveProduct(_product());
   await repo.saveCustomer(_customer());
   await repo.saveTruck(_truck());
   await repo.saveExpense(_expense());
   await repo.saveLabour(_labour());
 
-  // Seed a load via createLoad (which goes through the data source directly,
-  // not through saveX, so it is already pessimistic).
   await repo.createLoad(
     customerId: 'c1',
     truckId: 't1',
@@ -334,8 +330,6 @@ void main() {
       // Make ALL operations fail — including reads, so refresh() throws.
       final failDs = FailingReadDataSource(ds);
       final repo2 = QuarryRepository(failDs, canWrite: true);
-      // Seed repo2 identically by directly seeding failDs from the already-
-      // seeded ds contents, then do a successful init.
       failDs.shouldFailReads = false;
       await repo2.init();
       // Now make reads fail so refresh() throws.
@@ -382,8 +376,6 @@ void main() {
 }
 
 // ── FailingReadDataSource ─────────────────────────────────────────────────────
-// A thin wrapper around FailingDataSource that can also fail reads, so we can
-// test that a mid-refresh failure leaves the in-memory lists untouched.
 
 class FailingReadDataSource implements QuarryDataSource {
   FailingReadDataSource(this._inner);

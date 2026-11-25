@@ -20,17 +20,7 @@ import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 import '../../helpers/load_seed.dart';
 
-/// Every way into the load, challan and expense screens, with a record the
-/// repository does NOT hold in memory (it was written straight to the data
-/// source), to prove none of them depends on the in-memory list any more:
-///
-///   Sales History, the customer ledger, the truck screen, the dashboard's
-///   recent loads, load detail to challan, the post-save challan, and the
-///   expenses list.
-///
-/// A restore from Recently deleted has no screen of its own to open from; what
-/// it does is bring a record back and notify, which the detail screens'
-/// "restored afterwards comes back" tests cover.
+/// Verifies detail entry points read directly by id rather than from memory.
 void main() {
   Future<(QuarryRepository, FlakyReadDataSource)> seededWithServerLoad() async {
     final (repo, ds) = await buildFlakyRepository();
@@ -131,8 +121,6 @@ void main() {
     final (repo, ds) = await buildFlakyRepository();
     await seedMasters(repo);
     final template = (await seedTruckLoads(repo, count: 1)).single;
-    // The challan's own read is held, so anything on screen is the row the
-    // save handed over.
     await pumpOpened(tester, repo, LoadFormPage.duplicate(template));
     await tester.pumpAndSettle();
     final readsBefore = ds.loadByIdCalls;
@@ -155,8 +143,6 @@ void main() {
       findsOneWidget,
       reason: 'up before the read',
     );
-    // (The preview draws its own spinner while it renders the PDF, so the
-    // proof that the loader is not "loading" is that the preview exists.)
     expect(ds.loadByIdCalls, readsBefore + 1, reason: 're-read by id started');
 
     ds.byIdGate!.complete();

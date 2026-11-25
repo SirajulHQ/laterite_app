@@ -20,23 +20,7 @@ import '../../payments/view/payment_form_page.dart';
 import '../../sales/view/load_detail_page.dart';
 import 'customer_form_page.dart';
 
-/// Customer ledger: profile, outstanding balance, loads and payments.
-///
-/// Everything numeric comes from the server:
-///  * the header balance, billed and collected are the customer's
-///    `v_customer_balances` row (the same view the customers list reads),
-///    never a sum of the rows on screen;
-///  * the ledger is `customer_ledger()` (migration 0024): this customer's loads
-///    and payments already merged, newest first, fetched a page at a time.
-///    Each row carries the customer's running balance after it, computed over
-///    the whole ledger, so it is right at any scroll position and any filter.
-///
-/// Anything that can change the ledger (New Load, Record Payment, a load's
-/// edit/delete from its detail page, editing the customer's opening balance)
-/// is opened through [_open], which reloads the ledger from the top and
-/// re-reads the balance when it comes back. The repository only updates its
-/// in-memory state after the server accepts a write, so the reload shows what
-/// was actually persisted.
+/// Customer ledger page showing profile, balance, loads, and payments.
 class CustomerDetailPage extends StatefulWidget {
   const CustomerDetailPage({super.key, required this.customerId});
 
@@ -52,17 +36,12 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
   final _scrollController = ScrollController();
   bool _controllerInitialised = false;
 
-  /// The customer's `v_customer_balances` row; null until it arrives, or if
-  /// it failed (see [_balanceError]).
   Map<String, dynamic>? _balance;
   bool _balanceError = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Build the controller once: the fetch fn captures the repository, so it
-    // always uses the current session. Nothing here refetches on every
-    // repository notification any more; changes are reloaded explicitly.
     if (!_controllerInitialised) {
       _controllerInitialised = true;
       _controller = _buildController();
@@ -96,14 +75,6 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     super.dispose();
   }
 
-  /// Reads this customer's balance row. Returns the error if the read failed
-  /// (null on success), so a caller can decide whether to tell the user.
-  ///
-  /// With [keepOnError] a failure leaves the balance already on screen alone:
-  /// right for a pull-to-refresh, where the old figure is still this
-  /// customer's. Without it a failure shows "Balance unavailable" rather than
-  /// a number that may be wrong (there is no fallback to the in-memory
-  /// balance, which could differ from the server's).
   Future<Object?> _loadBalance({bool keepOnError = false}) async {
     final repo = RepositoryScope.read(context);
     try {
@@ -139,11 +110,6 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     _controller.loadFirst();
   }
 
-  /// Pull-to-refresh. Also refreshes the repository's in-memory copy, which
-  /// other screens (load detail, the payment form) still read.
-  ///
-  /// Keeps the ledger and the balance on screen on a failure and shows ONE
-  /// toast: the first thing that fails ends the refresh.
   Future<void> _refresh() async {
     try {
       await RepositoryScope.read(context).refresh();
@@ -163,9 +129,6 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     }
   }
 
-  /// Opens [page] and reloads the ledger from the top, and the balance, when
-  /// it comes back. Used for every action that can add, edit or delete a load
-  /// or payment (or change the opening balance) from this screen.
   Future<void> _open(Widget page) async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
     if (mounted) await _reloadAll();
@@ -182,9 +145,6 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
 
   Future<void> _confirmDelete(Customer customer) async {
     final repo = RepositoryScope.read(context);
-    // The dialog counts the customer's loads and payments on the server (exact
-    // counts, no rows transferred) and keeps Delete disabled until it knows,
-    // or until the count has failed; see _DeleteCustomerDialog.
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => _DeleteCustomerDialog(
@@ -563,8 +523,6 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
       padding: EdgeInsets.only(bottom: (Dimensions.height10 * 0.8)),
       child: InkWell(
         borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
-        // Only loads open a detail page (edit / delete there); payments are
-        // not tappable here, as before.
         onTap: e.isLoad ? () => _open(LoadDetailPage(loadId: e.entryId)) : null,
         child: Container(
           padding: EdgeInsets.symmetric(
@@ -651,17 +609,6 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
 
 // ── Delete confirmation ──────────────────────────────────────────────────────
 
-/// The "Delete customer?" confirmation. It says how many loads and payments
-/// the customer has, and those numbers come from the server's exact counts.
-///
-///  * while counting: a small placeholder, and Delete is disabled (Cancel is
-///    not), so nobody confirms on the strength of a number that is not there;
-///  * counted: the sentence names the numbers;
-///  * the count failed: Delete is enabled and the sentence drops the numbers.
-///    It never says "0 loads" for a count it does not have.
-///
-/// Deleting a customer does not delete their loads or payments; they stay and
-/// show no customer until the customer is restored.
 class _DeleteCustomerDialog extends StatefulWidget {
   const _DeleteCustomerDialog({
     required this.customerName,
@@ -813,8 +760,6 @@ class _BottomRow extends StatelessWidget {
         ),
       );
     }
-    // hasMore but not loading and no error: scrolling triggers loadMore via
-    // the NotificationListener.
     return const SizedBox.shrink();
   }
 }

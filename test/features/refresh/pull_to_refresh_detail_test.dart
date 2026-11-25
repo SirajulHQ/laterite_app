@@ -21,17 +21,9 @@ import 'package:laterite_app/features/trucks/view/truck_detail_page.dart';
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 
-/// Pull-to-refresh on Recently Deleted, the Activity Log and the four detail
-/// screens.
-///
-/// What was wrong: the detail screens could not be pulled at all; Recently
-/// Deleted and the Activity Log replaced their list with an error (and showed
-/// no toast) when a reload failed; and the Activity Log could end up showing
-/// rows for the wrong filter when the filter changed during a load.
+/// Pull-to-refresh tests for Recently Deleted, Activity Log, and detail screens.
 void main() {
   Future<void> pull(WidgetTester tester) async {
-    // The LAST ListView: on Recently Deleted and the Activity Log the first one
-    // is the horizontal row of filter chips above the real list.
     await tester.drag(find.byType(ListView).last, const Offset(0, 400));
     await tester.pumpAndSettle();
   }
@@ -102,8 +94,6 @@ void main() {
       await pumpScreen(tester, repo, const RecentlyDeletedPage());
       expect(find.text('Could not load'), findsOneWidget);
 
-      // Still offline: the error state stays, and the toast says why (the same
-      // sentence is also the error state's message, hence two).
       await pull(tester);
       expect(find.text('Could not load'), findsOneWidget);
       expect(find.text('simulated admin outage'), findsNWidgets(2));
@@ -186,9 +176,6 @@ void main() {
       final customer = auditRow(1, 'customers', 'Alpha Traders');
       final load = auditRow(2, 'loads', 'Some Load');
       ds.auditRows = [load, customer];
-      // The first page read is slow, and it answers for "no filter", which
-      // includes the load. If it were allowed to land after the filter change
-      // the list would show a load under a Customers filter.
       ds.auditLatency = (call) =>
           call == 1 ? const Duration(milliseconds: 800) : null;
       await tester.pumpWidget(
@@ -292,8 +279,6 @@ void main() {
       final (repo, ds, id) = await withLoad();
       await pumpScreen(tester, repo, LoadDetailPage(loadId: id));
 
-      // Another device renames the customer. This screen cannot know until it
-      // is refreshed.
       await ds.writeCustomers([customer('Alpha Renamed').toJson()]);
       await pull(tester);
 

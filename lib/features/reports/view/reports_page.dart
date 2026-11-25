@@ -8,12 +8,7 @@ import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../loading/controller/repository_provider.dart';
 
-/// Daily sales report: pick any date and see loads, product movement, sales
-/// and the collections mix for that day.
-///
-/// Totals come from v_daily_summary and v_product_daily_breakdown via the
-/// repository's server-read wrappers so they stay correct even once transaction
-/// lists are paginated.
+/// Daily sales report for a selected date.
 class ReportsPage extends StatefulWidget {
   const ReportsPage({super.key});
 
@@ -28,9 +23,6 @@ class _ReportsPageState extends State<ReportsPage> {
   List<Map<String, dynamic>> _products = const [];
   String? _error;
   bool _loading = false;
-
-  /// Bumped by every [_fetchDay]; a reply whose number is no longer the latest
-  /// is stale and is discarded.
   int _requestSeq = 0;
 
   @override
@@ -39,14 +31,6 @@ class _ReportsPageState extends State<ReportsPage> {
     _fetchDay(_day);
   }
 
-  /// Loads the report for [day]. Returns the error if it failed (null on
-  /// success, or if a newer request has taken over), so a pull-to-refresh can
-  /// tell the user while the quiet reloads ignore it. The figures already on
-  /// screen are kept when a reload fails.
-  ///
-  /// The latest request wins: picking another date while one is still loading
-  /// used to be dropped, leaving the screen on the previous day's figures.
-  /// Now the newer request starts at once and the older reply is discarded.
   Future<Object?> _fetchDay(DateTime day) async {
     final seq = ++_requestSeq;
     setState(() {
@@ -76,8 +60,6 @@ class _ReportsPageState extends State<ReportsPage> {
     }
   }
 
-  /// Pull-to-refresh: keeps the figures on screen on a failure and shows ONE
-  /// toast.
   Future<void> _refresh() async {
     final error = await _fetchDay(_day);
     if (error != null && mounted) {

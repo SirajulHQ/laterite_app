@@ -17,48 +17,18 @@ import '../../recently_deleted/model/deleted_entry.dart';
 import '../../trucks/model/truck.dart';
 import '../../trucks/model/truck_stats.dart';
 
-/// Single source of operational truth for the whole app.
-///
-/// Holds all entities in memory, persists them to [QuarryDataSource] as JSON,
-/// and exposes derived values (customer balances, dashboard KPIs, report
-/// data) computed from loads + payments. UI listens via [ChangeNotifier].
-///
-/// Built fresh for every signed-in session (see `AuthenticatedShell`) and
-/// discarded on logout — nothing here is a singleton, so logging out and
-/// signing back in as someone else never carries a stale row across.
+/// Central state repository for quarry operations and data source calls.
 class QuarryRepository extends ChangeNotifier {
   QuarryRepository(this._dataSource, {this.canWrite = false});
 
-  /// Where data is read from and persisted to. Swappable between local
-  /// storage and Supabase — the repository is agnostic to which one is in
-  /// use, except for the few operations (creating a load, recording a
-  /// payment, deleting anything) that a real backend has to treat
-  /// differently from a bulk collection rewrite; see
-  /// `lib/core/data/quarry_data_source.dart`.
   final QuarryDataSource _dataSource;
   final _uuid = const Uuid();
-
-  /// Captured once at construction from the session that built this
-  /// repository (see `RepositoryGate`) — a read-only user's role cannot
-  /// change without a new session, and a new session gets a new repository.
-  /// Defaults to false (fail closed) so a repository built without this
-  /// param explicitly set never accidentally allows writes.
   final bool canWrite;
 
-  /// Second line of defence behind UI gating (see
-  /// `lib/features/auth/model/permissions.dart`) and server-side RLS/RPCs
-  /// (docs/backend.md §5–§6). Every mutation calls this first, so a UI
-  /// gating mistake throws a caught, user-facing [PermissionDenied] instead
-  /// of the request ever reaching the data source.
   void _requireWrite() {
     if (!canWrite) throw const PermissionDenied();
   }
 
-  /// Set by [dispose]. An async operation that is still in flight when the
-  /// session ends (logout, or the widget holding this repository torn down)
-  /// must not call `notifyListeners()` on its way out — there is nothing left
-  /// listening, and in a future where something *does* add a disposed-check
-  /// to `ChangeNotifier`, this guard is what keeps that safe. See [_notify].
   bool _disposed = false;
 
   // ── In-memory collections ─────────────────────────────────────────────
@@ -95,11 +65,6 @@ class QuarryRepository extends ChangeNotifier {
   Future<void> init() async {
     StartupProbe.begin();
     await _dataSource.initialize();
-    // The app no longer ships demo/seed data. Installs created by an earlier
-    // version may still have sample records persisted, so clear them exactly
-    // once. Mark the install as seeded too, so nothing ever tries to re-seed.
-    // (A server-backed data source reports both flags as already-true and
-    // never reaches the purge — there is no legacy local data to clear.)
     if (!await _dataSource.getDemoPurged()) {
       if (await _dataSource.getSeeded()) {
         await _purgeDemoData();
@@ -110,17 +75,9 @@ class QuarryRepository extends ChangeNotifier {
     await _load('init');
   }
 
-  /// Re-fetches every collection from the data source and notifies listeners.
-  ///
-  /// Called by pull-to-refresh gestures on list pages. For a Supabase-backed
-  /// source this hits the database; for a local source it re-reads
-  /// SharedPreferences. Any error propagates to the caller (the
-  /// RefreshIndicator will show it and leave the existing lists untouched).
   Future<void> refresh() => _load();
 
   Future<void> _load([String probeTitle = 'reload']) async {
-    // Timing only; does nothing unless the app was started with
-    // --dart-define=STARTUP_PROBE=true (see StartupProbe).
     final probe = StartupProbe.startLoad(probeTitle);
     int count(List<Map<String, dynamic>> r) => r.length;
     final products = await probe.measure(
@@ -207,9 +164,6 @@ class QuarryRepository extends ChangeNotifier {
   // ── Products ─────────────────────────────────────────────────────────────
   Future<void> saveProduct(Product product) async {
     _requireWrite();
-    // Pessimistic: persist first. Memory and listeners are only updated after
-    // the data source confirms the write. If the write throws the in-memory
-    // list is untouched and the exception propagates to the UI.
     final i = _products.indexWhere((p) => p.id == product.id);
     final previous = i >= 0 ? _products[i] : null;
     if (i >= 0) {
@@ -220,7 +174,6 @@ class QuarryRepository extends ChangeNotifier {
     try {
       await _persistProducts();
     } catch (e) {
-      // Roll back so the list reflects what the server actually holds.
       if (i >= 0) {
         _products[i] = previous!;
       } else {
@@ -231,9 +184,6 @@ class QuarryRepository extends ChangeNotifier {
     _notify();
   }
 
-  /// Soft-deletes through the data source first, so a rejected delete (or,
-  /// for a server-backed source, a network failure) leaves memory untouched
-  /// instead of showing the row as gone while it is still live.
   Future<void> deleteProduct(String id) async {
     _requireWrite();
     await _dataSource.softDelete(QuarryCollection.products, id);
@@ -346,19 +296,11 @@ class QuarryRepository extends ChangeNotifier {
       'loadedAt': (loadedAt ?? DateTime.now()).toIso8601String(),
     };
 
-    // The challan number is assigned here — by the `create_load` RPC for a
-    // server-backed source, or by the equivalent local counter — never by
-    // this method. See `QuarryDataSource.createLoad`.
     final createdRow = await _dataSource.createLoad(input);
     final load = LoadEntry.fromJson(createdRow);
     _loads.insert(0, load);
     _loads.sort((a, b) => b.loadedAt.compareTo(a.loadedAt));
 
-    // If money was collected at loading, the data source already recorded it
-    // as a real payment (server-side inside the same RPC transaction, or
-    // locally inside LocalDataSource) — refetch rather than reconstruct one
-    // by hand, so the in-memory ledger matches whatever was actually
-    // persisted, including its id.
     if (paidAmount > 0 && paymentMethod != PaymentMethod.credit) {
       final rows = await _dataSource.readPayments();
       _payments
@@ -391,8 +333,6 @@ class QuarryRepository extends ChangeNotifier {
 
   Future<void> deleteLoad(String id) async {
     _requireWrite();
-    // Cascades to this load's payments server-side (and in LocalDataSource);
-    // the removals below just bring memory in line with that.
     await _dataSource.softDelete(QuarryCollection.loads, id);
     _loads.removeWhere((l) => l.id == id);
     _payments.removeWhere((p) => p.loadId == id);
@@ -408,9 +348,6 @@ class QuarryRepository extends ChangeNotifier {
     final createdRow = await _dataSource.recordPayment(payment.toJson());
     final created = Payment.fromJson(createdRow);
     _payments.add(created);
-    // Re-read the load rather than recompute its status locally — a
-    // server-backed source has already synced it inside the same RPC
-    // transaction that recorded the payment.
     await _resyncLoad(created.loadId);
     _notify();
   }
@@ -425,9 +362,6 @@ class QuarryRepository extends ChangeNotifier {
     _notify();
   }
 
-  /// Replaces one load's in-memory row with whatever the data source
-  /// currently holds for it. No-op for a general balance payment (no
-  /// `loadId`) or if the load isn't loaded in memory.
   Future<void> _resyncLoad(String loadId) async {
     if (loadId.isEmpty) return;
     final row = await _dataSource.fetchLoad(loadId);
@@ -477,9 +411,6 @@ class QuarryRepository extends ChangeNotifier {
 
   Future<void> deleteExpense(String id) async {
     _requireWrite();
-    // A salary expense's mirrored salary-history entry is soft-deleted by the
-    // server's own trigger as part of this same call (docs/backend.md §6);
-    // the bookkeeping below only has to catch up the in-memory copy.
     await _dataSource.softDelete(QuarryCollection.expenses, id);
     _expenses.removeWhere((e) => e.id == id);
     final removed = _removeSalaryPaymentById(id);
@@ -487,21 +418,7 @@ class QuarryRepository extends ChangeNotifier {
     _notify();
   }
 
-  /// Mirrors a salary expense into the target labour's salary history.
-  ///
-  /// The salary payment shares the expense's id, giving a 1:1 link: saving a
-  /// salary expense upserts the matching payment, and switching an expense
-  /// away from the salary category (or to a different labour) drops the stale
-  /// one. Non-salary expenses simply clear any previously linked payment.
-  ///
-  /// This only updates the in-memory copy. For a server-backed source the
-  /// mirror itself is written by a trigger on `expenses`, never by the
-  /// client — `_persistLabour()` below sends only `labour`'s real columns
-  /// (name/phone/salary/ot_hours/ot_rate), which have not changed here, so it
-  /// resolves to nothing being sent at all.
   Future<void> _syncSalaryPaymentForExpense(Expense expense) async {
-    // Drop any existing mirror first so edits don't leave duplicates or
-    // strand a payment on the wrong labour.
     final hadExisting = _removeSalaryPaymentById(expense.id);
 
     final isSalary = expense.category == ExpenseCategory.salary;
@@ -527,9 +444,6 @@ class QuarryRepository extends ChangeNotifier {
     }
   }
 
-  /// Removes a salary payment with [paymentId] from whichever labour holds it.
-  /// Returns true if a payment was actually removed (in-memory only; caller
-  /// persists).
   bool _removeSalaryPaymentById(String paymentId) {
     var removed = false;
     for (var j = 0; j < _labour.length; j++) {
@@ -595,19 +509,11 @@ class QuarryRepository extends ChangeNotifier {
 
   Future<void> deleteLabour(String id) async {
     _requireWrite();
-    // Cascades to this labour's salary history server-side; see
-    // `soft_delete_labour` (docs/backend.md §6).
     await _dataSource.softDelete(QuarryCollection.labour, id);
     _labour.removeWhere((l) => l.id == id);
     _notify();
   }
 
-  /// Append a salary payment to a labour's history (kept newest-first),
-  /// recorded directly rather than mirrored from an expense — goes through
-  /// `record_labour_payment` for a server-backed source
-  /// (`QuarryDataSource.recordLabourPayment`), which is the one place other
-  /// than the expense-mirror trigger that is allowed to write
-  /// `salary_payments`. No-op if the labour no longer exists.
   Future<void> recordLabourPayment(
     String labourId,
     SalaryPayment payment,
@@ -631,11 +537,6 @@ class QuarryRepository extends ChangeNotifier {
     _notify();
   }
 
-  /// Remove a single salary payment from a labour's history. Lets the data
-  /// source's exception propagate uncaught if the entry is mirrored from a
-  /// salary expense — the server refuses that (delete the expense instead,
-  /// docs/backend.md §6) and the caller should hear about it, not have it
-  /// silently do nothing.
   Future<void> deleteLabourPayment(String labourId, String paymentId) async {
     _requireWrite();
     final i = _labour.indexWhere((l) => l.id == labourId);
@@ -656,13 +557,7 @@ class QuarryRepository extends ChangeNotifier {
   /// Combined salary + overtime payout across all labour.
   double get totalLabourPay => _labour.fold(0.0, (sum, l) => sum + l.totalPay);
 
-  // ── Recently deleted / restore / activity log (phase 3B) ────────────────
-  //
-  // Superuser-only, same as every other `_requireWrite()`-guarded method
-  // above — these aren't mutations, but they are gated the same way because
-  // only a superuser session should ever reach the screens that call them
-  // (the UI hides the entry points for everyone else; see
-  // `ReadOnlyFormGuard` on both screens for the second line of defence).
+  // ── Recently deleted / restore / activity log ───────────────────────────
 
   Future<List<DeletedEntry>> fetchRecentlyDeleted() async {
     _requireWrite();
@@ -670,17 +565,6 @@ class QuarryRepository extends ChangeNotifier {
     return rows.map(DeletedEntry.fromRow).toList();
   }
 
-  /// Restores one row previously returned by [fetchRecentlyDeleted].
-  /// [entity]/[recordId] come straight off that row ([DeletedEntry.entity],
-  /// [DeletedEntry.recordId]). A restore can cascade arbitrarily — a load
-  /// brings back its payments and recomputes payment status server-side, a
-  /// labour brings back its salary history, an expense's mirror trigger
-  /// un-deletes its linked salary payment — so rather than special-case
-  /// which collections each of the 8 entities might touch, this just
-  /// refetches everything afterwards via the same [_load] every session
-  /// start already uses. That is the only way to guarantee the dashboard,
-  /// balances and payment statuses are all correct in every cascade case,
-  /// and it is cheap enough for an action a superuser takes rarely.
   Future<void> restoreEntity(String entity, String recordId) async {
     _requireWrite();
     await _dataSource.restore(entity, recordId);
@@ -806,14 +690,8 @@ class QuarryRepository extends ChangeNotifier {
     return result;
   }
 
-  // ── Phase 5F: server-side aggregate reads ──────────────────────────────
-  //
-  // Thin wrappers that delegate to the data source so the UI never depends on
-  // the full in-memory lists for derived totals. Once lists are paginated
-  // (later steps) these values stay correct because they come from the server.
+  // ── Server-side aggregate and paged reads ───────────────────────────────
 
-  /// Returns the daily summary for [day] from the server view, or a zero-filled
-  /// map if no activity that day.
   Future<Map<String, dynamic>> fetchDailySummary(DateTime day) async {
     final iso =
         '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
@@ -834,28 +712,18 @@ class QuarryRepository extends ChangeNotifier {
     };
   }
 
-  /// Returns the per-product breakdown for [day] from the server view.
   Future<List<Map<String, dynamic>>> fetchProductBreakdown(DateTime day) async {
     final iso =
         '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
     return _dataSource.readProductBreakdown(iso);
   }
 
-  /// Returns the sales trend for the last [days] days from the server RPC.
   Future<List<Map<String, dynamic>>> fetchSalesTrend(int days) =>
       _dataSource.readSalesTrend(days);
 
-  /// Returns aggregate dashboard totals from the server RPC:
-  /// `total_outstanding, total_expenses, total_labour_pay, total_loads,
-  /// total_sales` and, last, `overdue_customers`. Read the last one through
-  /// [overdueCustomersOf].
   Future<Map<String, dynamic>> fetchDashboardTotals() =>
       _dataSource.readDashboardTotals();
 
-  /// The `overdue_customers` figure (customers owing more than 0.5) from a
-  /// [fetchDashboardTotals] result. Throws if the key is missing instead of
-  /// quietly reading it as 0: a server that has not had migration 0026 applied
-  /// must show up as an error, not as "nobody owes anything".
   static int overdueCustomersOf(Map<String, dynamic> totals) {
     final value = totals['overdue_customers'];
     if (value is! num) {
@@ -867,19 +735,9 @@ class QuarryRepository extends ChangeNotifier {
     return value.toInt();
   }
 
-  /// Returns all customer balances from the server view.
   Future<List<Map<String, dynamic>>> fetchCustomerBalances() =>
       _dataSource.readCustomerBalances();
 
-  /// Returns one page of loads from the server, newest first, with optional
-  /// server-side filters. Returns up to [limit]+1 items so the caller can
-  /// detect end-of-list (fewer than [limit]+1 means no more pages).
-  ///
-  /// [searchQuery] is matched server-side against challan_number and
-  /// driver_name (case-insensitive). Customer/product/truck name search is
-  /// resolved to IDs by the caller (the in-memory master data for those
-  /// entities is already full-load; matching IDs are passed as
-  /// [customerId]/[productId] to narrow server results).
   Future<List<LoadEntry>> fetchLoadsPage({
     required int offset,
     required int limit,
@@ -905,24 +763,8 @@ class QuarryRepository extends ChangeNotifier {
     return rows.map((r) => LoadEntry.fromJson(r)).toList();
   }
 
-  /// Most customer ids a single text search may expand to.
-  ///
-  /// The payments text search has to cover the customer's *name*, which lives
-  /// on another table, so matching names are resolved here against the
-  /// full-load customer list and sent as an id list. Without a cap a one-letter
-  /// query in a quarry with thousands of customers would build a request URL
-  /// of unbounded length. 200 ids is roughly 7 KB of URL — comfortably inside
-  /// any proxy limit — and a query that matches more than 200 customer names
-  /// is not a search anyone is reading the results of anyway.
-  ///
-  /// The cap applies identically to the page read and the summary read (both
-  /// go through [_customerIdsMatchingName]), so the list and the total always
-  /// describe the same rows even when it bites.
   static const int maxSearchCustomerIds = 200;
 
-  /// Ids of customers whose name contains [searchQuery], most relevant first
-  /// (names that start with the query, then the rest, each alphabetically),
-  /// capped at [maxSearchCustomerIds]. Null when there is nothing to match.
   List<String>? _customerIdsMatchingName(String? searchQuery) {
     final query = searchQuery?.trim().toLowerCase() ?? '';
     if (query.isEmpty) return null;
@@ -945,14 +787,6 @@ class QuarryRepository extends ChangeNotifier {
         .toList(growable: false);
   }
 
-  /// Returns one page of payments from the server, newest first (paid_at desc,
-  /// id desc), with optional server-side filters. Returns up to [limit]+1
-  /// items so the caller can detect end-of-list.
-  ///
-  /// [dateFrom]/[dateTo] are inclusive days; the data source turns them into
-  /// the half-open instant window. [searchQuery] is matched server-side
-  /// against the payment's note and, via [_customerIdsMatchingName], against
-  /// the customer's name.
   Future<List<Payment>> fetchPaymentsPage({
     required int offset,
     required int limit,
@@ -975,9 +809,6 @@ class QuarryRepository extends ChangeNotifier {
     return rows.map((r) => Payment.fromJson(r)).toList();
   }
 
-  /// `{total_amount, total_count}` for every payment matching the same filters
-  /// [fetchPaymentsPage] would apply — computed by the server over all rows,
-  /// never by adding up the loaded page.
   Future<Map<String, dynamic>> fetchPaymentsSummary({
     String? customerId,
     String? method,
@@ -993,13 +824,6 @@ class QuarryRepository extends ChangeNotifier {
     searchCustomerIds: _customerIdsMatchingName(searchQuery),
   );
 
-  /// Returns one page of expenses from the server, newest first (spent_at
-  /// desc, id desc), with optional server-side filters. Returns up to
-  /// [limit]+1 items so the caller can detect end-of-list.
-  ///
-  /// [category] is an [ExpenseCategory] name. [dateFrom]/[dateTo] are
-  /// inclusive days; the data source turns them into the half-open instant
-  /// window. [searchQuery] is matched server-side against title and notes.
   Future<List<Expense>> fetchExpensesPage({
     required int offset,
     required int limit,
@@ -1019,10 +843,6 @@ class QuarryRepository extends ChangeNotifier {
     return rows.map((r) => Expense.fromJson(r)).toList();
   }
 
-  /// `{total_amount, total_count}` for every expense matching the same filters
-  /// [fetchExpensesPage] would apply — computed by the server over all rows,
-  /// never by adding up the loaded page. The amount is the sum of
-  /// `expenses.amount`, the column the dashboard and reports also sum.
   Future<Map<String, dynamic>> fetchExpensesSummary({
     String? category,
     DateTime? dateFrom,
@@ -1035,13 +855,6 @@ class QuarryRepository extends ChangeNotifier {
     searchQuery: searchQuery,
   );
 
-  /// Returns one page of a customer's merged ledger from the server, newest
-  /// first, each entry carrying the customer's running balance after it.
-  /// Returns up to [limit]+1 entries so the caller can detect end-of-list.
-  ///
-  /// [type] filters to loads or payments (null = both); [dateFrom]/[dateTo]
-  /// are inclusive days. The running balance ignores both filters: it is the
-  /// customer's real balance after that entry.
   Future<List<LedgerEntry>> fetchCustomerLedgerPage({
     required String customerId,
     required int offset,
@@ -1061,59 +874,35 @@ class QuarryRepository extends ChangeNotifier {
     return rows.map(LedgerEntry.fromJson).toList();
   }
 
-  /// The `v_customer_balances` row for one customer (`outstanding`,
-  /// `total_billed`, `total_collected`, `opening_balance`, ...), straight from
-  /// the server, or null if the customer is not visible.
   Future<Map<String, dynamic>?> fetchCustomerBalance(String customerId) =>
       _dataSource.readCustomerBalance(customerId);
 
-  // ── Batch F step 7: reads that replace the full in-memory lists ──────────
-  //
-  // Read-only wrappers. They never touch the in-memory collections, and
-  // nothing in the UI calls them yet.
-
-  /// Live-load count and sales total for every truck that has loads. A truck
-  /// missing from the result has no loads; see [TruckStats.forTruck].
   Future<List<TruckStats>> fetchTruckStats() => _dataSource.readTruckStats();
 
-  /// One load by id from the server, or null if there is no live load with
-  /// that id (never existed, deleted, or another quarry's).
   Future<LoadEntry?> fetchLoad(String id) async {
     final row = await _dataSource.fetchLoad(id);
     return row == null ? null : LoadEntry.fromJson(row);
   }
 
-  /// One expense by id from the server, or null if there is no live expense
-  /// with that id.
   Future<Expense?> fetchExpense(String id) async {
     final row = await _dataSource.readExpense(id);
     return row == null ? null : Expense.fromJson(row);
   }
 
-  /// Exact numbers of live loads and payments for one customer, counted on the
-  /// server. Throws on failure; never reports a failed count as zero.
   Future<CustomerHistoryCounts> countCustomerHistory(String customerId) =>
       _dataSource.countCustomerHistory(customerId);
 
-  /// One keyset-paged chunk of loads, payments or expenses for the CSV
-  /// export. Pass the previous chunk's [ExportChunk.next] as [cursor] (null for
-  /// the first chunk); a null `next` means that was the last chunk.
   Future<ExportChunk> fetchExportChunk(
     QuarryCollection collection, {
     ExportCursor? cursor,
     required int limit,
   }) => _dataSource.readExportChunk(collection, cursor: cursor, limit: limit);
 
-  /// How many live rows [collection] (loads, payments or expenses) has, counted
-  /// on the server, for the export's progress bar.
   Future<int> countExportRows(QuarryCollection collection) =>
       _dataSource.countCollection(collection);
 
   // ── Legacy demo cleanup ────────────────────────────────────────────────
 
-  /// Clears sample records persisted by an earlier version that shipped demo
-  /// data. Runs at most once (gated by the demo-purged flag in [init]) and
-  /// leaves every collection empty for a clean first-run experience.
   Future<void> _purgeDemoData() async {
     await _dataSource.writeProducts(const []);
     await _dataSource.writeCustomers(const []);

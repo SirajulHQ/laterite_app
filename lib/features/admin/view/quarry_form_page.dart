@@ -13,15 +13,7 @@ import '../utils/admin_validators.dart';
 import 'credentials_dialog.dart';
 import 'quarry_detail_page.dart';
 
-/// Create or edit a quarry — the same `editing == null` convention every
-/// other form in the app uses. Create mode also collects the first
-/// superuser in the same step (name, phone, temp password), because
-/// `create-quarry` is built around creating both together; edit mode drops
-/// that section entirely, since `update-quarry` has no concept of it.
-///
-/// On a server error (duplicate phone, etc.) the form stays open with
-/// everything the admin typed still in place — only a successful call ever
-/// navigates away.
+/// Create or edit a quarry.
 class QuarryFormPage extends StatefulWidget {
   const QuarryFormPage({super.key, this.editing});
 
@@ -34,10 +26,6 @@ class QuarryFormPage extends StatefulWidget {
 class _QuarryFormPageState extends State<QuarryFormPage>
     with AdminOnlyGuard<QuarryFormPage> {
   final _formKey = GlobalKey<FormState>();
-  // Lazy on purpose: Supabase.instance throws if Supabase.initialize was
-  // never called. _api is only ever touched from _save() (a user action,
-  // inside its own try/catch), so deferring construction to first use keeps
-  // a widget test that never submits the form from ever hitting it.
   late final AdminApi _api = AdminApi(Supabase.instance.client);
 
   late final TextEditingController _name;
@@ -125,9 +113,6 @@ class _QuarryFormPageState extends State<QuarryFormPage>
         ),
       );
     } catch (error) {
-      // Server error (duplicate phone, etc.): stay on the form, everything
-      // the admin typed is still in the controllers, just show why it
-      // didn't go through.
       if (!mounted) return;
       setState(() => _submitting = false);
       ToastificationHelper.showError(context, friendlyErrorMessage(error));

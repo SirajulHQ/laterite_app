@@ -15,13 +15,7 @@ import 'package:laterite_app/features/payments/view/payments_page.dart';
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 
-/// Pull-to-refresh across the screens, in every state a list can be in:
-/// empty, error, and populated; succeeding and failing.
-///
-/// The rules under test, the same on every screen:
-///  * pulling works whatever the state of the list (empty, error, short);
-///  * a failed pull keeps what is on screen and shows exactly ONE toast;
-///  * the total (where there is one) is left alone by a failed pull.
+/// Pull-to-refresh behavior across list screens.
 void main() {
   Future<void> pull(WidgetTester tester) async {
     await tester.drag(find.byType(ListView).first, const Offset(0, 400));
@@ -163,8 +157,6 @@ void main() {
       ds.failSummaryReads = true;
       await pull(tester);
 
-      // Each new toast replaces the last, so seeing the list's message and NOT
-      // the total's proves the second one was never raised.
       expect(find.text('simulated outage'), findsOneWidget);
       expect(find.text('simulated total outage'), findsNothing);
       expect(

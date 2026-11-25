@@ -94,8 +94,6 @@ void main() {
 
   testWidgets('the total expenses card counts every expense, not the loaded '
       'page', (tester) async {
-    // 25 expenses: the first page holds 20, so a card that summed the loaded
-    // rows would say 20 entries.
     await seed([
       for (var i = 0; i < 25; i++)
         expense(
@@ -156,8 +154,6 @@ void main() {
 
     expect(find.text('No matching expenses'), findsOneWidget);
     expect(find.text('No expenses yet'), findsNothing);
-    // A filter that matches nothing is not an empty list: no centred button,
-    // the FAB stays.
     expect(find.text('Add Expense'), findsNothing);
     expect(find.byType(FloatingActionButton), findsOneWidget);
     expect(find.text('0 entries'), findsOneWidget);

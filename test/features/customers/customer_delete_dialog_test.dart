@@ -108,8 +108,6 @@ void main() {
       'the numbers are the data source\'s, not the in-memory lists\'',
       (tester) async {
         final (repo, ds) = await seeded(loads: 1, payments: 1);
-        // Two more loads written straight to the data source: the server has
-        // them, the repository's memory does not.
         for (var i = 0; i < 2; i++) {
           await ds.createLoad({
             'id': 'sneaky-$i',
@@ -273,8 +271,6 @@ void main() {
       await openDeleteDialog(tester, repo);
       expect(deleteEnabled(tester), isFalse);
 
-      // The network drops while the count is in flight: the gate opens, and
-      // the read fails when it resumes.
       ds.failCountReads = true;
       ds.countGate!.complete();
       await tester.pumpAndSettle();

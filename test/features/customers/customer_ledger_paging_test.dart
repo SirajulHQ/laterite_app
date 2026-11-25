@@ -11,20 +11,10 @@ import 'package:laterite_app/features/products/model/product.dart';
 
 import '../../helpers/fake_data_source.dart';
 
-/// The customer ledger (Batch F step 4): one customer's loads and payments
-/// merged, ordered and paged.
-///
-/// These run against the real [QuarryRepository] over a LocalDataSource, whose
-/// ledger mirrors `customer_ledger()` row for row. Tenant isolation and the
-/// SQL itself are proved against real Postgres in scripts/test-security.mjs;
-/// what is checked here is the ordering rule, the paging arithmetic and the
-/// running balance as the app consumes them.
+/// Tests for customer ledger ordering, paging, and running balance.
 void main() {
   const opening = 250.0;
 
-  /// What the ledger rule says the order is, written independently of any data
-  /// source: newest first, a payment above a load at the same instant, then
-  /// id descending.
   int expectedOrder(
     ({LedgerEntryType type, String id, DateTime at}) a,
     ({LedgerEntryType type, String id, DateTime at}) b,
@@ -149,8 +139,6 @@ void main() {
       .toList();
 
   group('page boundaries', () {
-    // n entries, alternating load / payment, one a day: no ties, so the only
-    // thing being tested is the paging arithmetic.
     for (final n in [20, 21, 22, 40, 41]) {
       test('$n entries: every row exactly once, in order, with the right '
           'page sizes', () async {
@@ -212,9 +200,6 @@ void main() {
       final made = <({LedgerEntryType type, String id, DateTime at})>[];
       final t = DateTime(2026, 5, 10, 6);
 
-      // 17 entries newer than the cluster, 4 in the cluster, 6 older: the
-      // cluster fills positions 17..20, so the page boundary (after 20 rows)
-      // falls between its second and third... fourth rows.
       for (var i = 0; i < 17; i++) {
         final at = t.add(Duration(days: i + 1));
         made.add((
@@ -251,8 +236,6 @@ void main() {
       expect(got.rows.map((e) => e.key).toList(), idsInExpectedOrder(made));
       expect(got.rows.map((e) => e.key).toSet(), hasLength(27));
 
-      // The cluster itself: payments first, then loads, ids descending within
-      // each type.
       final cluster = got.rows.where((e) => e.at == t).toList();
       expect(cluster.map((e) => e.type).toList(), [
         LedgerEntryType.payment,
@@ -269,8 +252,6 @@ void main() {
       final repo = await newRepo();
       final t = DateTime(2026, 5, 10, 6);
 
-      // 19 newer loads, then a load with money taken at loading (the data
-      // source records a payment at the load's own instant), then 3 older.
       for (var i = 0; i < 19; i++) {
         await addLoad(repo, at: t.add(Duration(days: i + 1)));
       }
@@ -293,8 +274,6 @@ void main() {
       expect(sentinel.entryId, pairedLoadId);
       expect(lastOnPage0.at, sentinel.at);
 
-      // The payment names the load it was recorded against, and carries its
-      // challan.
       final load = repo.loads.firstWhere((l) => l.id == pairedLoadId);
       expect(lastOnPage0.loadId, pairedLoadId);
       expect(lastOnPage0.challanNumber, load.challanNumber);
@@ -363,8 +342,6 @@ void main() {
         final same = all.firstWhere((e) => e.key == row.key);
         expect(row.balanceAfter, same.balanceAfter);
       }
-      // The newest load's balance still includes the payment it is not
-      // showing next to.
       expect(loadsOnly.first.balanceAfter, opening + 1000 - 400 + 2000);
     });
   });

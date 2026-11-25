@@ -49,9 +49,6 @@ class _LabourPageState extends State<LabourPage> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Labour')),
-      // Only show the bottom-right FAB once there are labours to add more to;
-      // when the list is empty the centered EmptyState button is the single
-      // call to action.
       floatingActionButton: (!canWrite || repo.labour.isEmpty)
           ? null
           : FloatingActionButton.extended(

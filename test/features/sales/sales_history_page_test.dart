@@ -11,9 +11,7 @@ import 'package:laterite_app/features/sales/view/sales_history_page.dart';
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 
-/// Sales History: the search debounce, "the latest request wins", the quiet
-/// background refresh when the repository changes, and pull-to-refresh on every
-/// state of the list.
+/// Widget tests for [SalesHistoryPage] search, refresh, and pull-to-refresh.
 void main() {
   Future<void> addCustomer(QuarryRepository repo, String id, String name) =>
       repo.saveCustomer(
@@ -129,10 +127,6 @@ void main() {
     testWidgets('a fast typist ends on the final search even when an earlier '
         'request is still running and replies last', (tester) async {
       final (repo, ds) = await seeded(['Aaa Traders', 'Bbb Movers']);
-      // Call 1 is the first page; call 2 (the "aaa" search) is slow; call 3
-      // (the "bbb" search) is fast. So the stale reply lands AFTER the fresh
-      // one, and, with the old drop-while-loading behaviour, "bbb" would not
-      // even have been requested.
       ds.loadsLatency = (call) => switch (call) {
         2 => const Duration(milliseconds: 900),
         3 => const Duration(milliseconds: 50),
@@ -167,8 +161,6 @@ void main() {
       await pumpPage(tester, repo);
       final before = ds.loadsPageCalls;
 
-      // One user action that notifies several times in quick succession (a
-      // save, then more writes behind it).
       await addCustomer(repo, 'cN', 'Newcomer Co');
       await addLoad(repo, 'cN', at: DateTime(2026, 4, 20));
       await addCustomer(repo, 'cM', 'Another Co');
@@ -185,8 +177,6 @@ void main() {
       );
       expect(find.text('Newcomer Co'), findsOneWidget);
 
-      // It reads only and never writes to the repository, so it cannot notify
-      // and cannot trigger itself: nothing more happens, however long we wait.
       await tester.pump(const Duration(seconds: 30));
       expect(ds.loadsPageCalls, before + 1, reason: 'no loop');
     });

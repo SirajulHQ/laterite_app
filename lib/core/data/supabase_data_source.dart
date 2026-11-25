@@ -6,31 +6,12 @@ import '../utils/error_helper.dart';
 import 'quarry_data_source.dart';
 import 'supabase_mapper.dart';
 
-/// [QuarryDataSource] backed by the Supabase project built in phase 1
-/// (docs/backend.md). Reads go straight to the tables — RLS already excludes
-/// soft-deleted rows, so nothing here adds a `deleted_at` filter. Writes never
-/// upsert a whole collection: each call diffs the incoming rows against what
-/// this source last saw and sends only the ones that actually changed, as a
-/// real per-row `insert` or `update` (never a blanket `upsert` — see
-/// [_writeChanged] for why that specifically would break on the second edit
-/// of anything). Deletes and the three server-authoritative creates go
-/// through dedicated RPCs; see [QuarryDataSource]'s doc comments for why.
+/// [QuarryDataSource] backed by Supabase.
 class SupabaseDataSource implements QuarryDataSource {
   SupabaseDataSource(this._client, this._quarryId);
 
   final SupabaseClient _client;
-
-  /// The signed-in superuser/user's own quarry. Needed only for the INSERT
-  /// side of a new row — the RPCs never take a quarry id from the client at
-  /// all, deriving it from the caller's profile instead (docs/backend.md §6).
   final String _quarryId;
-
-  /// What this source last saw persisted for each collection, keyed by row
-  /// id, in Postgres's own snake_case shape. Seeded by every read and kept
-  /// current by every write and by every RPC that creates or removes a row.
-  /// Used only to decide "insert or update" and "did this row actually
-  /// change" — never to infer that a row was deleted (see
-  /// [QuarryDataSource.softDelete]).
   final Map<QuarryCollection, Map<String, Map<String, dynamic>>> _snapshots =
       {};
 
@@ -91,11 +72,6 @@ class SupabaseDataSource implements QuarryDataSource {
   Future<List<Map<String, dynamic>>> readExpenses() =>
       _read(QuarryCollection.expenses, SupabaseRowMapper.expenseFromRow);
 
-  /// Two plain reads rather than a nested PostgREST embed. `salary_payments`
-  /// relates to `labour` through a *composite* foreign key
-  /// (`quarry_id, labour_id`), and resource embedding across a composite FK
-  /// is not something to rely on sight-unseen against a live project — a
-  /// `labour_id` group-by in Dart is a few lines and has no such risk.
   @override
   Future<List<Map<String, dynamic>>> readLabour() async {
     final labourRows = await _client.from('labour').select();
@@ -117,11 +93,6 @@ class SupabaseDataSource implements QuarryDataSource {
           (byLabour[row['id']] ?? const <Map<String, dynamic>>[])
               .map(SupabaseRowMapper.salaryPaymentFromRow)
               .toList()
-            // `paidAt` is non-null by schema, but this compares the mapped
-            // string directly rather than going through a model's fromJson
-            // (which always falls back to `?? DateTime.now()`) — so it is
-            // made null-safe here too, rather than trust that invariant two
-            // layers away from where it is enforced.
             ..sort(
               (a, b) => ((b['paidAt'] as String?) ?? '').compareTo(
                 (a['paidAt'] as String?) ?? '',
@@ -132,17 +103,7 @@ class SupabaseDataSource implements QuarryDataSource {
     return mapped;
   }
 
-  // ── Writes: per changed row, never a whole-collection upsert ────────────
-  //
-  // Postgrest's `.upsert()` compiles to a single `INSERT ... ON CONFLICT DO
-  // UPDATE SET <every column in the payload>` — on the UPDATE branch that SET
-  // list runs against the UPDATE column grant, not the INSERT one. Including
-  // `quarry_id` so a *new* row can be inserted would make that same payload
-  // fail with "permission denied for column quarry_id" the moment the same
-  // call hits an *existing* row instead, since quarry_id is deliberately not
-  // in the UPDATE grant (docs/backend.md §5). So new and existing rows use
-  // genuinely different statements — `insert` with `quarry_id`, `update`
-  // without it — decided by whether this source has seen the id before.
+  // ── Writes ──────────────────────────────────────────────────────────────
 
   Future<void> _writeChanged(
     QuarryCollection collection,
@@ -167,14 +128,6 @@ class SupabaseDataSource implements QuarryDataSource {
     }
   }
 
-  /// Same diff-and-send-only-what-changed behaviour, but for `loads` and
-  /// `payments`, which never go through a generic insert — a brand-new row in
-  /// either table only ever comes from [createLoad] / [recordPayment]. If an
-  /// id turns up here that this source has never read or created, something
-  /// upstream is wrong (most likely a bug that tried to create a load without
-  /// going through the RPC), and that must fail loudly rather than silently
-  /// do nothing — see [QuarryDataSource.softDelete]'s doc comment for the
-  /// same principle applied to deletes.
   Future<void> _updateOnlyChanged(
     QuarryCollection collection,
     List<Map<String, dynamic>> rows,
@@ -247,12 +200,6 @@ class SupabaseDataSource implements QuarryDataSource {
     SupabaseRowMapper.expenseUpdateRow,
   );
 
-  /// Excludes `payments` from what actually gets sent — see
-  /// `SupabaseRowMapper.labourUpdateRow`'s doc comment. A labour edit that
-  /// only touched the in-memory `payments` list (the expense-mirror
-  /// bookkeeping in `QuarryRepository`) compares equal on every real column
-  /// and sends nothing at all, which is what "do not write salary_payments
-  /// from the client" means in practice here.
   @override
   Future<void> writeLabour(List<Map<String, dynamic>> value) => _writeChanged(
     QuarryCollection.labour,
@@ -261,7 +208,7 @@ class SupabaseDataSource implements QuarryDataSource {
     SupabaseRowMapper.labourUpdateRow,
   );
 
-  // ── Scalars: the server owns seeding and challan numbering now ──────────
+  // ── Scalars ─────────────────────────────────────────────────────────────
 
   @override
   Future<bool> getSeeded() async => true;
@@ -283,10 +230,6 @@ class SupabaseDataSource implements QuarryDataSource {
 
   // ── Server-authoritative operations ─────────────────────────────────────
 
-  /// A function returning a single composite row (none of
-  /// `create_load`/`record_payment`/`record_labour_payment` are `setof`) is
-  /// expected back as one JSON object, not a one-element array — but this
-  /// copes with either shape rather than assume it.
   Map<String, dynamic> _asRow(dynamic result) {
     if (result is List) {
       if (result.isEmpty) {
@@ -297,14 +240,6 @@ class SupabaseDataSource implements QuarryDataSource {
     return Map<String, dynamic>.from(result as Map);
   }
 
-  /// The RPC's own `raise exception '<message>'` lands in `.message` — that
-  /// is the human-readable string phase 1 wrote on purpose (e.g. "Product is
-  /// not available in this quarry", "This salary payment comes from a salary
-  /// expense. Delete the expense instead."). Surfaced as-is rather than a raw
-  /// `PostgrestException` dump, so it reaches the UI as something a quarry
-  /// owner can act on. Falls back to [knownPostgrestErrorMessages] — shared
-  /// with `friendlyErrorMessage` — for the rare case where `.message` itself
-  /// is empty.
   Never _throwRpcError(PostgrestException e) {
     final message = e.message.trim();
     throw StateError(
@@ -381,7 +316,7 @@ class SupabaseDataSource implements QuarryDataSource {
     }
   }
 
-  // ── Phase 3B: recently deleted, restore, audit log ──────────────────────
+  // ── Recently deleted, restore, audit log ───────────────────────────────
 
   @override
   Future<List<Map<String, dynamic>>> recentlyDeleted() async {
@@ -426,10 +361,6 @@ class SupabaseDataSource implements QuarryDataSource {
   Future<void> softDelete(QuarryCollection collection, String id) async {
     final rpc = _softDeleteRpc[collection];
     if (rpc == null) {
-      // Exhaustive by construction (every QuarryCollection is a key above);
-      // this only fires if the enum grows without updating the map, which is
-      // exactly the "fail loudly, never pretend to succeed" case this method
-      // exists to guarantee.
       throw StateError('No soft-delete RPC is mapped for ${collection.key}.');
     }
     try {
@@ -438,11 +369,6 @@ class SupabaseDataSource implements QuarryDataSource {
       _throwRpcError(e);
     }
     _cacheFor(collection).remove(id);
-    // `soft_delete_load` cascades to its payments server-side. Drop them from
-    // the payments cache too, so an attempt to edit one of those afterwards
-    // is correctly treated as "this id is unknown" (see _updateOnlyChanged)
-    // rather than compared against a snapshot of a row that is now deleted
-    // and would silently match zero rows on UPDATE.
     if (collection == QuarryCollection.loads) {
       _cacheFor(
         QuarryCollection.payments,
@@ -450,7 +376,7 @@ class SupabaseDataSource implements QuarryDataSource {
     }
   }
 
-  // ── Phase 5F: server-side aggregate reads ────────────────────────────────
+  // ── Aggregate reads ─────────────────────────────────────────────────────
 
   @override
   Future<Map<String, dynamic>?> readDailySummary(String isoDay) async {
@@ -495,9 +421,6 @@ class SupabaseDataSource implements QuarryDataSource {
           'overdue_customers': 0,
         };
       }
-      // The row is passed through whole, so `overdue_customers` (the last
-      // column, added by migration 0026) reaches the caller with the five
-      // original keys untouched.
       return Map<String, dynamic>.from(result.first as Map);
     }
     return Map<String, dynamic>.from(result as Map);
@@ -511,7 +434,7 @@ class SupabaseDataSource implements QuarryDataSource {
         .toList();
   }
 
-  // ── Phase 5F: server-side paged reads ────────────────────────────────────
+  // ── Paged reads ─────────────────────────────────────────────────────────
 
   @override
   Future<List<Map<String, dynamic>>> readLoadsPage({
@@ -551,8 +474,6 @@ class SupabaseDataSource implements QuarryDataSource {
     }
     if (searchQuery != null && searchQuery.trim().isNotEmpty) {
       final pattern = _likePattern(searchQuery);
-      // Match against challan_number OR driver_name (case-insensitive).
-      // Customer/product/truck names are resolved to IDs by the caller.
       builder = builder.or(
         'challan_number.ilike.$pattern,driver_name.ilike.$pattern',
       );
@@ -561,11 +482,8 @@ class SupabaseDataSource implements QuarryDataSource {
     final rows = await builder
         .order('loaded_at', ascending: false)
         .order('id', ascending: false)
-        .range(offset, offset + limit); // limit+1 rows (0-indexed, inclusive)
+        .range(offset, offset + limit);
 
-    // Mapping goes through the shared mapper, same as every other read, so
-    // `loaded_at` gets the same timestamptz -> local-time conversion the rest
-    // of the app relies on.
     return (rows as List)
         .map(
           (row) => SupabaseRowMapper.loadFromRow(
@@ -630,8 +548,6 @@ class SupabaseDataSource implements QuarryDataSource {
     String? searchQuery,
     List<String>? searchCustomerIds,
   }) async {
-    // The window instants come from the same two helpers the page query uses,
-    // so the RPC cannot land on a different boundary than the list.
     final ids = _searchCustomerIds(searchQuery, searchCustomerIds);
     final query = searchQuery?.trim();
     final result = await _client.rpc(
@@ -701,8 +617,6 @@ class SupabaseDataSource implements QuarryDataSource {
     DateTime? dateTo,
     String? searchQuery,
   }) async {
-    // The window instants come from the same two helpers the page query uses,
-    // so the RPC cannot land on a different boundary than the list.
     final query = searchQuery?.trim();
     final result = await _client.rpc(
       'expenses_summary',
@@ -730,9 +644,6 @@ class SupabaseDataSource implements QuarryDataSource {
     DateTime? dateFrom,
     DateTime? dateTo,
   }) async {
-    // One call, merged and ordered on the server. limit+1 rows so the caller
-    // can detect end-of-list; the window instants come from the same two
-    // helpers every other paged list uses.
     final result = await _client.rpc(
       'customer_ledger',
       params: {
@@ -764,8 +675,6 @@ class SupabaseDataSource implements QuarryDataSource {
     return Map<String, dynamic>.from(list.first as Map);
   }
 
-  // ── Batch F step 7: reads that replace the full in-memory lists ──────────
-
   @override
   Future<List<TruckStats>> readTruckStats() async {
     final rows = await _client
@@ -784,10 +693,6 @@ class SupabaseDataSource implements QuarryDataSource {
 
   @override
   Future<Map<String, dynamic>?> readExpense(String id) async {
-    // RLS already hides soft-deleted and other quarries' rows, so "no row" is
-    // the whole answer for all three; maybeSingle turns it into null. Reads
-    // only: unlike [fetchLoad] this does not touch the write snapshot, which
-    // is seeded by the list reads and by writes.
     final row = await _client
         .from('expenses')
         .select()
@@ -799,9 +704,6 @@ class SupabaseDataSource implements QuarryDataSource {
 
   @override
   Future<CustomerHistoryCounts> countCustomerHistory(String customerId) async {
-    // HEAD requests with `Prefer: count=exact`: the server answers with the
-    // count in a header and sends no rows. Live rows only, by RLS, like every
-    // other read here. Two requests in parallel; either failing throws.
     final results = await Future.wait([
       _client
           .from('loads')
@@ -871,8 +773,7 @@ class SupabaseDataSource implements QuarryDataSource {
 
     return ExportChunk(
       rows: kept.map(mapRow).toList(),
-      // The cursor comes from the RAW strings of the last kept row, before
-      // the mapper converts the timestamp to a local-time string.
+      // Raw strings preserve exact Postgres timestamp precision for the cursor.
       next: hasMore
           ? ExportCursor(
               at: kept.last[dateColumn] as String,
@@ -882,16 +783,6 @@ class SupabaseDataSource implements QuarryDataSource {
     );
   }
 
-  /// The PostgREST `or=(...)` body that selects every row strictly after
-  /// [cursor] in `date desc, id desc` order. With `at` and `id` standing for
-  /// the cursor's two values it reads
-  /// `date.lt."at",and(date.eq."at",id.lt."id")`.
-  ///
-  /// Both values are double-quoted because a timestamp holds `:` and `.`,
-  /// which are reserved inside a logical filter. The query builder turns the
-  /// whole string into one URL query parameter, so the `+` of a `+00:00`
-  /// offset leaves as `%2B`; a bare `+` in a URL query reads as a space on the
-  /// server, which would silently shift the cursor.
   @visibleForTesting
   static String exportKeysetFilter(String dateColumn, ExportCursor cursor) {
     final at = _quoteFilterValue(cursor.at);
@@ -899,8 +790,6 @@ class SupabaseDataSource implements QuarryDataSource {
     return '$dateColumn.lt.$at,and($dateColumn.eq.$at,id.lt.$id)';
   }
 
-  /// A double-quoted PostgREST filter value, with `\` and `"` escaped so a
-  /// value can never close the quote early.
   static String _quoteFilterValue(String value) {
     final escaped = value.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
     return '"$escaped"';
@@ -915,14 +804,9 @@ class SupabaseDataSource implements QuarryDataSource {
         'only loads, payments and expenses can be counted for an export',
       );
     }
-    // HEAD with `Prefer: count=exact`: the count comes back in a header, no
-    // rows are sent. Live rows only, by RLS.
     return _client.from(collection.key).count(CountOption.exact);
   }
 
-  /// PostgREST `or=(...)` body for the expenses text search, or null when
-  /// there is nothing to search for. Mirrors the RPC's search predicate:
-  /// `title ILIKE '%q%' OR notes ILIKE '%q%'`.
   static String? _expensesSearchFilter(String? searchQuery) {
     final query = searchQuery?.trim() ?? '';
     if (query.isEmpty) return null;
@@ -930,17 +814,11 @@ class SupabaseDataSource implements QuarryDataSource {
     return 'title.ilike.$pattern,notes.ilike.$pattern';
   }
 
-  /// `'%query%'` with the PostgREST wildcards the user typed left alone (the
-  /// loads search has always behaved that way) but `"` and `\` escaped, so a
-  /// quoted filter value cannot be broken out of.
   static String _likePattern(String query) {
     final escaped = query.trim().replaceAll(r'\', r'\\').replaceAll('"', r'\"');
     return '"%$escaped%"';
   }
 
-  /// The customer-name half of the payments text search, trimmed to the ids
-  /// that are actually usable. Null when there is no text query or no match,
-  /// so the filter string never carries an empty `in.()`.
   static List<String>? _searchCustomerIds(
     String? searchQuery,
     List<String>? searchCustomerIds,
@@ -951,9 +829,6 @@ class SupabaseDataSource implements QuarryDataSource {
     return searchCustomerIds;
   }
 
-  /// PostgREST `or=(...)` body for the payments text search, or null when
-  /// there is nothing to search for. Mirrors the RPC's search predicate:
-  /// `notes ILIKE '%q%' OR customer_id = any(ids)`.
   static String? _paymentsSearchFilter(
     String? searchQuery,
     List<String>? searchCustomerIds,

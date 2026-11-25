@@ -15,15 +15,7 @@ import '../model/admin_quarry.dart';
 import 'quarry_detail_page.dart';
 import 'quarry_form_page.dart';
 
-/// The `admin` role's whole app: a list of every quarry on the platform,
-/// with "New quarry" to create one. There is no quarry navigation here —
-/// an admin has no quarry of their own and never gets a `QuarryRepository`
-/// (see `RepositoryGate`'s doc comment) — every action instead goes through
-/// one of the nine admin Edge Functions via [AdminApi].
-///
-/// `AdminOnlyGuard` is the second line of defence: `SplashPage`/`LoginPage`
-/// already only ever construct this for an `admin` session, but this pops
-/// with a toast if it's somehow reached any other way.
+/// Admin home screen listing all quarries.
 class AdminShellPage extends StatefulWidget {
   const AdminShellPage({super.key});
 
@@ -33,11 +25,6 @@ class AdminShellPage extends StatefulWidget {
 
 class _AdminShellPageState extends State<AdminShellPage>
     with AdminOnlyGuard<AdminShellPage> {
-  // Lazy on purpose: `Supabase.instance` throws if `Supabase.initialize`
-  // was never called (e.g. a widget test with no real backend). Deferring
-  // construction to first use means that only ever happens inside _load()'s
-  // own try/catch, never at State construction — which AdminOnlyGuard's
-  // pop-before-first-frame couldn't prevent in time either way.
   late final AdminApi _api = AdminApi(Supabase.instance.client);
 
   bool _loadStarted = false;
@@ -53,12 +40,6 @@ class _AdminShellPageState extends State<AdminShellPage>
     _load();
   }
 
-  /// Loads the quarry list. Returns the error if it failed (null on success),
-  /// so a caller can decide whether to tell the user.
-  ///
-  /// A failure only turns into the full-screen error state when there is
-  /// nothing on screen yet; a list that is already showing is kept. (It used
-  /// to be replaced by the error.)
   Future<Object?> _load() async {
     try {
       final quarries = await _api.listQuarries();
@@ -90,10 +71,6 @@ class _AdminShellPageState extends State<AdminShellPage>
       context,
       MaterialPageRoute(builder: (_) => const QuarryFormPage()),
     );
-    // The create flow ends on QuarryDetailPage, not back here directly, but
-    // by the time the whole stack unwinds back to this screen something may
-    // well have changed — refetch rather than trust whatever this screen
-    // last had in memory.
     if (mounted) _load();
   }
 
@@ -167,8 +144,6 @@ class _AdminShellPageState extends State<AdminShellPage>
 
   Widget _buildBody() {
     final quarries = _quarries;
-    // The error state is for "nothing has loaded yet"; once there is a list, a
-    // failed reload leaves it alone (and a toast says why).
     if (quarries == null && _loadError != null) {
       return ListView(
         children: [
@@ -232,9 +207,6 @@ class _QuarryTile extends StatelessWidget {
     final colors = context.colors;
     final dimmed = !quarry.isActive;
     return Opacity(
-      // Visibly dimmed when inactive, rather than a badge being the only
-      // signal — a quarry nobody can sign in to should look obviously
-      // different at a glance, not just on close reading.
       opacity: dimmed ? 0.55 : 1,
       child: InkWell(
         borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),

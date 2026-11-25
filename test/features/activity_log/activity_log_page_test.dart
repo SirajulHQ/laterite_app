@@ -84,9 +84,6 @@ void main() {
 
       expect(find.text('Activity Log'), findsOneWidget);
       expect(find.text('Read-only access'), findsNothing);
-      // LocalDataSource.readAuditLog() always returns an empty list (no
-      // audit trail kept locally) — the empty state is what a superuser
-      // session actually sees under the test harness.
       expect(find.text('Nothing recorded yet.'), findsOneWidget);
     },
   );

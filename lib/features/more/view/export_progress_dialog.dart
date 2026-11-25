@@ -4,18 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../controller/csv_exporter.dart';
 
-/// The modal "Exporting your data" dialog.
-///
-/// It shows which collection is being written, a running row count and a
-/// progress bar: determinate when the server's head-only count is known,
-/// indeterminate otherwise (the count failed, or has not arrived yet, or the
-/// file is a small one written in one go). The export carries on either way.
-///
-/// It cannot be dismissed by the system back button or by tapping outside it
-/// (the caller shows it with `barrierDismissible: false`, and [PopScope] here
-/// refuses a pop): the only ways out are the export finishing or Cancel. Cancel
-/// asks the exporter to stop; the dialog then reads "Cancelling…" and stays
-/// until the exporter has deleted its partial files and returned.
+/// Modal progress dialog shown while exporting CSV files.
 class ExportProgressDialog extends StatelessWidget {
   const ExportProgressDialog({
     super.key,

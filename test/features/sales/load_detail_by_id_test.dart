@@ -245,8 +245,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(gone), findsOneWidget);
 
-      // Restored from Recently deleted: the row is back and the repository
-      // reloads and notifies (what `restoreEntity` does).
       await ds.writeLoads([load.toJson()]);
       await repo.refresh();
       await tester.pump(const Duration(seconds: 2));

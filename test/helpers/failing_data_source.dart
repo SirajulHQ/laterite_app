@@ -2,27 +2,10 @@ import 'package:laterite_app/core/data/quarry_data_source.dart';
 import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 
-/// A [QuarryDataSource] that delegates reads to a [LocalDataSource]-backed
-/// [QuarryRepository] for initial seeding, then optionally throws on every
-/// write operation when [shouldFail] is true.
-///
-/// Usage:
-/// ```dart
-/// final failing = FailingDataSource();
-/// final repo = QuarryRepository(failing, canWrite: true);
-/// await repo.init();
-/// failing.shouldFail = true;   // writes now throw
-/// await expectLater(repo.saveExpense(e), throwsA(isA<StateError>()));
-/// expect(repo.expenses, isEmpty); // unchanged
-/// failing.shouldFail = false;  // writes succeed again
-/// ```
+/// A [QuarryDataSource] stub whose writes throw [StateError] when [shouldFail] is true.
 class FailingDataSource implements QuarryDataSource {
-  /// When true, every write / delete / create call throws [StateError].
-  /// Reads always succeed so the repository can be seeded normally.
   bool shouldFail = false;
 
-  // Seed lists — written on success so the repository can be pre-loaded
-  // before writes start failing.
   final List<Map<String, dynamic>> _products = [];
   final List<Map<String, dynamic>> _customers = [];
   final List<Map<String, dynamic>> _trucks = [];

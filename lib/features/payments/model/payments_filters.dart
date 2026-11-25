@@ -2,12 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/enums/enums.dart';
 
-/// Immutable snapshot of the active filters on the Payments page.
-///
-/// A new instance is created each time the user changes a filter; the
-/// [PaymentsPage] state machine calls [PagedListController.reload] and
-/// re-reads the server summary on every change, so the list and the
-/// "Total collected" card are always describing the same filter set.
+/// Active filters on the Payments page.
 @immutable
 class PaymentsFilters {
   const PaymentsFilters({

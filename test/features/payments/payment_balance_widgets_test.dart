@@ -15,13 +15,7 @@ import 'package:laterite_app/features/payments/view/payments_page.dart';
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 
-/// The outstanding balance on the payment form and in the customer picker now
-/// comes from the server (`v_customer_balances`), not from adding up the
-/// repository's in-memory loads and payments.
-///
-/// The way these tests tell the two apart: the balance is held back, made to
-/// fail, or changed behind the repository's back, and the screen has to follow
-/// the data source, not memory.
+/// Tests verifying payment outstanding balances come from the data source.
 void main() {
   const loadingLine = 'Outstanding: —';
   String loaded(double amount) => 'Outstanding: ${Fmt.money(amount)}';
@@ -108,8 +102,6 @@ void main() {
       tester,
     ) async {
       final (repo, ds) = await seeded();
-      // A load written straight to the data source: the server knows about
-      // it, the repository's memory does not (no reload happened).
       await ds.createLoad({
         'id': 'sneaky',
         'customerId': 'c1',
@@ -186,9 +178,6 @@ void main() {
       tester,
     ) async {
       final (repo, _) = await seeded();
-      // The form is opened for an id the server does not know. There is no
-      // such customer in memory either, so no balance card is drawn; the point
-      // is that nothing claims a balance of zero.
       await pumpApp(tester, repo, openFormHome('nobody'));
       await openForm(tester);
       await tester.pumpAndSettle();

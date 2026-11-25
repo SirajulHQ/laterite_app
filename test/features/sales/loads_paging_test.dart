@@ -10,10 +10,6 @@ void main() {
     test(
       'two loads with same timestamp are never skipped or duplicated across page boundary',
       () async {
-        // Seed 22 loads: 20 unique timestamps + 2 sharing the 11th timestamp.
-        // Page size = 20, so the duplicated-timestamp loads straddle the page
-        // boundary (one on page 0, one on page 1). The stable sort (loaded_at
-        // desc, id desc) ensures one appears before the other consistently.
         final (repo, _) = await buildFailingRepository(canWrite: true);
 
         final baseTime = DateTime(2026, 11, 14, 15, 0);
@@ -89,9 +85,6 @@ void main() {
           );
         }
 
-        // Fetch page 0 (limit 20). Data source returns limit+1 (21 rows) for
-        // hasMore detection. The PagedListController keeps only the first 20,
-        // but here we're calling the repo directly, so we get all 21.
         final page0Raw = await repo.fetchLoadsPage(offset: 0, limit: 20);
         expect(page0Raw.length, 21); // 20 + 1 sentinel
         final page0 = page0Raw.take(20).toList();
@@ -113,8 +106,6 @@ void main() {
         expect(allIds.where((id) => id == load11a.id), hasLength(1));
         expect(allIds.where((id) => id == load11b.id), hasLength(1));
 
-        // Verify they are sorted correctly: load11a and load11b should be
-        // adjacent, ordered by id desc.
         final idx11a = allIds.indexOf(load11a.id);
         final idx11b = allIds.indexOf(load11b.id);
         expect(

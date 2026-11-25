@@ -1,9 +1,6 @@
 import '../../../core/enums/enums.dart';
 
 /// A sellable quarry product / quality.
-///
-/// Measurement unit and default rate are configurable per product so the
-/// system matches the quarry's real operation (see product plan §6).
 class Product {
   final String id;
   final String name;

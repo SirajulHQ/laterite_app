@@ -32,9 +32,7 @@ class LoadFormPage extends StatefulWidget {
     : initialCustomerId = null,
       prefill = null;
 
-  /// Opens the form to create a NEW load, prefilled with the details of an
-  /// existing one. No id or challan number is carried over — saving creates a
-  /// fresh record.
+  /// Opens the form to create a new load prefilled from [prefill].
   const LoadFormPage.duplicate(this.prefill, {super.key})
     : initialCustomerId = null,
       editing = null;
@@ -100,8 +98,6 @@ class _LoadFormPageState extends State<LoadFormPage>
       _method = load.paymentMethod;
       // A duplicate is a new trip, so default its date to now.
       _loadedAt = _isEdit ? load.loadedAt : DateTime.now();
-      // Treat the stored total as manual so qty/rate changes don't overwrite an
-      // intentionally-set load price on first edit.
       _manualTotal = (load.quantity * load.rate) != load.totalAmount;
     } else {
       _customerId = widget.initialCustomerId;
@@ -269,8 +265,6 @@ class _LoadFormPageState extends State<LoadFormPage>
       // Offer the delivery challan immediately after saving.
       Navigator.push(
         context,
-        // The row the server just created is passed along so the challan is
-        // up at once; the page re-reads it by id straight away.
         MaterialPageRoute(
           builder: (_) => ChallanPage(loadId: load.id, initial: load),
         ),

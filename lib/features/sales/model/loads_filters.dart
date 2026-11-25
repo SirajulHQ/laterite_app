@@ -2,11 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/enums/enums.dart';
 
-/// Immutable snapshot of the active filters on the Sales History page.
-///
-/// A new instance is created each time the user changes a filter; the
-/// [SalesHistoryPage] state machine calls [PagedListController.reload] on
-/// every change.
+/// Active filters on the Sales History page.
 @immutable
 class LoadsFilters {
   const LoadsFilters({

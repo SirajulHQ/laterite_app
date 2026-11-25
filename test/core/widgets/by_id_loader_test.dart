@@ -10,17 +10,8 @@ import 'package:laterite_app/features/loading/controller/quarry_controller.dart'
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 
-/// [ByIdLoader] on its own, with a record that is just a string in a test
-/// "server", so every rule can be exercised without a real screen:
-///
-///  * the four states (loading, error with Retry, not found with Back, data);
-///  * quiet reloads on repository notifications, once a second at most;
-///  * the latest request wins;
-///  * a page that is closing ignores the notification its own delete causes;
-///  * a record deleted elsewhere flips to not found, without a toast.
+/// Widget tests for [ByIdLoader].
 void main() {
-  /// A stand-in for the server: the record's current value (null = gone), what
-  /// the next reads do, and how often it was read.
   late _Server server;
   late QuarryRepository repo;
   late FlakyReadDataSource ds;
@@ -312,8 +303,6 @@ void main() {
       await tester.pumpAndSettle();
       final before = builds;
 
-      // Same answer on a reload: nothing is rebuilt by the loader itself. (The
-      // refresh's own notification also rebuilds dependents of the scope once.)
       await repo.refresh();
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
@@ -345,8 +334,6 @@ void main() {
       await open(tester);
       await tester.pumpAndSettle();
 
-      // Read 2 is slow and will answer with what the record is NOW (v2); read
-      // 3 starts later, is fast, and answers v3.
       server.value = 'v2';
       server.latency = (n) => n == 2 ? const Duration(seconds: 3) : null;
       await repo.refresh();
@@ -388,8 +375,6 @@ void main() {
       await tester.pumpAndSettle();
       final reads = server.reads;
 
-      // The delete: the record is gone, the repository notifies, and the page
-      // takes a while to actually pop (as when the pop waits on something).
       final closing = handle.closeAfter(() async {
         server.value = null;
         await repo.refresh(); // the notification the delete causes
@@ -522,8 +507,6 @@ class _Server {
     if (fail) throw StateError('simulated server outage');
     final g = gate;
     if (g != null) await g.future;
-    // The answer is worked out when the read STARTS, so a slow reply describes
-    // the record as it was then, which is exactly what a stale reply is.
     final answer = value;
     final delay = latency?.call(call);
     if (delay != null) await Future<void>.delayed(delay);

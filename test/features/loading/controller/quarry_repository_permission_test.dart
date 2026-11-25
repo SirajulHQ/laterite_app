@@ -122,11 +122,6 @@ void main() {
   });
 
   test('canWrite defaults to false (fail closed) when not specified', () async {
-    // buildTestRepository's own `canWrite` parameter defaults to false too,
-    // but it is passed through explicitly to QuarryRepository's constructor
-    // either way — this exercises that a repository built with no explicit
-    // value at all (mirroring a caller that forgets to pass one) still
-    // blocks writes rather than silently allowing them.
     final repo = await buildTestRepository();
     expect(repo.canWrite, isFalse);
     await expectLater(

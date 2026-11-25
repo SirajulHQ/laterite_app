@@ -1,13 +1,6 @@
 import '../../../core/enums/enums.dart';
 
-/// Central operational record: a single truck loading event at the quarry.
-///
-/// Design principles (from product plan):
-/// * A truck is NOT a sale – one truck can make many trips.
-/// * The actual [rate] used at the time of sale is stored here so future
-///   price changes do NOT alter historical records.
-/// * [paymentStatus] tracks whether payment was collected at the time of
-///   loading; actual money received is tracked separately via [Payment].
+/// A single truck loading event at the quarry.
 class LoadEntry {
   final String id;
   final String customerId;

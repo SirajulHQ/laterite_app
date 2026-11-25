@@ -14,10 +14,7 @@ import '../../loading/controller/repository_provider.dart';
 import '../model/labour.dart';
 import 'labour_form_page.dart';
 
-/// Read-only detail view for a single labour: pay summary plus salary history.
-///
-/// Reached by tapping a labour tile. Editing the labour's details and
-/// recording a salary payment are both launched from here.
+/// Detail view for a single labour with pay summary and salary history.
 class LabourDetailPage extends StatelessWidget {
   const LabourDetailPage({super.key, required this.labourId});
 
@@ -29,8 +26,6 @@ class LabourDetailPage extends StatelessWidget {
     final canWrite = Permissions.of(context).canWrite;
     final labour = repo.labourById(labourId);
 
-    // The labour may have been deleted (e.g. from the edit page). Pop back
-    // gracefully instead of rendering a broken screen.
     if (labour == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Labour')),
@@ -240,11 +235,6 @@ class _PaymentRow extends StatelessWidget {
                   context,
                 ).deleteLabourPayment(labourId, payment.id);
               } catch (error) {
-                // A mirrored (expense-derived) salary payment is refused
-                // here by design — the server's message tells the owner to
-                // delete the expense instead, and this is the only place
-                // that message can reach them, since this delete has no
-                // form to keep open on failure.
                 if (context.mounted) {
                   ToastificationHelper.showError(
                     context,

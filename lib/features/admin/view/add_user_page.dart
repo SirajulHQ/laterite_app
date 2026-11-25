@@ -11,12 +11,7 @@ import '../controller/admin_api.dart';
 import '../utils/admin_validators.dart';
 import 'credentials_dialog.dart';
 
-/// Adds a superuser or a read-only user to a quarry. `admin` is never an
-/// option here — the role chip list only ever offers the two quarry roles,
-/// the same restriction `create-user` itself enforces server-side.
-///
-/// On a server error (most commonly a duplicate phone) the form stays open
-/// with everything typed still in place.
+/// Adds a superuser or read-only user to a quarry.
 class AddUserPage extends StatefulWidget {
   const AddUserPage({super.key, required this.quarryId});
 
@@ -29,7 +24,6 @@ class AddUserPage extends StatefulWidget {
 class _AddUserPageState extends State<AddUserPage>
     with AdminOnlyGuard<AddUserPage> {
   final _formKey = GlobalKey<FormState>();
-  // Lazy on purpose — see QuarryFormPage's identical field for why.
   late final AdminApi _api = AdminApi(Supabase.instance.client);
 
   final _name = TextEditingController();

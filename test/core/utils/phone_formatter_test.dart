@@ -3,9 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:laterite_app/core/utils/formatters.dart';
 
-// Helper: simulates a TextInputFormatter being applied.
-// [old] is the text before the edit; [next] is the raw text after (what
-// the OS or paste would put in without the formatter).
 TextEditingValue _apply(String old, String next, {int? cursor}) {
   final oldValue = TextEditingValue(
     text: old,
@@ -51,8 +48,6 @@ void main() {
     });
 
     test('deleting from the middle works', () {
-      // Simulate the user deleting the '5' at position 4 from "98765432"
-      // → "9876432"
       final result = _apply('98765432', '9876432', cursor: 4);
       expect(result.text, '9876432');
     });

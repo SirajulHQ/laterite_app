@@ -1,8 +1,4 @@
 /// A buyer / customer profile.
-///
-/// [openingBalance] is what the customer already owed when first added. The
-/// running outstanding balance is derived at runtime from loads + payments,
-/// not stored here, so history stays consistent (see product plan §4).
 class Customer {
   final String id;
   final String name;

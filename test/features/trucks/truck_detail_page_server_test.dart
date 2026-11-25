@@ -12,11 +12,7 @@ import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 import '../../helpers/load_seed.dart';
 
-/// The truck screen's header numbers come from the server's per-truck stats and
-/// its load history is a server-paged list filtered to this truck.
-///
-/// Load `i` of a truck is worth `1000 + i` and is newer than load `i - 1`, so
-/// the amounts on screen identify the loads and their order.
+/// Tests verifying truck detail stats and load history are server-backed.
 void main() {
   const end = '— end of list —';
   const moreFailed = 'Could not load more';
@@ -65,9 +61,7 @@ void main() {
     }
   }
 
-  /// The amounts of the load tiles from the top to the bottom of the page, in
-  /// order, each once. The page is a lazy list and scales with the screen, so
-  /// this walks it in half-screen steps and collects what it meets.
+  /// Collects load tile amounts from top to bottom.
   Future<List<String>> shownAmounts(
     WidgetTester tester,
     Iterable<double> known,
@@ -116,8 +110,6 @@ void main() {
     testWidgets('equals the server stats, not the rows on screen', (
       tester,
     ) async {
-      // 25 loads: the first page holds 20, so a header summed from loaded
-      // rows would say 20 loads and a smaller total.
       final (repo, ds) = await seeded(t1: 25);
       await pumpDetail(tester, repo);
       await tester.pumpAndSettle();
@@ -252,8 +244,6 @@ void main() {
         final shown = await shownAmounts(tester, amounts(total));
         expect(shown, newestFirst(total));
         expect(shown.toSet(), hasLength(total), reason: 'no duplicates');
-        // Exactly 20 needs one read (the 21st row never arrives); 21 and 22
-        // need a second page.
         expect(ds.loadsPageCalls, total == 20 ? 1 : 2);
       });
     }

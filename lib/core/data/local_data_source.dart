@@ -4,18 +4,7 @@ import '../../features/trucks/model/truck_stats.dart';
 import 'local_store.dart';
 import 'quarry_data_source.dart';
 
-/// Offline-first [QuarryDataSource] backed by [LocalStore]
-/// (`shared_preferences`). This is the app's dev/demo data source — selected
-/// only via `--dart-define=DATA_SOURCE=local` — and preserves the exact
-/// storage keys and behaviour the repository used before the seam was
-/// introduced, so existing on-device data keeps working unchanged.
-///
-/// There is no server here, so the server-authoritative operations
-/// ([createLoad], [recordPayment], [softDelete], ...) simply perform the
-/// equivalent local computation/removal directly — there is nothing to defer
-/// to. In particular [fetchLoad] is where this source does the "sum the
-/// linked payments, decide paid/partial/credit" computation that a remote
-/// source gets for free from the database; see its doc comment.
+/// Local [QuarryDataSource] backed by [LocalStore] (`DATA_SOURCE=local`).
 class LocalDataSource implements QuarryDataSource {
   LocalDataSource(this._store);
 
@@ -119,10 +108,6 @@ class LocalDataSource implements QuarryDataSource {
     loads.insert(0, created);
     await writeLoads(loads);
 
-    // Mirrors what the server's `create_load` RPC does in the same
-    // transaction: money collected at loading becomes a real payment row, so
-    // both data sources behave identically from the repository's point of
-    // view (it refetches payments afterwards rather than fabricate one).
     final paidAmount = (created['paidAmount'] as num?)?.toDouble() ?? 0;
     final method = created['paymentMethod'] as String? ?? 'cash';
     if (paidAmount > 0 && method != 'credit') {
@@ -151,11 +136,6 @@ class LocalDataSource implements QuarryDataSource {
     return input;
   }
 
-  /// Local storage has no trigger to keep a load's payment snapshot in sync,
-  /// so this is where that computation now lives — the exact arithmetic
-  /// `QuarryRepository._syncLoadPaymentState` used to do, relocated here so a
-  /// remote source can instead just re-read the already-synced server row.
-  /// Matches [LoadEntry]/[Payment]'s `toJson()` field names (camelCase).
   @override
   Future<Map<String, dynamic>?> fetchLoad(String id) async {
     final loads = await readLoads();
@@ -240,12 +220,7 @@ class LocalDataSource implements QuarryDataSource {
     await writeLabour(labourList);
   }
 
-  // ── Phase 3B: recently deleted, restore, audit log ──────────────────────
-  //
-  // Local storage's own [softDelete] (below) is a real, immediate removal —
-  // there is no `deleted_at`/retention concept to read back, and nothing was
-  // ever audit-logged. These three mirror that: nothing to show, nothing to
-  // restore.
+  // ── Recently deleted, restore, audit log ───────────────────────────────
 
   @override
   Future<List<Map<String, dynamic>>> recentlyDeleted() async => const [];
@@ -266,10 +241,6 @@ class LocalDataSource implements QuarryDataSource {
     String? actorId,
   }) async => const [];
 
-  /// Local storage has no audit trail and no cascading foreign keys, so this
-  /// performs the real removal directly — including, for a load, dropping its
-  /// linked payments, which is what `QuarryRepository.deleteLoad` relied on
-  /// before this moved here.
   @override
   Future<void> softDelete(QuarryCollection collection, String id) async {
     switch (collection) {
@@ -307,7 +278,7 @@ class LocalDataSource implements QuarryDataSource {
     }
   }
 
-  // ── Phase 5F: local aggregate reads (compute from stored data) ───────────
+  // ── Local aggregate reads ──────────────────────────────────────────────
 
   /// True if a stored timestamp's date (in local time) matches [isoDay].
   bool _dayMatches(dynamic ts, DateTime day) {
@@ -466,8 +437,6 @@ class LocalDataSource implements QuarryDataSource {
     final totalLoads = loads.length;
     final totalSales = loads.fold(0.0, (s, l) => s + _num(l['totalAmount']));
 
-    // Customers owing more than 0.5: the same rule as `overdue_customers` in
-    // quarry_dashboard() (migration 0026).
     var overdueCustomers = 0;
     for (final c in customers) {
       final billed = loads
@@ -542,8 +511,6 @@ class LocalDataSource implements QuarryDataSource {
     if (paymentStatus != null) {
       rows = rows.where((l) => l['paymentStatus'] == paymentStatus).toList();
     }
-    // Day range -> half-open window, the same [start of day, start of next
-    // day) semantics the Supabase source applies to loaded_at.
     final from = _dayStart(dateFrom);
     final toExclusive = _dayEndExclusive(dateTo);
     if (from != null) {
@@ -623,8 +590,6 @@ class LocalDataSource implements QuarryDataSource {
     String? searchQuery,
     List<String>? searchCustomerIds,
   }) async {
-    // Deliberately the same [_filteredPayments] the page read uses, so the
-    // total and the list can never describe different row sets.
     final rows = _filteredPayments(
       await readPayments(),
       customerId: customerId,
@@ -676,9 +641,6 @@ class LocalDataSource implements QuarryDataSource {
     DateTime? dateTo,
     String? searchQuery,
   }) async {
-    // Deliberately the same [_filteredExpenses] the page read uses, so the
-    // total and the list can never describe different row sets. The total is
-    // `amount`, the stored resolved total (quantity x rate for Padhaar).
     final rows = _filteredExpenses(
       await readExpenses(),
       category: category,
@@ -701,9 +663,6 @@ class LocalDataSource implements QuarryDataSource {
     DateTime? dateFrom,
     DateTime? dateTo,
   }) async {
-    // The whole ledger, ordered, with each entry's running balance — computed
-    // BEFORE any filter, exactly as customer_ledger() does on the server, so a
-    // filtered row keeps its real balance.
     var rows = await _fullCustomerLedger(customerId);
 
     if (type != null) {
@@ -734,12 +693,8 @@ class LocalDataSource implements QuarryDataSource {
     return {...row, 'opening_balance': _num(customer['openingBalance'])};
   }
 
-  // ── Batch F step 7: reads that replace the full in-memory lists ──────────
-
   @override
   Future<List<TruckStats>> readTruckStats() async {
-    // Same shape as `v_truck_stats`: one entry per truck that has at least one
-    // load, none for a truck with no loads.
     final byTruck = <String, List<Map<String, dynamic>>>{};
     for (final l in await readLoads()) {
       final truckId = l['truckId'] as String?;
@@ -816,9 +771,6 @@ class LocalDataSource implements QuarryDataSource {
       DateTime.tryParse(row['entryAt'] as String? ?? '') ??
       DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// One customer's loads and payments merged newest-first — `entryAt desc`,
-  /// then [kLedgerTypeRank], then `id desc` — each with `balanceAfter`.
-  /// Mirrors `customer_ledger()` (migration 0024) row for row.
   Future<List<Map<String, dynamic>>> _fullCustomerLedger(
     String customerId,
   ) async {
@@ -884,8 +836,6 @@ class LocalDataSource implements QuarryDataSource {
       return (b['entryId'] as String).compareTo(a['entryId'] as String);
     });
 
-    // Running balance: walk from the oldest entry (the end of the list) to the
-    // newest, so the first row ends up holding the customer's full balance.
     var balance = _num(customer['openingBalance']);
     for (var i = entries.length - 1; i >= 0; i--) {
       final e = entries[i];
@@ -897,9 +847,6 @@ class LocalDataSource implements QuarryDataSource {
     return entries;
   }
 
-  /// Every expenses filter in one place: the paged read and the summary both
-  /// go through this, mirroring the single WHERE clause shared by the
-  /// PostgREST query and `expenses_summary()` on the server.
   List<Map<String, dynamic>> _filteredExpenses(
     List<Map<String, dynamic>> source, {
     String? category,
@@ -938,9 +885,6 @@ class LocalDataSource implements QuarryDataSource {
     return rows;
   }
 
-  /// Every payments filter in one place: the paged read and the summary both
-  /// go through this, mirroring the single WHERE clause shared by the
-  /// PostgREST query and `payments_summary()` on the server.
   List<Map<String, dynamic>> _filteredPayments(
     List<Map<String, dynamic>> source, {
     String? customerId,

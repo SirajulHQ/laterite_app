@@ -11,10 +11,7 @@ class ThemeController {
 
   SharedPreferences? _prefs;
 
-  /// Current theme mode. Listen to this to rebuild on change.
-  ///
-  /// Defaults to [ThemeMode.light]; the user can switch to dark from the
-  /// Appearance selector in the More tab.
+  /// Current theme mode.
   final ValueNotifier<ThemeMode> mode = ValueNotifier<ThemeMode>(
     ThemeMode.light,
   );
@@ -45,8 +42,6 @@ class ThemeController {
   }
 
   ThemeMode _decode(String? value) {
-    // Only light / dark are offered in the UI. Anything else (including a
-    // previously-saved "system") falls back to light.
     return value == 'dark' ? ThemeMode.dark : ThemeMode.light;
   }
 }

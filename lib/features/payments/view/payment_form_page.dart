@@ -37,15 +37,8 @@ class _PaymentFormPageState extends State<PaymentFormPage>
   final DateTime _paidAt = DateTime.now();
   bool _submitting = false;
 
-  /// The customer's outstanding balance, read from the server
-  /// (`v_customer_balances`). Null until it arrives or if it could not be
-  /// read; [_balanceFailed] tells those two apart. Nothing in this form
-  /// depends on it: saving only needs an amount above zero.
   double? _outstanding;
   bool _balanceFailed = false;
-
-  /// Bumped by every [_loadBalance]; a reply whose number is no longer the
-  /// latest (a retry started meanwhile) is discarded.
   int _balanceSeq = 0;
 
   @override

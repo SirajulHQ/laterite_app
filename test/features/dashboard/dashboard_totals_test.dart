@@ -62,8 +62,6 @@ Labour _labour(
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 void main() {
-  // Parity test: LocalDataSource.readDashboardTotals must agree with the
-  // in-memory QuarryRepository computed values on the same seeded data.
   group('quarry_dashboard() parity — LocalDataSource vs in-memory repo', () {
     test('totals match in-memory calculations on seeded data', () async {
       final (repo, ds) = await buildFailingRepository(canWrite: true);
@@ -254,8 +252,6 @@ void main() {
     });
 
     test('soft-deleted loads are excluded from totals', () async {
-      // Uses _load helper (pre-built fixture) to seed a load directly into
-      // the data source, then deletes it and asserts it disappears from totals.
       final (repo, ds) = await buildFailingRepository(canWrite: true);
       await repo.saveCustomer(_customer('c1'));
 
@@ -276,8 +272,6 @@ void main() {
       );
       expect(repo.loads, hasLength(1));
 
-      // A _load fixture with the same id as the created load — used to build
-      // an in-memory reference for assertion only.
       final createdLoad = repo.loads.first;
       final fixture = _load(createdLoad.id, 'c1', 500);
       expect(fixture.totalAmount, 500); // confirms the helper is correct
@@ -318,8 +312,6 @@ void main() {
         paidAmount: 0,
       );
 
-      // Record a payment, then delete it. Use _payment helper to build a
-      // reference fixture confirming the helper produces the right shape.
       final paymentFixture = _payment('ref1', 'c1', 200);
       expect(paymentFixture.amount, 200); // confirms helper is correct
 

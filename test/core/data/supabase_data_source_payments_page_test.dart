@@ -3,17 +3,7 @@ import 'package:laterite_app/core/data/supabase_mapper.dart';
 import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/features/payments/model/payment.dart';
 
-/// Parsing side of `SupabaseDataSource.readPaymentsPage`.
-///
-/// The paged read hands every row to [SupabaseRowMapper.paymentFromRow] and
-/// then to [Payment.fromJson], so feeding the mapper a row in the exact shape
-/// PostgREST returns for `public.payments` (snake_case, nullable text columns,
-/// a `timestamptz` with a UTC offset, plus the tenant/audit columns the mapper
-/// is expected to ignore) covers the whole conversion.
-///
-/// This is the payments twin of supabase_data_source_loads_page_test.dart,
-/// which exists because the loads page once returned snake_case keys straight
-/// to a model expecting camelCase and blew up with a cast error on the phone.
+/// Row-mapping tests for [SupabaseRowMapper.paymentFromRow].
 void main() {
   group('SupabaseRowMapper.paymentFromRow', () {
     test('maps a real snake_case PostgREST row for Payment.fromJson', () {
@@ -44,8 +34,6 @@ void main() {
       expect(mapped['reference'], 'UPI-88213');
       expect(mapped['notes'], 'Advance against Tuesday load');
 
-      // paid_at comes back as UTC and is handed on as local time, the shape
-      // every Dart model in this app parses.
       expect(mapped['paidAt'], isA<String>());
       expect(
         DateTime.parse(mapped['paidAt'] as String).isUtc,
@@ -66,8 +54,6 @@ void main() {
     });
 
     test('a general balance payment keeps an empty loadId, not null', () {
-      // load_id null is the "money against the customer balance, not a
-      // specific load" case; Payment models that as an empty string.
       final fakeRow = <String, dynamic>{
         'id': 'pay-999',
         'customer_id': 'cust-999',
@@ -93,8 +79,6 @@ void main() {
     });
 
     test('every payment_method value round-trips', () {
-      // The Postgres enum public.payment_method holds exactly these five
-      // labels (migration 0001), so each has to parse back to its Dart twin.
       for (final method in PaymentMethod.values) {
         final mapped = SupabaseRowMapper.paymentFromRow(<String, dynamic>{
           'id': 'pay-${method.name}',
@@ -111,8 +95,6 @@ void main() {
     });
 
     test('an amount sent as an int still parses as a double', () {
-      // numeric(14,2) can arrive as either 1000 or 1000.0 depending on the
-      // value; Payment.amount is a double either way.
       final mapped = SupabaseRowMapper.paymentFromRow(<String, dynamic>{
         'id': 'pay-int',
         'customer_id': 'cust-1',

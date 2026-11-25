@@ -16,16 +16,7 @@ import '../../loading/model/load_entry.dart';
 import '../../loading/view/load_form_page.dart';
 import '../../sales/view/sales_history_page.dart';
 
-/// Owner's at-a-glance view of the day (product plan §2).
-///
-/// Every figure on this page comes from the server, none from the
-/// repository's in-memory lists: KPIs, product split, collections, outstanding
-/// balance, the overdue-customer count and the 7-day sales trend from
-/// server-side views/RPCs (v_daily_summary, v_product_daily_breakdown,
-/// sales_trend, quarry_dashboard), and the six most recent loads from a
-/// one-page loads read (newest first). All of them are fetched together by
-/// [_DashboardPageState._loadData], so they share one latest-request-wins
-/// guard and one failure path.
+/// Owner's daily dashboard overview.
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key, this.onSeeAll});
 
@@ -36,34 +27,20 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DashboardPageState extends State<DashboardPage> {
-  /// How long a burst of repository notifications is gathered into one reload.
-  /// A single save can notify several times in a row; the dashboard needs to
-  /// refetch once, not once per notification.
   static const _repoChangeWindow = Duration(seconds: 1);
 
   Map<String, dynamic>? _summary;
   List<Map<String, dynamic>> _productBreakdown = const [];
   List<MapEntry<DateTime, double>> _trend = const [];
   Map<String, dynamic>? _totals;
-
-  /// Customers owing more than 0.5, from `quarry_dashboard().overdue_customers`.
   int _overdueCustomers = 0;
-
-  /// The six newest loads, from the server.
   List<LoadEntry> _recent = const [];
   String? _error;
   bool _loading = false;
-
-  /// Bumped by every [_loadData]; a reply whose number is no longer the latest
-  /// is stale and is discarded.
   int _requestSeq = 0;
 
-  /// How many recent loads the dashboard lists.
   static const _recentLoadCount = 6;
 
-  /// The repository this page listens to. The page is a tab and stays alive
-  /// under every other screen, so a load, payment or restore made elsewhere
-  /// reaches it only as a repository notification.
   QuarryRepository? _repository;
   late final Coalescer _reloadOnChange = Coalescer(
     window: _repoChangeWindow,
@@ -73,10 +50,6 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Reading (not depending) on purpose: this runs again for every repository
-    // notification because build() depends on the scope, and a notification is
-    // handled by the listener below, through the coalescer. Only the first
-    // call, or a different repository (a new session), loads straight away.
     final repo = RepositoryScope.read(context);
     if (!identical(repo, _repository)) {
       _repository?.removeListener(_onRepositoryChanged);
@@ -87,8 +60,6 @@ class _DashboardPageState extends State<DashboardPage> {
 
   void _onRepositoryChanged() => _reloadOnChange.trigger();
 
-  /// The reload that follows a repository change: nobody asked for it, so a
-  /// failure keeps the figures on screen and says nothing.
   void _reloadQuietly() {
     if (!mounted) return;
     _loadData();
@@ -101,14 +72,6 @@ class _DashboardPageState extends State<DashboardPage> {
     super.dispose();
   }
 
-  /// Loads every dashboard figure. Returns the error if it failed (null on
-  /// success, or if a newer request has taken over), so a pull-to-refresh can
-  /// tell the user, while the quiet reloads that follow every repository
-  /// change ignore it. Figures already on screen are kept when a reload fails.
-  ///
-  /// The latest request wins: a call while one is running is NOT dropped (that
-  /// used to leave the dashboard on figures from before a change). It starts at
-  /// once, and the older reply is thrown away when it arrives.
   Future<Object?> _loadData() async {
     final seq = ++_requestSeq;
     setState(() {
@@ -123,13 +86,9 @@ class _DashboardPageState extends State<DashboardPage> {
         repo.fetchProductBreakdown(today),
         repo.fetchSalesTrend(7),
         repo.fetchDashboardTotals(),
-        // One page of the newest loads. The read returns up to limit + 1 rows
-        // (for end-of-list detection elsewhere); only the first six are shown.
         repo.fetchLoadsPage(offset: 0, limit: _recentLoadCount),
       ]);
       final totals = results[3] as Map<String, dynamic>;
-      // Throws if the server did not send it, which fails this whole reload
-      // (figures already on screen stay) instead of showing "0 customers".
       final overdue = QuarryRepository.overdueCustomersOf(totals);
       if (!mounted || seq != _requestSeq) return null;
       setState(() {

@@ -8,17 +8,7 @@ import 'package:laterite_app/features/payments/model/payment.dart';
 
 import '../../helpers/fake_data_source.dart';
 
-/// Payments pagination and server-side filtering (Batch F step 3a).
-///
-/// These run against the real [QuarryRepository] over a LocalDataSource, so
-/// they exercise the production filter/sort/page code path rather than a
-/// second implementation written for the test. The Supabase source applies the
-/// same predicates (and its `payments_summary()` twin is proved against real
-/// Postgres in scripts/test-security.mjs).
-///
-/// The invariant worth protecting here: a filter describes *every* payment, not
-/// just the ones already loaded, and the summary always describes exactly the
-/// same rows as the list.
+/// Tests for payments pagination, server-side filtering, and summary parity.
 void main() {
   Future<QuarryRepository> newRepo() => buildTestRepository(canWrite: true);
 
@@ -46,9 +36,6 @@ void main() {
         Customer(id: id, name: name, createdAt: DateTime(2026, 1, 1)),
       );
 
-  /// Walks every page the way the UI does — limit+1 per read, keep the first
-  /// [kPageSize], stop when the sentinel row is missing — and returns the rows
-  /// in order.
   Future<List<Payment>> walkAllPages(
     QuarryRepository repo, {
     String? customerId,
@@ -89,8 +76,6 @@ void main() {
         final repo = await newRepo();
         final base = DateTime(2026, 11, 14, 15, 0);
 
-        // 10 unique timestamps, then two that share the 11th, then 10 more:
-        // 22 rows, so the shared pair straddles the page-20 boundary.
         for (var i = 0; i < 10; i++) {
           await addPayment(
             repo,
@@ -190,8 +175,6 @@ void main() {
       () async {
         final repo = await newRepo();
 
-        // 25 upi payments for one customer — more than one page — plus noise
-        // that the filter must exclude.
         var expectedAmount = 0.0;
         for (var i = 0; i < 25; i++) {
           final amount = 100.0 + i;
@@ -237,8 +220,6 @@ void main() {
         expect((summary['total_amount'] as num).toDouble(), walkedAmount);
         expect((summary['total_amount'] as num).toDouble(), expectedAmount);
 
-        // And the first page alone is *not* the total — which is the whole
-        // reason the card reads the server instead of the loaded rows.
         final firstPage = await repo.fetchPaymentsPage(
           offset: 0,
           limit: kPageSize,
@@ -282,8 +263,6 @@ void main() {
       () async {
         final repo = await newRepo();
 
-        // 24 cash payments, newest first, then one cheque payment older than
-        // all of them — unfiltered it would sit on page 1.
         for (var i = 0; i < 24; i++) {
           await addPayment(
             repo,
@@ -443,16 +422,11 @@ void main() {
     test(
       'the customer-id list is capped, identically for the list and the total',
       () async {
-        // The cap stops a one-letter query building an unbounded request URL.
-        // What matters is that when it bites, the list and the summary still
-        // agree — they are resolved by the same code.
         final repo = await newRepo();
         for (var i = 1; i <= QuarryRepository.maxSearchCustomerIds + 5; i++) {
           final n = i.toString().padLeft(3, '0');
           await addCustomer(repo, 'cust-$n', 'Capped Customer $n');
         }
-        // One payment for the first customer (inside the cap) and one for the
-        // last (sorted past it).
         await addPayment(
           repo,
           id: 'inside-cap',

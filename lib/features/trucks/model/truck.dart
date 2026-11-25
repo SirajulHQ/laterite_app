@@ -1,8 +1,4 @@
 /// A reusable truck / vehicle record.
-///
-/// Driver details live on the truck for convenience (most quarries assign a
-/// regular driver to each truck). During loading the driver is pre-filled but
-/// can be overridden on the individual load.
 class Truck {
   final String id;
   final String number; // registration plate

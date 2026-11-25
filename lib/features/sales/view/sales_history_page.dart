@@ -20,11 +20,6 @@ import '../model/loads_filters.dart';
 import 'load_detail_page.dart';
 
 /// Paginated, server-filtered history of every load / sale.
-///
-/// Pages of [kPageSize] loads are fetched from the server in newest-first
-/// order (loaded_at desc, id desc). Filters are applied server-side. After
-/// any write (save/edit/delete/restore) the controller reloads from the top
-/// so the list always reflects confirmed server state.
 class SalesHistoryPage extends StatefulWidget {
   const SalesHistoryPage({super.key});
 
@@ -33,13 +28,7 @@ class SalesHistoryPage extends StatefulWidget {
 }
 
 class _SalesHistoryPageState extends State<SalesHistoryPage> {
-  /// How long the search field waits after the last keystroke before it
-  /// reloads, so a typist triggers one request, not one per letter.
   static const _searchDebounceDelay = Duration(milliseconds: 300);
-
-  /// A save usually notifies the repository more than once in quick
-  /// succession (the write, then a re-read of its payments). Everything inside
-  /// this window collapses into ONE background refresh.
   static const _repoChangeWindow = Duration(seconds: 1);
 
   late PagedListController<LoadEntry> _controller;
@@ -47,28 +36,16 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
   final _scrollController = ScrollController();
   Timer? _searchDebounce;
 
-  /// This page is a tab, so it stays alive underneath every other screen. A
-  /// load, payment or restore made anywhere else would leave it stale, and the
-  /// screen that made the change cannot reach back here to say so. So the page
-  /// listens to the repository (which notifies after every write and restore)
-  /// and refreshes itself quietly, see [_onRepositoryChanged].
   QuarryRepository? _repository;
   late final Coalescer _backgroundRefresh = Coalescer(
     window: _repoChangeWindow,
     onFire: _runBackgroundRefresh,
   );
-
-  /// [PagedListController.generation] as of the latest repository change. If
-  /// the generation has moved by the time the coalescing window closes, a
-  /// [PagedListController.loadFirst] started after the change and already read
-  /// the new data, so there is nothing left to refresh.
   int _generationAtLastChange = 0;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Build the controller once — the fetch fn captures the repo reference
-    // so it always uses the current session.
     if (!_controllerInitialised) {
       _controllerInitialised = true;
       _controller = _buildController();
@@ -86,11 +63,6 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
       idOf: (l) => l.id,
       fetch: ({required int offset, required int limit}) async {
         final f = _filters;
-        // Resolve text search against in-memory master data.
-        // For a text query we try to match against customer names, truck
-        // numbers, and product names. If a match is found we pass the id as a
-        // server-side filter. Challan/driver search is passed directly to the
-        // server (ILIKE on challan_number/driver_name).
         String? resolvedCustomer = f.customerId;
         String? resolvedProduct = f.productId;
         final queryText = f.searchQuery.trim();
@@ -151,8 +123,6 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
   void _applyFilters(LoadsFilters filters) {
     if (filters == _filters) return;
     setState(() => _filters = filters);
-    // Supersedes any load still in flight (see PagedListController), so the
-    // list always ends up matching the filters on screen.
     _controller.loadFirst();
   }
 
@@ -164,9 +134,6 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
     });
   }
 
-  /// The repository changed (a load, payment, expense or restore was saved
-  /// somewhere). Start, or join, a coalescing window; one background refresh
-  /// follows when it closes.
   void _onRepositoryChanged() {
     _generationAtLastChange = _controller.generation;
     _backgroundRefresh.trigger();
@@ -174,22 +141,13 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
 
   void _runBackgroundRefresh() {
     if (!mounted) return;
-
-    // A loadFirst started after the change, so it already read the new data
-    // (this is the "skip while a user-driven load is running" case).
     if (_controller.generation != _generationAtLastChange) return;
 
-    // A page load that began BEFORE the change is still running (a scroll to
-    // the next page, say). It may not include the change, and a refresh now
-    // would knock it aside, so wait for it and look again: still one refresh.
     if (_controller.isLoading) {
       _backgroundRefresh.trigger();
       return;
     }
 
-    // Quiet by design: no spinner, no toast, and the list stays as it is if
-    // this fails. It reads only; it never writes to the repository, so it
-    // cannot cause another notification and cannot trigger itself.
     unawaited(_controller.refresh().catchError((Object _) {}));
   }
 
@@ -465,8 +423,6 @@ class _BottomRow extends StatelessWidget {
         ),
       );
     }
-    // hasMore but not loading and no error — invisible spacer (scroll will
-    // trigger loadMore via the NotificationListener).
     return const SizedBox.shrink();
   }
 }
@@ -569,10 +525,7 @@ class _LoadsFilterSheet extends StatefulWidget {
 
   final LoadsFilters current;
 
-  /// Typed on purpose. Held as `dynamic`, the dropdown builders below lose
-  /// their element type and throw a _TypeError when the sheet is built
-  /// (a dropdown item of type Object is not a subtype of the String? one the
-  /// dropdown expects), which shows as a blank grey sheet in a release build.
+  /// Typed explicitly so dropdown builders preserve String? item types.
   final QuarryRepository repository;
 
   @override
@@ -806,18 +759,10 @@ class _LoadsFilterSheetState extends State<_LoadsFilterSheet> {
 // ── LoadListTile (reusable, used in history and dashboard) ───────────────────
 
 /// Reusable list tile for a load.
-///
-/// [onMutated] is called after a successful save/edit/delete so the parent
-/// paged list can reload from the top. It is optional so the dashboard can
-/// use the tile without pagination.
 class LoadListTile extends StatelessWidget {
   const LoadListTile({super.key, required this.load, this.onMutated});
 
   final LoadEntry load;
-
-  /// Called after a successful write that changes this load. When present,
-  /// navigating to [LoadDetailPage] passes this callback so deletes/edits
-  /// from the detail view trigger a reload of the parent list.
   final VoidCallback? onMutated;
 
   @override

@@ -72,10 +72,6 @@ void main() {
     });
 
     test('role "admin" parses as AppRole.admin rather than being rejected', () {
-      // list-users never actually returns one (admins have no quarry), but
-      // the parser itself should not special-case it away — a value this
-      // function doesn't expect should still parse honestly, not silently
-      // degrade to something else.
       final user = AdminUser.fromJson({'role': 'admin'});
       expect(user.role, AppRole.admin);
     });

@@ -20,12 +20,6 @@ import 'features/splash/view/splash_page.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Supabase holds the only identity source the app has — there is no
-  // separate offline login. `DATA_SOURCE=local` only changes which
-  // `QuarryDataSource` a session's data comes from (see [_buildDataSource]);
-  // signing in is always real. So the two Supabase values are required
-  // unconditionally, and a project that is missing them must say so loudly
-  // rather than quietly run with no backend at all.
   if (!SupabaseConfig.isConfigured) {
     runApp(const _ConfigurationErrorApp());
     return;
@@ -34,30 +28,17 @@ Future<void> main() async {
   await Supabase.initialize(
     url: SupabaseConfig.url,
     publishableKey: SupabaseConfig.publishableKey,
-    // The session (and PKCE verifiers) go to the platform keychain/keystore,
-    // never to shared_preferences — see SecureSessionStorage's doc comment.
     authOptions: FlutterAuthClientOptions(localStorage: SecureSessionStorage()),
   );
 
   final authController = AuthController(Supabase.instance.client);
-  // Re-verifies any session Supabase just restored against the user's own
-  // `profiles` row (role, quarry, is_active) before trusting it for anything
-  // — see AuthController.restoreSession.
   await authController.restoreSession();
 
-  // One shared LocalDataSource instance for the whole run when
-  // `DATA_SOURCE=local` is passed. It is a thin, stateless wrapper over
-  // shared_preferences with no per-user data of its own (unlike
-  // QuarryRepository), so reusing it across sign-ins is safe — nothing about
-  // it is session-scoped.
   LocalDataSource? sharedLocalDataSource;
   if (SupabaseConfig.useLocalDataSource) {
     sharedLocalDataSource = LocalDataSource(await LocalStore.create());
   }
 
-  // Restore the saved theme preference (defaults to "follow system"). This
-  // is the one thing a session is allowed to leave in shared_preferences —
-  // everything else about a session lives in secure storage or in memory.
   await ThemeController.instance.load();
 
   runApp(
@@ -65,8 +46,6 @@ Future<void> main() async {
       authController: authController,
       dataSourceBuilder: (session) {
         if (SupabaseConfig.useLocalDataSource) return sharedLocalDataSource!;
-        // An admin session never reaches here — AuthSession.quarryId is null
-        // for one, and AdminShellPage never constructs AuthenticatedShell.
         return SupabaseDataSource(Supabase.instance.client, session.quarryId!);
       },
     ),
@@ -87,12 +66,9 @@ class LateriteApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return AuthScope(
       controller: authController,
-      // Above MaterialApp/its Navigator on purpose — see RepositoryGate's
-      // doc comment for why it cannot instead wrap one specific route.
       child: RepositoryGate(
         authController: authController,
         dataSourceBuilder: dataSourceBuilder,
-        // Rebuild MaterialApp whenever the user changes the theme preference.
         child: ValueListenableBuilder<ThemeMode>(
           valueListenable: ThemeController.instance.mode,
           builder: (context, themeMode, _) {
@@ -104,8 +80,6 @@ class LateriteApp extends StatelessWidget {
                 darkTheme: AppTheme.dark,
                 themeMode: themeMode,
                 builder: (context, child) {
-                  // Initialise responsive tokens once MediaQuery is available,
-                  // and keep them fresh on rotation / window resize.
                   Dimensions.init(context);
                   return child ?? const SizedBox.shrink();
                 },
@@ -119,11 +93,6 @@ class LateriteApp extends StatelessWidget {
   }
 }
 
-/// Shown instead of the app when `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY`
-/// were not supplied. There is no backend to fall back to — local storage is
-/// a data-layer choice for a signed-in session (`DATA_SOURCE=local`), not a
-/// substitute for auth — so a misconfigured build fails here, loudly and
-/// immediately, instead of limping along with no way to sign in.
 class _ConfigurationErrorApp extends StatelessWidget {
   const _ConfigurationErrorApp();
 

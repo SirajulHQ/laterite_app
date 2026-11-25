@@ -229,9 +229,6 @@ void main() {
       await seed(9);
       var checks = 0;
       ds.onExportChunk = (collection, call, cursor) async {
-        // The hook runs BEFORE the read returns, so exportRowsDelivered is
-        // the count after the PREVIOUS chunk. The file flushed after that
-        // chunk must hold all those rows (but not the chunk about to be read).
         var linesOnDisk = 0;
         for (final prefix in ['loads', 'payments', 'expenses']) {
           final f = exportedFile(dir, prefix);

@@ -9,12 +9,7 @@ import 'package:laterite_app/features/sales/view/sales_history_page.dart';
 
 import '../../helpers/fake_data_source.dart';
 
-/// The Sales History filter sheet builds its customer and product dropdowns
-/// from the repository. It once threw a _TypeError on a real device (a
-/// dropdown item of type Object is not a subtype of the String? item the
-/// dropdown expects) because the repository reached the sheet typed as
-/// `dynamic`, which drops the type the dropdown builder needs. Nothing opened
-/// the sheet in a test, so it went unnoticed.
+/// Regression test ensuring the Sales History filter sheet opens without type errors.
 void main() {
   Future<void> seed() async {
     final repo = await buildTestRepository(canWrite: true);

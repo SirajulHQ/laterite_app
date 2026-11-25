@@ -23,8 +23,6 @@ class ProductsPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Products / Quality')),
-      // Hide the bottom-right FAB on the empty list so the centered
-      // EmptyState button is the only call to action.
       floatingActionButton: (!canWrite || products.isEmpty)
           ? null
           : FloatingActionButton.extended(
@@ -111,11 +109,6 @@ class _ProductTile extends StatelessWidget {
     final colors = context.colors;
     return InkWell(
       borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
-      // There is no separate read-only product detail page — the row below
-      // already shows every field the form would, and the form itself
-      // always pops immediately for a read-only session (see
-      // ProductFormPage's ReadOnlyFormGuard). Not navigating at all avoids
-      // that pop happening visibly as an open-then-close flash.
       onTap: canWrite
           ? () => Navigator.push(
               context,

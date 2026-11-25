@@ -78,8 +78,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Copied to clipboard'), findsOneWidget);
 
-    // The toast's own auto-close timer is a bare Timer, not something
-    // pumpAndSettle waits out — see truck_form_page_test.dart.
     await tester.pump(const Duration(seconds: 4));
 
     await tester.tap(find.text('Done'));

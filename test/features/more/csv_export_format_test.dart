@@ -13,10 +13,7 @@ import 'package:laterite_app/features/more/controller/export_tables.dart';
 
 import '../../helpers/export_fixture.dart';
 
-/// The streamed export must write the same bytes `toCsv` always wrote: the same
-/// header, the same cells, the same quoting. Compared against a copy of the old
-/// column code (see export_fixture.dart) on rows with commas, quotes, newlines,
-/// empty and null columns, a Padhaar row and a salary row.
+/// Tests verifying streamed CSV export matches `toCsv` formatting and quoting.
 void main() {
   late Directory dir;
   late LocalDataSource ds;
@@ -93,8 +90,6 @@ void main() {
     test('quoting, empty cells, Padhaar and salary rows, spelled out', () async {
       final out = await export();
 
-      // A payment with a comma and quotes in the reference and a newline and
-      // comma in the notes: quoted, quotes doubled, newline kept.
       expect(
         out['payments'],
         contains(

@@ -1,9 +1,3 @@
-// Domain enums for the quarry management app.
-//
-// The product plan is explicit that measurement must NOT be hard-coded, so
-// MeasurementUnit is a configurable list attached to each product rather than
-// being baked into the transaction logic.
-
 /// How a product's quantity is measured / sold.
 enum MeasurementUnit {
   pieces('Pieces', 'pcs'),

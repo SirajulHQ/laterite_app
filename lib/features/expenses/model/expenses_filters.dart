@@ -2,12 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'expense.dart';
 
-/// Immutable snapshot of the active filters on the Expenses page.
-///
-/// A new instance is created each time the user changes a filter; the
-/// [ExpensesPage] state machine calls [PagedListController.reload] and
-/// re-reads the server summary on every change, so the list and the
-/// "Total expenses" card are always describing the same filter set.
+/// Active filters on the Expenses page.
 @immutable
 class ExpensesFilters {
   const ExpensesFilters({this.dateRange, this.category, this.searchQuery = ''});

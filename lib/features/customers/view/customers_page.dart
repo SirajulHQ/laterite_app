@@ -13,10 +13,6 @@ import 'customer_detail_page.dart';
 import 'customer_form_page.dart';
 
 /// Customer master list with search and outstanding balance indicators.
-///
-/// Balance figures come from v_customer_balances (via repo.fetchCustomerBalances)
-/// rather than from scanning the in-memory loads/payments lists, so they stay
-/// correct once loads and payments are paginated.
 class CustomersPage extends StatefulWidget {
   const CustomersPage({super.key});
 
@@ -26,8 +22,6 @@ class CustomersPage extends StatefulWidget {
 
 class _CustomersPageState extends State<CustomersPage> {
   String _query = '';
-
-  /// customer_id → outstanding balance from v_customer_balances.
   Map<String, double> _balances = {};
 
   @override
@@ -36,11 +30,6 @@ class _CustomersPageState extends State<CustomersPage> {
     _loadBalances();
   }
 
-  /// Reads every customer's balance. Returns the error if the read failed
-  /// (null on success). A failure is non-fatal: the balances already on screen
-  /// are kept and the list still shows. Only a pull-to-refresh tells the user
-  /// (see [_refresh]); the quiet reload that follows every repository change
-  /// ignores the result.
   Future<Object?> _loadBalances() async {
     final repo = RepositoryScope.read(context);
     try {
@@ -59,9 +48,6 @@ class _CustomersPageState extends State<CustomersPage> {
     }
   }
 
-  /// Pull-to-refresh: reloads the customer list, then the balances. Keeps what
-  /// is on screen on a failure and shows ONE toast: the first thing that fails
-  /// ends the refresh.
   Future<void> _refresh() async {
     final repo = RepositoryScope.read(context);
     try {

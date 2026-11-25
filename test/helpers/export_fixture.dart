@@ -6,9 +6,7 @@ import 'package:laterite_app/features/expenses/model/expense.dart';
 import 'package:laterite_app/features/loading/model/load_entry.dart';
 import 'package:laterite_app/features/payments/model/payment.dart';
 
-/// Rows for the export tests, chosen to be awkward for CSV: commas, double
-/// quotes and newlines in text fields, empty and null columns, a Padhaar
-/// expense (quantity and rate) and a salary expense (labour and overtime).
+/// Sample rows exercising CSV edge cases (quotes, commas, newlines, nulls).
 
 final fixtureLoads = <LoadEntry>[
   LoadEntry(
@@ -24,8 +22,6 @@ final fixtureLoads = <LoadEntry>[
     paymentMethod: PaymentMethod.upi,
     paidAmount: 400.25,
     loadedAt: DateTime(2026, 4, 3, 9, 30),
-    // A challan number is plain in real life; a quote and comma here make sure
-    // quoting is exercised for a column of this file.
     challanNumber: 'LQ-2026-0003, "rev"\nB',
   ),
   LoadEntry(
@@ -125,10 +121,7 @@ final fixtureExpenses = <Expense>[
   ),
 ];
 
-// ── What the export wrote before this change ────────────────────────────────
-//
-// Copied from the old `_buildCsvFiles` so the new output is compared with the
-// OLD code's idea of each column, not with the new code's.
+// ── Baseline headers from the previous exporter ──────────────────────────────
 
 const oldLoadsHeaders = [
   'id',

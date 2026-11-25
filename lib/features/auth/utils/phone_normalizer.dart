@@ -1,12 +1,4 @@
-/// Reduces a phone number to the bare 10 digits Supabase Auth expects, using
-/// the exact same rule `requirePhone()` in
-/// `supabase/functions/_shared/validate.ts` applies when an admin creates a
-/// user. The two must agree, or a phone normalized one way by the app and
-/// another way by the Edge Function would silently refer to two different
-/// synthetic emails.
-///
-/// Accepts `+91 98470 12345`, `098470 12345`, `9847012345`. Returns null if
-/// the result isn't exactly 10 digits starting 6-9.
+/// Normalises an Indian mobile number to 10 digits, or returns null if invalid.
 String? normalizePhoneDigits(String raw) {
   var digits = raw.replaceAll(RegExp(r'\D'), '');
 

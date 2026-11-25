@@ -19,21 +19,7 @@ import '../../sales/view/load_detail_page.dart';
 import '../model/truck_stats.dart';
 import 'truck_form_page.dart';
 
-/// Truck history: profile, load count, total sales handled and the loads.
-///
-/// Everything numeric comes from the server:
-///  * "Total loads" and "Sales handled" are the truck's row in
-///    `v_truck_stats` (live loads only), never a sum of the rows on screen. A
-///    truck with no row has no loads, which reads as 0 and 0;
-///  * "Load history" is the loads read filtered to this truck, newest first,
-///    a page at a time, so a truck with thousands of loads costs one page.
-///
-/// While a number is being read it shows "…", and if it cannot be read it
-/// shows "—": never a 0 that might be wrong.
-///
-/// The page stays correct when a load is added, edited or deleted from
-/// anywhere: it listens to the repository (which notifies after every write)
-/// and reloads the header and the list, gathered into one reload per second.
+/// Truck profile, summary stats, and paginated load history.
 class TruckDetailPage extends StatefulWidget {
   const TruckDetailPage({super.key, required this.truckId});
 
@@ -50,15 +36,8 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
   final _scrollController = ScrollController();
   bool _initialised = false;
 
-  /// This truck's `v_truck_stats` entry; null until the first read lands.
   TruckStats? _stats;
-
-  /// True when the header numbers could not be read and there is nothing
-  /// earlier to show.
   bool _statsFailed = false;
-
-  /// Bumped by every [_loadStats]; a reply whose number is no longer the
-  /// latest is stale and is discarded.
   int _statsSeq = 0;
 
   QuarryRepository? _repository;
@@ -66,9 +45,6 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
     window: _repoChangeWindow,
     onFire: _runBackgroundRefresh,
   );
-
-  /// [PagedListController.generation] as of the latest repository change; see
-  /// [_runBackgroundRefresh].
   int _generationAtLastChange = 0;
 
   @override
@@ -101,10 +77,6 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
     super.dispose();
   }
 
-  /// Reads this truck's header numbers. Returns the error if it failed (null
-  /// on success, or if a newer read has taken over). Numbers already on
-  /// screen are kept when a later read fails; with nothing earlier to show the
-  /// header shows a dash.
   Future<Object?> _loadStats() async {
     final seq = ++_statsSeq;
     final repo = RepositoryScope.read(context);
@@ -123,9 +95,6 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
     }
   }
 
-  /// The repository changed (a load was saved, edited or deleted somewhere).
-  /// Start, or join, a coalescing window; one background reload follows when
-  /// it closes.
   void _onRepositoryChanged() {
     _generationAtLastChange = _controller.generation;
     _backgroundRefresh.trigger();
@@ -133,18 +102,9 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
 
   void _runBackgroundRefresh() {
     if (!mounted) return;
-
-    // The header always re-reads. Quiet by design: no toast, and the numbers
-    // already shown stay if this fails.
     _loadStats();
-
-    // A loadFirst started after the change, so the list already read the new
-    // data.
     if (_controller.generation != _generationAtLastChange) return;
 
-    // A page load that began BEFORE the change is still running: it may not
-    // include the change, and a refresh now would knock it aside, so wait for
-    // it and look again. Still one refresh.
     if (_controller.isLoading) {
       _backgroundRefresh.trigger();
       return;
@@ -153,9 +113,6 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
     unawaited(_controller.refresh().catchError((Object _) {}));
   }
 
-  /// Pull-to-refresh: also reloads the repository's masters (the truck's own
-  /// details), keeps everything on screen on a failure and shows ONE toast:
-  /// the first thing that fails ends the refresh.
   Future<void> _refresh() async {
     try {
       await RepositoryScope.read(context).refresh();
@@ -257,8 +214,6 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
     final c = _controller;
     final colors = context.colors;
     final truck = repo.truckById(widget.truckId);
-    // The truck was deleted since the page last built; build() shows "Truck
-    // not found" on its next pass.
     if (truck == null) return const SizedBox.shrink();
 
     // Everything above the load rows scrolls with them.
@@ -553,8 +508,6 @@ class _BottomRow extends StatelessWidget {
         ),
       );
     }
-    // hasMore but not loading and no error: an invisible spacer. Scrolling
-    // triggers the next page through the NotificationListener.
     return const SizedBox.shrink();
   }
 }

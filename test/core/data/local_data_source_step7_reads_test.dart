@@ -5,10 +5,7 @@ import 'package:laterite_app/core/data/quarry_data_source.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Contract tests for the Step 7 reads on [LocalDataSource], so dev mode
-/// (`DATA_SOURCE=local`) answers them the way the Supabase source does: the
-/// same null for a missing row, the same missing-row-means-zero for a truck
-/// with no loads, the same keyset order, the same exact counts.
+/// Contract tests for [LocalDataSource] reads matching Supabase semantics.
 void main() {
   late LocalDataSource ds;
 

@@ -370,8 +370,6 @@ void main() {
 
       f.calls[0].complete(items('a', 2));
       await first;
-      // The newer request is still in flight, so the old rows must not appear
-      // and the list must still read as "loading".
       expect(c.items, isEmpty);
       expect(c.isLoadingFirst, isTrue);
 
@@ -497,8 +495,6 @@ void main() {
       expect(c.hasMore, isFalse);
       expect(c.error, isNull);
 
-      // Paging restarted from the top: with a full page, the next loadMore asks
-      // for offset == the rows now held.
       final full = c.refresh();
       f.calls[3].complete(items('again-', kPageSize + 1));
       await full;

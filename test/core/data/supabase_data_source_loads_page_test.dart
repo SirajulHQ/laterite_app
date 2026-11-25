@@ -3,11 +3,7 @@ import 'package:laterite_app/core/data/supabase_mapper.dart';
 import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/features/loading/model/load_entry.dart';
 
-/// Test that SupabaseDataSource.readLoadsPage correctly maps snake_case
-/// PostgREST responses to camelCase for LoadEntry.fromJson.
-///
-/// This test caught the bug where loads paging returned snake_case keys but
-/// LoadEntry.fromJson expected camelCase, causing type cast errors on phone.
+/// Row-mapping tests for [SupabaseRowMapper.loadFromRow] and day windows.
 void main() {
   group('SupabaseRowMapper.loadFromRow', () {
     test('maps snake_case PostgREST response to camelCase for LoadEntry', () {
@@ -136,9 +132,6 @@ void main() {
     });
 
     test('a 23:50 loaded_at keeps its own local day after mapping', () {
-      // The date-boundary case: on the phone (IST) this load belongs to
-      // 2026-03-05, and it must still read as 2026-03-05 23:50 after the
-      // timestamptz -> local conversion, not roll into the 6th.
       final lateEvening = DateTime(2026, 3, 5, 23, 50);
       final mapped = SupabaseRowMapper.loadFromRow(<String, dynamic>{
         'id': 'load-late',
@@ -168,14 +161,7 @@ void main() {
     });
   });
 
-  // ── The day window both list queries and payments_summary() use ──────────
-  //
-  // Every date-range filter in the app is a *day* range against a timestamptz
-  // column, so it becomes the half-open instant window
-  // [start of the day, start of the next day). These two helpers are the only
-  // place that conversion happens — for loads, for payments, and for the
-  // payments_summary() RPC — which is what keeps a list and its total from
-  // landing on different boundaries.
+  // ── Day window helpers ──────────────────────────────────────────────────
   group('SupabaseRowMapper day windows', () {
     test('a 23:50 row falls inside its own day window and no other', () {
       final day = DateTime(2026, 3, 5);
@@ -221,8 +207,6 @@ void main() {
     });
 
     test('a stray time component does not move the boundary', () {
-      // A range picker always hands over midnight, but if something ever
-      // passes an afternoon instant the window must still be that whole day.
       expect(
         SupabaseRowMapper.dayStartUtcIso(DateTime(2026, 3, 5, 14, 37)),
         SupabaseRowMapper.dayStartUtcIso(DateTime(2026, 3, 5)),

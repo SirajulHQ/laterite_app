@@ -130,11 +130,6 @@ void main() {
   });
 
   group('keysetChunk is immune to changes made mid-walk', () {
-    // The reason keyset paging is used for the export at all: with offset
-    // paging, a row saved while the export runs shifts every later chunk by
-    // one, so a row is repeated or skipped. A cursor names a position in the
-    // data, not a count of rows, so it does not move.
-
     test(
       'a newer row saved after the first chunk changes nothing after it',
       () {

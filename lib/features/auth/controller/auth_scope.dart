@@ -2,11 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'auth_controller.dart';
 
-/// Makes the app's one [AuthController] reachable via [BuildContext], in the
-/// exact same shape as `RepositoryScope`
-/// (lib/features/loading/controller/repository_provider.dart) — an
-/// [InheritedNotifier] wrapping a [ChangeNotifier], with the same `of`/`read`
-/// split.
+/// Exposes [AuthController] to the widget tree.
 class AuthScope extends InheritedNotifier<AuthController> {
   const AuthScope({
     super.key,

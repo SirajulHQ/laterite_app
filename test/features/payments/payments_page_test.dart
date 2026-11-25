@@ -95,8 +95,6 @@ void main() {
   testWidgets(
     'the total collected card counts every payment, not the loaded page',
     (tester) async {
-      // 25 payments: the first page holds 20, so a card that summed the
-      // loaded rows would say 20 and show a smaller amount.
       final seeder = await buildTestRepository(canWrite: true);
       await seeder.saveCustomer(
         Customer(id: 'c1', name: 'Cust', createdAt: DateTime(2025, 1, 1)),
@@ -126,12 +124,7 @@ void main() {
 
       expect(find.text('Total collected'), findsOneWidget);
       expect(find.text('25 payments'), findsOneWidget);
-
-      // ...while the list itself is still on its first page: the end-of-list
-      // row is absent, so the card is plainly not describing loaded rows.
       expect(find.text('— end of list —'), findsNothing);
-      // Only a page's worth has been fetched (and a lazy ListView has built
-      // fewer still), far short of the 25 the card is reporting.
       expect(
         tester.widgetList<Dismissible>(find.byType(Dismissible)).length,
         lessThan(25),
@@ -157,8 +150,6 @@ void main() {
       await tester.tap(find.byIcon(Icons.filter_list_outlined));
       await tester.pumpAndSettle();
 
-      // Regression: the sheet used to throw a _TypeError building this
-      // dropdown on a real device (the repository reached it as `dynamic`).
       expect(tester.takeException(), isNull);
       expect(find.text('Filters'), findsOneWidget);
       expect(find.text('Any customer'), findsOneWidget);

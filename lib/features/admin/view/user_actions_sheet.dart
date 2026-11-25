@@ -12,17 +12,7 @@ import '../model/admin_user.dart';
 import '../utils/admin_validators.dart';
 import 'credentials_dialog.dart';
 
-/// Bottom sheet of actions for one user: change role, reset password,
-/// activate/deactivate — each behind its own confirmation. Pops itself
-/// (with no particular result value) after a successful action so the
-/// caller (`QuarryDetailPage`) knows to refetch the user list.
-///
-/// [isSelf] hides "change role" and "deactivate" — an admin cannot touch
-/// either on their own account, and the server refuses both too
-/// (`change-user-role`/`set-user-active`, docs/backend.md §9) in case this
-/// row is ever reached for the signed-in admin's own account anyway (in
-/// practice `list-users` never returns one — admin profiles have no
-/// quarry — so this is defence in depth, not a path expected to trigger).
+/// Bottom sheet of admin actions for a quarry user.
 class UserActionsSheet extends StatefulWidget {
   const UserActionsSheet({super.key, required this.user, required this.isSelf});
 
@@ -34,8 +24,6 @@ class UserActionsSheet extends StatefulWidget {
 }
 
 class _UserActionsSheetState extends State<UserActionsSheet> {
-  // Lazy on purpose — only ever touched from a button tap, inside its own
-  // try/catch; see QuarryFormPage's identical field for the full reason.
   late final AdminApi _api = AdminApi(Supabase.instance.client);
   bool _busy = false;
 
@@ -104,14 +92,10 @@ class _UserActionsSheetState extends State<UserActionsSheet> {
       return await showDialog<String>(
         context: context,
         builder: (dialogContext) {
-          // StatefulBuilder gives us setState inside the dialog without a
-          // dedicated widget class — just the obscure toggle.
           bool obscure = true;
           return StatefulBuilder(
             builder: (dialogContext, setDialogState) => AlertDialog(
               title: const Text('Reset password'),
-              // SingleChildScrollView keeps the content reachable when the
-              // keyboard is up (checklist can otherwise be pushed off screen).
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

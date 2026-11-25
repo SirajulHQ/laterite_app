@@ -19,15 +19,7 @@ class ApiException implements Exception {
       'ApiException(${statusCode ?? '—'}): $message';
 }
 
-/// Thin, reusable HTTP wrapper around `package:http`.
-///
-/// Responsibilities:
-///   * Build URLs from [ApiConfig.baseUrl] + a path (+ optional query).
-///   * Attach JSON + auth headers.
-///   * Decode JSON and surface failures as [ApiException].
-///
-/// It intentionally knows nothing about the domain models — the data source
-/// layer maps decoded JSON to entities.
+/// Thin HTTP wrapper around `package:http`.
 class ApiClient {
   ApiClient({
     http.Client? client,

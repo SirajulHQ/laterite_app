@@ -1,19 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show VoidCallback;
 
-/// Turns a burst of triggers into ONE action.
-///
-/// The first [trigger] opens a window of length [window]; every further
-/// trigger inside it is absorbed; when the window closes [onFire] runs once.
-/// A trigger after that opens a new window.
-///
-/// It is a fixed window rather than a debounce on purpose: a debounce that is
-/// pushed back by every new trigger could be starved forever by a steady
-/// stream, whereas this fires at most [window] after the first trigger.
-///
-/// Used to turn the several change notifications one user action can cause
-/// (a save notifies, then a payment re-read notifies again, ...) into a single
-/// background refresh.
+/// Coalesces a burst of triggers into a single call after [window].
 class Coalescer {
   Coalescer({required this.window, required this.onFire});
 

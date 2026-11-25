@@ -1,14 +1,4 @@
-/// A quarry as the admin Edge Functions describe it.
-///
-/// Field naming is not consistent across the nine functions, and this is
-/// read directly from their actual source rather than assumed:
-/// `list-quarries` explicitly remaps its row to camelCase (`challanPrefix`,
-/// `isActive`, `createdAt`) and adds the three counts; `create-quarry`,
-/// `update-quarry` and `set-quarry-active` return the raw Postgrest row
-/// instead (`challan_prefix`, `is_active`, `created_at`, no counts at all).
-/// [fromJson] accepts either spelling per field so it works with whichever
-/// of the four produced the map, and every field is read defensively —
-/// missing, null, or wrong-typed never throws.
+/// Quarry record returned by the admin Edge Functions.
 class AdminQuarry {
   const AdminQuarry({
     required this.id,
@@ -30,11 +20,6 @@ class AdminQuarry {
   final String challanPrefix;
   final bool isActive;
   final DateTime? createdAt;
-
-  /// Only present when this came from `list-quarries` — null when it came
-  /// back from `create-quarry`/`update-quarry`/`set-quarry-active` instead,
-  /// none of which compute the counts. Callers must not treat a null count
-  /// as zero.
   final int? userCount;
   final int? activeUserCount;
   final int? superuserCount;

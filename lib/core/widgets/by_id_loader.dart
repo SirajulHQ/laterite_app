@@ -10,55 +10,19 @@ import 'app_widgets.dart';
 /// Reads one record by id from the server for a detail screen.
 typedef ByIdFetch<T> = Future<T?> Function(QuarryRepository repository);
 
-/// Builds the screen for a loaded record. [handle] gives the screen the two
-/// things it must route through the loader: pull-to-refresh and "I am about to
-/// delete this and close".
 typedef ByIdBuilder<T> =
     Widget Function(BuildContext context, T value, ByIdHandle handle);
 
-/// What a detail screen can ask of its [ByIdLoader].
+/// Handle passed to a [ByIdLoader] builder for refresh and delete-then-close.
 abstract class ByIdHandle {
-  /// Pull-to-refresh: reloads the repository's masters (names, trucks,
-  /// products), then re-reads the record. Keeps what is on screen on a failure
-  /// and shows ONE toast; the first thing that fails ends the refresh. Pass it
-  /// straight to a `RefreshIndicator`.
   Future<void> refresh();
 
-  /// Runs [action], which deletes this record, with the page marked as
-  /// closing. Call it BEFORE the repository so the notification the delete
-  /// causes cannot start a reload that finds the record gone and flashes
-  /// "no longer exists" for a moment before the page pops. If [action] throws,
-  /// the page is live again (and re-reads the record), and the error is
-  /// rethrown for the caller to report. On success the caller pops the page.
+  /// Runs [action] with the loader marked as closing so its repository
+  /// notification won't trigger a reload and flash "not found" before pop.
   Future<R> closeAfter<R>(Future<R> Function() action);
 }
 
-/// A detail screen's record, read by id from the server, with the four states
-/// every such screen needs:
-///
-///  * loading: an app bar with [title] and a centred progress indicator;
-///  * error: the message and a Retry button;
-///  * not found: [notFoundMessage] and a Back button, never a blank page;
-///  * data: whatever [builder] draws.
-///
-/// If [initial] is given (a row the caller already holds, such as the one a
-/// load was just created as) the screen starts in the data state at once and
-/// still re-reads the record by id straight away.
-///
-/// After that the record stays current without the screen doing anything:
-///
-///  * the loader listens to the repository, which notifies after every write
-///    and restore, and re-reads the record once a second at most (a burst of
-///    notifications is one read, through [Coalescer]);
-///  * that reload is quiet. The old data stays on screen while it runs, and if
-///    it fails nothing changes and nobody is told;
-///  * if it finds the record gone (deleted on another device) the screen
-///    switches to not found, also without a toast;
-///  * the latest request wins: a reply that belongs to an older request is
-///    thrown away, whatever order the replies arrive in.
-///
-/// The loader depends on the repository scope, so [builder] runs again when the
-/// repository's masters change (a renamed customer, say), without a re-read.
+/// Loads a detail record by id and keeps it updated on repository changes.
 class ByIdLoader<T> extends StatefulWidget {
   const ByIdLoader({
     super.key,
@@ -122,10 +86,6 @@ class _ByIdLoaderState<T> extends State<ByIdLoader<T>> implements ByIdHandle {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Reading, not depending: build() depends on the scope, which makes this
-    // run again for every notification. Notifications are handled by the
-    // listener (through the coalescer); only the first call, or a different
-    // repository (a new session), reads straight away.
     final repo = RepositoryScope.read(context);
     if (identical(repo, _repository)) return;
     _repository?.removeListener(_onRepositoryChanged);
@@ -158,14 +118,6 @@ class _ByIdLoaderState<T> extends State<ByIdLoader<T>> implements ByIdHandle {
     _load(quiet: true);
   }
 
-  /// Reads the record. Returns the error if the read failed (null on success,
-  /// on not-found, or if a newer read has taken over), so a pull-to-refresh
-  /// can tell the user while the quiet reloads ignore it.
-  ///
-  /// A [quiet] read leaves the screen alone unless it learns something:
-  /// success shows the record, not-found shows not-found, and a failure
-  /// changes nothing. A foreground read shows the loading state first and the
-  /// error state if it fails.
   Future<Object?> _load({required bool quiet}) async {
     final seq = ++_seq;
     final repo = _repository!;

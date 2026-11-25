@@ -16,14 +16,7 @@ import '../../loading/controller/repository_provider.dart';
 import '../model/expense.dart';
 import 'expense_form_page.dart';
 
-/// Read-only detail view for a single expense. Opened by tapping an entry on
-/// the expenses list; the amount breakdown, date, notes and the bill photo
-/// (if any) are shown here, with edit/delete in the app bar.
-///
-/// The expense is read by id from the server ([ByIdLoader]), so the screen
-/// works whether or not the repository happens to hold the row in memory. Pass
-/// [initial] when the caller already has the row (the tile that was tapped):
-/// it is shown at once and re-read straight away.
+/// Detail view for a single expense.
 class ExpenseDetailPage extends StatelessWidget {
   const ExpenseDetailPage({super.key, required this.expenseId, this.initial});
 
@@ -76,8 +69,6 @@ class ExpenseDetailPage extends StatelessWidget {
                     );
                     if (!ok || !context.mounted) return;
                     try {
-                      // Marks the page as closing BEFORE the repository
-                      // notifies, so no reload lands on "no longer exists".
                       final repository = RepositoryScope.read(context);
                       await handle.closeAfter(
                         () => repository.deleteExpense(expenseId),

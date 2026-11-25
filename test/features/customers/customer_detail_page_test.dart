@@ -132,8 +132,6 @@ void main() {
 
   testWidgets('the header balance is the server\'s, not a sum of the loaded '
       'rows', (tester) async {
-    // 25 loads of 100: the first page holds 20, so a header summed from the
-    // loaded rows would show 250 + 2000, not 250 + 2500.
     await seed(loads: 25);
     await pumpPage(tester, canWrite: true, role: AppRole.superuser);
 
@@ -189,8 +187,6 @@ void main() {
     await tester.tap(find.text('Record Payment'));
     await tester.pumpAndSettle();
 
-    // The form is open. Stand in for its save: write through the repository,
-    // exactly as the form does, then come back.
     await repo.recordPayment(
       Payment(
         id: 'new-pay',

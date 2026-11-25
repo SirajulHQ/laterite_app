@@ -18,12 +18,6 @@ import '../../challan/view/challan_page.dart';
 import '../../payments/view/payment_form_page.dart';
 
 /// Full detail of a single load / sale transaction.
-///
-/// The load is read by id from the server ([ByIdLoader]), so the screen works
-/// whether or not the repository happens to hold the row in memory. Pass
-/// [initial] when the caller already has the row (a tile in a list, a load
-/// that was just saved): it is shown at once and re-read straight away.
-/// Customer, truck and product names still come from the repository's masters.
 class LoadDetailPage extends StatelessWidget {
   const LoadDetailPage({super.key, required this.loadId, this.initial});
 
@@ -78,8 +72,6 @@ class LoadDetailPage extends StatelessWidget {
                     );
                     if (!ok || !context.mounted) return;
                     try {
-                      // Marks the page as closing BEFORE the repository
-                      // notifies, so no reload lands on "no longer exists".
                       final repository = RepositoryScope.read(context);
                       await handle.closeAfter(
                         () => repository.deleteLoad(loadId),

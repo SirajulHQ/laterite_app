@@ -8,24 +8,12 @@ import 'package:laterite_app/core/data/quarry_data_source.dart';
 import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 
-/// A [LocalDataSource] whose READS can be made to fail or lag on demand, and
-/// which counts how many paged reads were made.
-///
-/// Writes behave normally, so a test can seed data and make changes through the
-/// repository exactly as the app does, then switch the network "off" and pull
-/// to refresh. Used by the pull-to-refresh and background-refresh tests.
+/// A [LocalDataSource] test double with controllable read failures and latencies.
 class FlakyReadDataSource extends LocalDataSource {
   FlakyReadDataSource(super.store);
 
-  /// When true every paged read throws a StateError carrying [pageError].
   bool failPagedReads = false;
-
-  /// When true every total (summary) and balance read throws [summaryError].
-  /// Kept separate so a test can tell which of the two reached the user.
   bool failSummaryReads = false;
-
-  /// When true the repository's own full reload ([QuarryRepository.refresh])
-  /// fails, as it does when the network is down.
   bool failMasterReads = false;
 
   String pageError = 'simulated outage';
@@ -38,16 +26,8 @@ class FlakyReadDataSource extends LocalDataSource {
   int ledgerPageCalls = 0;
   int summaryCalls = 0;
 
-  /// The search text of the most recent loads page read.
   String? lastLoadsSearch;
-
-  /// Extra latency for a loads page read, chosen per call by the test from the
-  /// 1-based call number. Lets a test make an early request slower than a
-  /// later one, so replies arrive out of order.
   Duration? Function(int callNumber)? loadsLatency;
-
-  /// Extra latency for any loads page read at an offset above zero (a
-  /// "load more").
   Duration? laterPageLatency;
 
   @override
@@ -193,12 +173,7 @@ class FlakyReadDataSource extends LocalDataSource {
     );
   }
 
-  /// When set, balance reads (one customer, or all) wait for it before they
-  /// answer, so a test can hold a screen in its "loading" state and release it
-  /// when it is ready. The answer is computed AFTER the wait.
   Completer<void>? balanceGate;
-
-  /// How many single-customer / all-customer balance reads were made.
   int balanceCalls = 0;
   int balancesCalls = 0;
 
@@ -226,10 +201,6 @@ class FlakyReadDataSource extends LocalDataSource {
 
   // ── CSV export reads ─────────────────────────────────────────────────────
 
-  /// Called at the start of every export chunk read, with the collection, the
-  /// 1-based number of the call (over all collections) and the cursor. A test
-  /// uses it to throw (a failure mid-way), to wait (so it can press Cancel
-  /// while a read is in flight) or to look at the files written so far.
   Future<void> Function(
     QuarryCollection collection,
     int callNumber,
@@ -237,8 +208,6 @@ class FlakyReadDataSource extends LocalDataSource {
   )?
   onExportChunk;
   int exportChunkCalls = 0;
-
-  /// Called at the start of every export row count; may throw.
   Future<void> Function(QuarryCollection collection)? onExportCount;
   int exportCountCalls = 0;
 
@@ -275,15 +244,9 @@ class FlakyReadDataSource extends LocalDataSource {
   bool failByIdReads = false;
   String byIdError = 'simulated by-id outage';
 
-  /// When set, by-id reads wait for it before answering, so a test can hold a
-  /// detail screen in its "loading" state.
   Completer<void>? byIdGate;
   int loadByIdCalls = 0;
   int expenseByIdCalls = 0;
-
-  /// Extra latency for a by-id load read, chosen per call from the 1-based
-  /// call number. The reply is computed BEFORE the delay, so a slow early call
-  /// returns what the row looked like when it STARTED.
   Duration? Function(int callNumber)? loadByIdLatency;
 
   @override
@@ -361,11 +324,6 @@ class FlakyReadDataSource extends LocalDataSource {
   // ── Dashboard and Daily Report reads ───────────────────────────────────
 
   int dailySummaryCalls = 0;
-
-  /// Extra latency for a daily-summary read, chosen per call from the 1-based
-  /// call number. The reply is computed BEFORE the delay, so a slow early call
-  /// returns what the data looked like when it STARTED, which is exactly what a
-  /// stale reply is.
   Duration? Function(int callNumber)? dailySummaryLatency;
 
   @override
@@ -397,25 +355,13 @@ class FlakyReadDataSource extends LocalDataSource {
   }
 
   // ── Recently Deleted and Activity Log (superuser-only reads) ───────────
-  //
-  // The local source does not support these, so the test supplies the rows
-  // and can make the reads fail.
 
   bool failAdminReads = false;
   String adminError = 'simulated admin outage';
-
-  /// Rows as `recently_deleted()` returns them (snake_case).
   List<Map<String, dynamic>> deletedRows = [];
-
-  /// Rows as the audit log read returns them (snake_case).
   List<Map<String, dynamic>> auditRows = [];
-
   int recentlyDeletedCalls = 0;
   int auditCalls = 0;
-
-  /// Extra latency for an audit page read, chosen per call from the 1-based
-  /// call number. The reply is computed BEFORE the delay, so a slow early call
-  /// returns what the log looked like when it STARTED.
   Duration? Function(int callNumber)? auditLatency;
 
   @override

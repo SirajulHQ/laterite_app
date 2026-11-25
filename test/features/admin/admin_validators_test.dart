@@ -43,8 +43,6 @@ void main() {
     });
   });
 
-  // validateTempPassword was removed and replaced by validateNewPassword.
-  // Tests for validateNewPassword live in password_validator_test.dart.
   group('validateNewPassword (admin-set passwords)', () {
     test('a compliant password is accepted', () {
       expect(validateNewPassword('Secret@1'), isNull);

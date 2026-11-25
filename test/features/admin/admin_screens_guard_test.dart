@@ -9,10 +9,7 @@ import 'package:laterite_app/features/auth/controller/auth_controller.dart';
 import 'package:laterite_app/features/auth/controller/auth_scope.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 
-/// Wraps [child] with just an [AuthScope] seeded for [role] — admin screens
-/// never touch `RepositoryScope`/`QuarryRepository` at all (an admin has no
-/// quarry), so unlike the superuser/user form-guard tests this needs no
-/// repository harness.
+/// Wraps [child] with [AuthScope] for [role] (admin screens have no quarry repository).
 Widget _wrapWithAuth({required AppRole role, required Widget child}) {
   final session = AuthSession(
     userId: 'admin-1',

@@ -87,10 +87,6 @@ class _TruckFormPageState extends State<TruckFormPage>
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      // Blocks the back gesture/button while a save is in flight, so a slow
-      // network call can't look "stuck" and tempt the user into backing out
-      // before it resolves — the record would still be created either way,
-      // just with no confirmation that it happened.
       canPop: !_submitting,
       child: Scaffold(
         appBar: AppBar(title: Text(_isEdit ? 'Edit Truck' : 'New Truck')),

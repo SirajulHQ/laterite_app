@@ -66,8 +66,6 @@ class MorePage extends StatelessWidget {
         Icons.bar_chart_outlined,
         builder: () => const ReportsPage(),
       ),
-      // Superuser-only. Hidden here (first line of defence) and also
-      // self-guarded (ReadOnlyFormGuard, second line) — see each page.
       if (canWrite) ...[
         _MoreItem(
           'Recently Deleted',
@@ -88,8 +86,6 @@ class MorePage extends StatelessWidget {
           onTap: exportQuarryDataAsCsv,
         ),
       ],
-      // Every signed-in role gets this — admin reaches the same page from
-      // AdminShellPage, which never shows this list at all.
       _MoreItem(
         'Change Password',
         'Update your sign-in password',
@@ -211,9 +207,6 @@ class MorePage extends StatelessWidget {
     if (!confirmed) return;
     if (!context.mounted) return;
 
-    // RepositoryGate (above this page's Navigator) reacts to the session
-    // going to null and disposes the current QuarryRepository on its own —
-    // nothing here needs to manage that.
     await AuthScope.read(context).logout();
     if (!context.mounted) return;
 
@@ -427,8 +420,6 @@ class _AppearanceCard extends StatelessWidget {
                     icon: Icon(Icons.dark_mode_outlined),
                   ),
                 ],
-                // Any non-dark preference (including system default) shows as
-                // Light in this two-way selector.
                 selected: {
                   mode == ThemeMode.dark ? ThemeMode.dark : ThemeMode.light,
                 },

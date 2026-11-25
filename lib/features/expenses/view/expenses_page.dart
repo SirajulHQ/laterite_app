@@ -16,20 +16,7 @@ import '../model/expenses_filters.dart';
 import 'expense_detail_page.dart';
 import 'expense_form_page.dart';
 
-/// Paginated, server-filtered list of every recorded operating expense, under
-/// the "More" tab. Tap the FAB to add a new expense.
-///
-/// Pages of [kPageSize] expenses are fetched from the server newest-first
-/// (spent_at desc, id desc) and every filter — date range, category, text
-/// search — is applied server-side, so a filter describes all expenses rather
-/// than the ones already scrolled past.
-///
-/// The "Total expenses" card is read from `expenses_summary()` with exactly the
-/// same filters, never by adding up the loaded rows: at any scroll position it
-/// is the true total for what the user is looking at. It sums `expenses.amount`,
-/// the same column the dashboard and the reports sum. After anything that may
-/// have written (the form, the detail page with its delete) the list reloads
-/// from the top and the summary is re-read, so both show server-confirmed state.
+/// Paginated, server-filtered list of operating expenses.
 class ExpensesPage extends StatefulWidget {
   const ExpensesPage({super.key});
 
@@ -44,20 +31,14 @@ class _ExpensesPageState extends State<ExpensesPage> {
 
   bool _controllerInitialised = false;
 
-  /// `{total_amount, total_count}` from the server for the active filters.
   Map<String, dynamic>? _summary;
   String? _summaryError;
 
-  /// Debounce for the search field: a reload per keystroke would also mean a
-  /// summary round-trip per keystroke. (The controller itself makes the latest
-  /// request win, so a fast typist cannot be left on an earlier query's rows.)
   Timer? _searchDebounce;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Build the controller once — the fetch fn captures the repo reference
-    // so it always uses the current session.
     if (!_controllerInitialised) {
       _controllerInitialised = true;
       _controller = _buildController();
@@ -94,14 +75,6 @@ class _ExpensesPageState extends State<ExpensesPage> {
     super.dispose();
   }
 
-  /// Reads the server total for the current filters. Returns the error if the
-  /// read failed (null on success or if the reply was no longer wanted), so a
-  /// caller can decide whether to tell the user.
-  ///
-  /// With [keepOnError] a failure leaves the total already on screen alone
-  /// instead of replacing it with "Total unavailable": right for a pull-to-
-  /// refresh of the same filters, wrong after a filter change (the old total
-  /// then belongs to different filters).
   Future<Object?> _loadSummary({bool keepOnError = false}) async {
     final f = _filters;
     final repo = RepositoryScope.read(context);
@@ -113,8 +86,6 @@ class _ExpensesPageState extends State<ExpensesPage> {
         searchQuery: f.searchQuery.trim().isEmpty ? null : f.searchQuery.trim(),
       );
       if (!mounted) return null;
-      // Ignore a reply that belongs to a filter set the user has already moved
-      // on from, otherwise a slow response could overwrite a newer total.
       if (f != _filters) return null;
       setState(() {
         _summary = row;
@@ -156,13 +127,6 @@ class _ExpensesPageState extends State<ExpensesPage> {
     await _loadSummary();
   }
 
-  /// Pull-to-refresh. Also refreshes the repository's in-memory copy, which
-  /// the expense detail page and the CSV export still read: a row that was
-  /// added elsewhere must be known there before it is opened.
-  ///
-  /// Keeps the list and the total on a failure and shows ONE toast: the first
-  /// thing that fails ends the refresh, and the total is only read once the
-  /// list has loaded.
   Future<void> _refresh() async {
     try {
       await RepositoryScope.read(context).refresh();
@@ -182,10 +146,6 @@ class _ExpensesPageState extends State<ExpensesPage> {
     }
   }
 
-  /// Opens [page] and reloads from the top when it comes back. The form and
-  /// the detail page (edit / delete) both write through the repository, which
-  /// only updates in-memory state after the server accepts the change; the
-  /// reload shows what was actually persisted.
   Future<void> _open(Widget page) async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
     if (mounted) await _reloadAll();
@@ -195,8 +155,6 @@ class _ExpensesPageState extends State<ExpensesPage> {
   Widget build(BuildContext context) {
     final canWrite = Permissions.of(context).canWrite;
 
-    // The Scaffold sits inside the ListenableBuilder because whether the FAB
-    // shows depends on the controller's state (see [_isTrulyEmpty]).
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) => Scaffold(
@@ -213,10 +171,6 @@ class _ExpensesPageState extends State<ExpensesPage> {
             ),
           ],
         ),
-        // Only show the bottom-right FAB once there are expenses to add more
-        // to; when the list is empty the centered EmptyState button is the
-        // single call to action. A filter that matches nothing is not an empty
-        // list, so the FAB stays.
         floatingActionButton: (!canWrite || _isTrulyEmpty)
             ? null
             : FloatingActionButton.extended(
@@ -310,8 +264,6 @@ class _ExpensesPageState extends State<ExpensesPage> {
       return RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
-          // AlwaysScrollableScrollPhysics lets the user pull even when the
-          // list is empty so the RefreshIndicator is reachable.
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
             EmptyState(
@@ -389,10 +341,6 @@ class _ExpensesPageState extends State<ExpensesPage> {
 
 // ── Total expenses card ──────────────────────────────────────────────────────
 
-/// The screen's one aggregate figure. [summary] is the server's
-/// `{total_amount, total_count}` for the active filters; null means it has not
-/// arrived yet (or failed), and the card says so rather than showing a sum of
-/// the loaded rows, which would be a different number.
 class _TotalCard extends StatelessWidget {
   const _TotalCard({required this.summary, required this.error});
 
@@ -619,8 +567,6 @@ class _BottomRow extends StatelessWidget {
         ),
       );
     }
-    // hasMore but not loading and no error — invisible spacer (scrolling
-    // triggers loadMore via the NotificationListener).
     return const SizedBox.shrink();
   }
 }

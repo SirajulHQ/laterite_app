@@ -15,15 +15,7 @@ import 'add_user_page.dart';
 import 'quarry_form_page.dart';
 import 'user_actions_sheet.dart';
 
-/// Quarry info (with Edit + Activate/Deactivate) and its user list.
-///
-/// `list-users`' own `quarry` echo only carries `{id, name, isActive}`
-/// (docs/backend.md §9) — not enough to redraw the address/phone/challan
-/// prefix fields — so [quarry] is required from the caller (the admin home
-/// list, or a just-created/just-edited quarry, both of which always have
-/// the full row) and only `isActive`/`name` are ever refreshed from
-/// `list-users`'s partial echo; everything else carries over from
-/// whichever full response last produced it (edit, or the initial one).
+/// Quarry details and user management page for admins.
 class QuarryDetailPage extends StatefulWidget {
   const QuarryDetailPage({super.key, required this.quarry});
 
@@ -35,7 +27,6 @@ class QuarryDetailPage extends StatefulWidget {
 
 class _QuarryDetailPageState extends State<QuarryDetailPage>
     with AdminOnlyGuard<QuarryDetailPage> {
-  // Lazy on purpose — see AdminShellPage's identical field for why.
   late final AdminApi _api = AdminApi(Supabase.instance.client);
 
   late AdminQuarry _quarry;
@@ -59,12 +50,6 @@ class _QuarryDetailPageState extends State<QuarryDetailPage>
     _load();
   }
 
-  /// Loads the quarry and its users. Returns the error if it failed (null on
-  /// success), so a caller can decide whether to tell the user.
-  ///
-  /// A failure only turns the users section into an error when there are no
-  /// users on screen yet; a list that is already showing is kept. (It used to
-  /// be replaced by the error.)
   Future<Object?> _load() async {
     try {
       final result = await _api.listUsers(_quarry.id);
@@ -134,8 +119,6 @@ class _QuarryDetailPageState extends State<QuarryDetailPage>
         context,
         makeActive ? 'Quarry reactivated' : 'Quarry deactivated',
       );
-      // Affects every user's ability to sign in — refetch so each row's
-      // active/inactive badge is never stale.
       await _load();
     } catch (error) {
       if (!mounted) return;
@@ -271,8 +254,6 @@ class _QuarryDetailPageState extends State<QuarryDetailPage>
   }
 
   List<Widget> _usersSection(AppThemeColors colors) {
-    // The error is for "no users have loaded yet"; once there is a list, a
-    // failed reload leaves it alone (and a toast says why).
     if (_users == null && _loadError != null) {
       return [
         EmptyState(

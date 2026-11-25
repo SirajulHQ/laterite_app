@@ -6,9 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../model/auth_session.dart';
 import '../utils/phone_normalizer.dart';
 
-/// Thrown by [AuthController.login]. `.message` is already a sentence fit
-/// for a toast — callers should show it as-is, the same way the rest of the
-/// app shows `ApiException`/caught-error text.
+/// Thrown by [AuthController.login] with a user-facing error message.
 class AuthFailure implements Exception {
   const AuthFailure(this.message);
   final String message;
@@ -17,27 +15,11 @@ class AuthFailure implements Exception {
   String toString() => message;
 }
 
-/// Outcome of checking a signed-in user's own `profiles` row.
 typedef _ProfileLookup = ({AuthSession? session, bool disabled});
 
-/// Session state for the whole app: `login`, `logout`, `restoreSession`, and
-/// an [AuthSession] once signed in. Mirrors [QuarryRepository]'s role as a
-/// single `ChangeNotifier` source of truth, looked up via [AuthScope].
-///
-/// Role and quarry are never trusted from the access token's `user_role` /
-/// `quarry_id` claims — those can be stale for the life of the token (up to
-/// 30 minutes, docs/backend.md §4). Every path that grants a session
-/// ([login], [restoreSession]) re-reads the caller's own `profiles` row and
-/// checks `is_active` itself, the same live check RLS performs server-side.
+/// Session state for the app (`login`, `logout`, `restoreSession`).
 class AuthController extends ChangeNotifier {
   AuthController(SupabaseClient client) : _client = client {
-    // Only `signedOut` is handled reactively — that is the one event this
-    // app needs to react to *while already running* (a refresh that fails
-    // because `admin_revoke_user_sessions` deleted the session row, docs
-    // /backend.md §9). `signedIn` is deliberately not handled here: granting
-    // a session must always go through the profile/is_active check in
-    // [login] or [restoreSession] first. Reacting to it here too would risk a
-    // session being granted from the raw auth event before that check runs.
     _authSubscription = client.auth.onAuthStateChange.listen((state) {
       if (state.event == AuthChangeEvent.signedOut && _session != null) {
         _session = null;
@@ -46,11 +28,6 @@ class AuthController extends ChangeNotifier {
     });
   }
 
-  /// Test-only: seeds [session] directly, with no Supabase client and no
-  /// auth-state subscription — lets a widget test put a page under an
-  /// `AuthScope` ancestor (which `Permissions.of` needs) without touching
-  /// the network. Never call [login], [restoreSession] or [logout] on an
-  /// instance built this way — they all dereference [_client].
   @visibleForTesting
   AuthController.forTesting(AuthSession? session)
     : _client = null,
@@ -63,10 +40,6 @@ class AuthController extends ChangeNotifier {
   AuthSession? get session => _session;
   bool get isSignedIn => _session != null;
 
-  /// Reads the caller's own `profiles` row (joined to its `quarries.name`,
-  /// which the FK makes an unambiguous embed) and decides what it means:
-  /// no row / no recognised role -> nothing to sign in with;
-  /// `is_active = false` -> disabled, distinctly.
   Future<_ProfileLookup> _fetchProfile(String userId) async {
     final data = await _client!
         .from('profiles')
@@ -94,19 +67,6 @@ class AuthController extends ChangeNotifier {
     );
   }
 
-  /// Signs in with phone + password. The phone is normalised exactly the way
-  /// `create-user`'s Edge Function validates one
-  /// (`supabase/functions/_shared/validate.ts`), so the synthetic email built
-  /// here always matches the one an admin's account creation produced.
-  ///
-  /// GoTrue does not currently distinguish a banned account from a wrong
-  /// password at this step — both come back as the same "Invalid login
-  /// credentials" (a known upstream limitation: supabase/auth#1745) — so a
-  /// bad password and a banned-and-deactivated account read the same generic
-  /// message here. Once credentials are accepted, this method makes its own
-  /// `is_active` check and *that* path can and does give the specific
-  /// "disabled" message, which is the case that matters in practice: an
-  /// account disabled after the owner was already using it.
   Future<void> login(String phone, String password) async {
     final digits = normalizePhoneDigits(phone);
     if (digits == null) {
@@ -153,16 +113,7 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Called once at startup, after `Supabase.initialize` has restored any
-  /// persisted session from secure storage. Re-verifies that session against
-  /// the caller's own `profiles` row before trusting it for anything.
-  ///
-  /// A confirmed-disabled account is signed out of Supabase entirely (its
-  /// cached session must not keep working). A network/server failure while
-  /// checking is treated as "no session available right now" *without*
-  /// signing out — a transient outage at app launch should not force a fresh
-  /// password entry once connectivity returns; it just means this launch
-  /// shows the login screen and the next one gets to try again.
+  /// Re-verifies any persisted session against the user's `profiles` row at startup.
   Future<void> restoreSession() async {
     final userId = _client!.auth.currentSession?.user.id;
     if (userId == null) {
@@ -190,34 +141,12 @@ class AuthController extends ChangeNotifier {
   Future<void> logout() async {
     try {
       await _client!.auth.signOut();
-    } catch (_) {
-      // Best-effort: even if the sign-out request itself fails (e.g. no
-      // network), the app must not go on behaving as if it is still signed
-      // in.
-    }
+    } catch (_) {}
     _session = null;
     notifyListeners();
   }
 
-  /// Changes the signed-in user's password. The current password is
-  /// verified by actually re-authenticating with it — GoTrue's `updateUser`
-  /// never itself checks the old password, so a wrong "current password"
-  /// field would otherwise silently succeed and change the password anyway.
-  ///
-  /// Neither call here changes anything [AuthSession] holds (name, phone,
-  /// role, quarry) and `_session` is never touched, so the signed-in user
-  /// stays signed in with the same session throughout — `_authSubscription`
-  /// only clears `_session` on a GoTrue `signedOut` event, and neither
-  /// `signInWithPassword` nor `updateUser` emits one (the former emits
-  /// `signedIn`, deliberately not handled reactively — see the
-  /// constructor's comment; the latter emits `userUpdated`).
-  ///
-  /// This does not revoke the user's other signed-in devices. GoTrue does
-  /// not invalidate other refresh tokens when a password changes via
-  /// `updateUser` — only `reset-user-password` (admin-only, a service-role
-  /// Edge Function) does that, as a deliberate extra step this client has
-  /// no privilege to perform. A device already signed in elsewhere keeps
-  /// working, unaffected, after this call.
+  /// Re-authenticates with [currentPassword] before updating to [newPassword].
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,
