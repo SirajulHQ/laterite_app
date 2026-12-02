@@ -606,6 +606,14 @@ class FailingReadDataSource implements QuarryDataSource {
       _inner.readExpense(id);
 
   @override
+  Future<Map<String, dynamic>> insertExpense(Map<String, dynamic> row) =>
+      _inner.insertExpense(row);
+
+  @override
+  Future<Map<String, dynamic>> updateExpense(Map<String, dynamic> row) =>
+      _inner.updateExpense(row);
+
+  @override
   Future<CustomerHistoryCounts> countCustomerHistory(String customerId) =>
       _inner.countCustomerHistory(customerId);
 

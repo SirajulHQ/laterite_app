@@ -298,6 +298,20 @@ class RemoteDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<Map<String, dynamic>> insertExpense(Map<String, dynamic> row) {
+    throw UnimplementedError(
+      'RemoteDataSource.insertExpense is not implemented.',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> updateExpense(Map<String, dynamic> row) {
+    throw UnimplementedError(
+      'RemoteDataSource.updateExpense is not implemented.',
+    );
+  }
+
+  @override
   Future<CustomerHistoryCounts> countCustomerHistory(String customerId) {
     throw UnimplementedError(
       'RemoteDataSource.countCustomerHistory is not implemented.',

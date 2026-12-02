@@ -721,6 +721,32 @@ class LocalDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<Map<String, dynamic>> insertExpense(Map<String, dynamic> row) async {
+    final expenses = await readExpenses();
+    final inserted = Map<String, dynamic>.from(row);
+    expenses.add(inserted);
+    await writeExpenses(expenses);
+    return Map<String, dynamic>.from(inserted);
+  }
+
+  @override
+  Future<Map<String, dynamic>> updateExpense(Map<String, dynamic> row) async {
+    final expenses = await readExpenses();
+    final index = expenses.indexWhere((e) => e['id'] == row['id']);
+    if (index < 0) {
+      throw StateError('This expense no longer exists');
+    }
+    // createdAt is frozen, as on the server.
+    final updated = <String, dynamic>{
+      ...row,
+      'createdAt': expenses[index]['createdAt'],
+    };
+    expenses[index] = updated;
+    await writeExpenses(expenses);
+    return Map<String, dynamic>.from(updated);
+  }
+
+  @override
   Future<CustomerHistoryCounts> countCustomerHistory(String customerId) async {
     final loads = await readLoads();
     final payments = await readPayments();

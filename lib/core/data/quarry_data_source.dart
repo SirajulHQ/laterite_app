@@ -139,6 +139,17 @@ abstract class QuarryDataSource {
 
   Future<Map<String, dynamic>?> readExpense(String id);
 
+  // ── Per-row expense writes ─────────────────────────────────────────────
+
+  /// Inserts one expense and returns the inserted row (app camelCase shape).
+  /// The data source adds `quarry_id` itself, like the bulk writes do.
+  Future<Map<String, dynamic>> insertExpense(Map<String, dynamic> row);
+
+  /// Updates one expense by `row['id']` and returns the updated row.
+  /// Throws `StateError('This expense no longer exists')` when no row comes
+  /// back (the expense is missing or soft-deleted).
+  Future<Map<String, dynamic>> updateExpense(Map<String, dynamic> row);
+
   Future<CustomerHistoryCounts> countCustomerHistory(String customerId);
 
   Future<ExportChunk> readExportChunk(

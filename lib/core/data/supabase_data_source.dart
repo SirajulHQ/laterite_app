@@ -703,6 +703,40 @@ class SupabaseDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<Map<String, dynamic>> insertExpense(Map<String, dynamic> row) async {
+    final inserted = await _client
+        .from('expenses')
+        .insert(SupabaseRowMapper.expenseInsertRow(row, _quarryId))
+        .select()
+        .single();
+    return SupabaseRowMapper.expenseFromRow(
+      Map<String, dynamic>.from(inserted),
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> updateExpense(Map<String, dynamic> row) async {
+    final id = row['id'] as String;
+    // expenseUpdateRow carries neither id, quarry_id nor created_at; the id
+    // is used only in the filter.
+    // Plain .select() (a list) instead of .maybeSingle(): on an update,
+    // maybeSingle asks PostgREST for a single object, and a newer server
+    // answers "no rows" with a 406 whose wording the client does not treat
+    // as null. An empty list is the same signal without that dependency.
+    final updated = await _client
+        .from('expenses')
+        .update(SupabaseRowMapper.expenseUpdateRow(row))
+        .eq('id', id)
+        .select();
+    if (updated.isEmpty) {
+      throw StateError('This expense no longer exists');
+    }
+    return SupabaseRowMapper.expenseFromRow(
+      Map<String, dynamic>.from(updated.first),
+    );
+  }
+
+  @override
   Future<CustomerHistoryCounts> countCustomerHistory(String customerId) async {
     final results = await Future.wait([
       _client

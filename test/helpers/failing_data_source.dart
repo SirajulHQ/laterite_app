@@ -607,6 +607,27 @@ class FailingDataSource implements QuarryDataSource {
       _expenses.where((e) => e['id'] == id).firstOrNull;
 
   @override
+  Future<Map<String, dynamic>> insertExpense(Map<String, dynamic> row) async {
+    _checkFail();
+    final inserted = Map<String, dynamic>.from(row);
+    _expenses.add(inserted);
+    return Map<String, dynamic>.from(inserted);
+  }
+
+  @override
+  Future<Map<String, dynamic>> updateExpense(Map<String, dynamic> row) async {
+    _checkFail();
+    final index = _expenses.indexWhere((e) => e['id'] == row['id']);
+    if (index < 0) throw StateError('This expense no longer exists');
+    final updated = <String, dynamic>{
+      ...row,
+      'createdAt': _expenses[index]['createdAt'],
+    };
+    _expenses[index] = updated;
+    return Map<String, dynamic>.from(updated);
+  }
+
+  @override
   Future<CustomerHistoryCounts> countCustomerHistory(String customerId) async =>
       CustomerHistoryCounts(
         loads: _loads.where((l) => l['customerId'] == customerId).length,
