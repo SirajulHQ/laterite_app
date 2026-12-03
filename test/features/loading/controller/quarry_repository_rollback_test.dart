@@ -94,10 +94,16 @@ void main() {
   // ── createExpense / updateExpense ─────────────────────────────────────────
 
   group('createExpense / updateExpense — failing data source', () {
+    // The checks below are what the user sees: the call throws, nothing
+    // notifies, and reading the expense by id (the server's state, here the
+    // failing data source's) still gives the OLD values.
+
     test(
-      'a NEW expense is not added to the list when the server rejects it',
+      'a failed CREATE throws, notifies nothing and stores nothing',
       () async {
         final (repo, ds) = await buildFailingRepository(canWrite: true);
+        var notified = 0;
+        repo.addListener(() => notified++);
         ds.shouldFail = true;
 
         await expectLater(
@@ -105,44 +111,68 @@ void main() {
           throwsA(isA<StateError>()),
         );
 
+        expect(notified, 0, reason: 'a failed write notifies nothing');
         expect(
-          repo.expenses,
-          isEmpty,
-          reason: 'no row should appear in the list when the write fails',
+          await repo.fetchExpense('e1'),
+          isNull,
+          reason: 'the server never got the expense',
         );
       },
     );
 
     test(
-      'an EDIT leaves the original value in memory when the server rejects',
+      'a failed UPDATE throws, notifies nothing and keeps the old values',
       () async {
         final (repo, ds) = await _buildSeededRepo();
-
-        final original = repo.expenseById('e1')!;
+        final original = (await repo.fetchExpense('e1'))!;
         expect(original.amount, 500); // confirm seed value
+        var notified = 0;
+        repo.addListener(() => notified++);
 
         ds.shouldFail = true;
-        final edited = original.copyWith(amount: 9999.0);
-
         await expectLater(
-          repo.updateExpense(edited),
+          repo.updateExpense(
+            original.copyWith(amount: 9999.0, title: 'Edited'),
+          ),
           throwsA(isA<StateError>()),
         );
 
-        expect(
-          repo.expenseById('e1')?.amount,
-          500,
-          reason: 'the old value must be restored after a failed edit',
-        );
-        expect(repo.expenses.length, 1, reason: 'no extra row should appear');
+        expect(notified, 0, reason: 'a failed write notifies nothing');
+        final reread = (await repo.fetchExpense('e1'))!;
+        expect(reread.amount, 500, reason: 'the old amount is still stored');
+        expect(reread.title, original.title, reason: 'and the old title');
       },
     );
 
-    test('a successful save IS reflected in the list', () async {
+    test(
+      'a failed DELETE throws, notifies nothing and keeps the expense',
+      () async {
+        final (repo, ds) = await _buildSeededRepo();
+        var notified = 0;
+        repo.addListener(() => notified++);
+
+        ds.shouldFail = true;
+        await expectLater(repo.deleteExpense('e1'), throwsA(isA<StateError>()));
+
+        expect(notified, 0, reason: 'a failed delete notifies nothing');
+        final reread = await repo.fetchExpense('e1');
+        expect(reread, isNotNull, reason: 'the expense is still there');
+        expect(reread!.amount, 500);
+      },
+    );
+
+    test('a confirmed save IS visible by id, and notifies once', () async {
       final (repo, _) = await buildFailingRepository(canWrite: true);
+      var notified = 0;
+      repo.addListener(() => notified++);
+
       await repo.createExpense(_expense());
-      expect(repo.expenses.length, 1);
-      expect(repo.expenses.first.id, 'e1');
+      expect(notified, 1);
+      expect((await repo.fetchExpense('e1'))!.amount, 500);
+
+      await repo.updateExpense(_expense(amount: 750));
+      expect(notified, 2);
+      expect((await repo.fetchExpense('e1'))!.amount, 750);
     });
   });
 

@@ -28,6 +28,7 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 
 // ── Configuration ───────────────────────────────────────────────────────────
 
@@ -2167,7 +2168,9 @@ async function testPaymentsSummary() {
             p_method: "upi",
             p_notes: `probe-${TAG}-${i}`,
             // Distinct instants so (paid_at desc, id desc) paging is stable.
-            p_paid_at: new Date(Date.UTC(2026, 0, 1 + i, 6, 0, 0)).toISOString(),
+            p_paid_at: new Date(
+              Date.UTC(2026, 0, 1 + i, 6, 0, 0),
+            ).toISOString(),
           },
           fx.tokens.aSuper,
         );
@@ -2376,7 +2379,11 @@ async function testPaymentsSummary() {
     eq(before.count, 1, "the new payment is counted while live");
     close(before.amount, 4321, "amount while live");
 
-    const del = await rpc("soft_delete_payment", { p_id: id }, fx.tokens.aSuper);
+    const del = await rpc(
+      "soft_delete_payment",
+      { p_id: id },
+      fx.tokens.aSuper,
+    );
     assert(del.status < 300, `soft_delete_payment failed: ${del.raw}`);
 
     const after = await summary({ p_method: "bank" }, fx.tokens.aSuper);
@@ -2583,7 +2590,11 @@ async function testExpensesSummary() {
       const res = await summary({ p_category: "fuel" }, fx.tokens.aSuper);
       eq(res.status, 200, `summary failed: ${res.raw}`);
       eq(res.count, independentCount, "total_count matches the paged walk");
-      close(res.amount, independentAmount, "total_amount matches the paged walk");
+      close(
+        res.amount,
+        independentAmount,
+        "total_amount matches the paged walk",
+      );
       console.log(
         `  # ${independentCount} rows over pages ${JSON.stringify(pageSizes)}, sum ${independentAmount}`,
       );
@@ -2619,7 +2630,11 @@ async function testExpensesSummary() {
         (s, d) => s + Number(d.total_expenses ?? 0),
         0,
       );
-      close(card.amount, reportTotal, "card total equals sum of v_daily_summary");
+      close(
+        card.amount,
+        reportTotal,
+        "card total equals sum of v_daily_summary",
+      );
 
       const all = await rest("/expenses?select=amount", {
         token: fx.tokens.aSuper,
@@ -2827,7 +2842,11 @@ async function testExpensesSummary() {
       const before = await summary({ p_category: "salary" }, fx.tokens.aSuper);
       eq(before.count, 1, "salary expense counted while live");
       close(before.amount, SALARY_AMOUNT, "salary amount while live");
-      eq((await mirror()).length, 1, "the mirror exists while the expense is live");
+      eq(
+        (await mirror()).length,
+        1,
+        "the mirror exists while the expense is live",
+      );
 
       const del = await rpc(
         "soft_delete_expense",
@@ -2859,7 +2878,9 @@ async function testExpensesSummary() {
 // ── 15. customer_ledger() RPC ───────────────────────────────────────────────
 
 async function testCustomerLedger() {
-  group("customer_ledger(): grants, tenant isolation, ordering, running balance");
+  group(
+    "customer_ledger(): grants, tenant isolation, ordering, running balance",
+  );
 
   const LEDGER = "/rest/v1/rpc/customer_ledger";
   const QA = fx.quarries.a.id;
@@ -3030,7 +3051,9 @@ async function testCustomerLedger() {
     // 22 loads, one a day at 06:00Z...
     const loadRows = [];
     for (let i = 0; i < 22; i++) {
-      loadRows.push(await createLoad({ at: base + i * DAY, total: 1000 + i * 10 }));
+      loadRows.push(
+        await createLoad({ at: base + i * DAY, total: 1000 + i * 10 }),
+      );
     }
     plainLoadIds.push(...loadRows.map((r) => r.id));
     linkedLoad = { id: loadRows[0].id, challan: loadRows[0].challan_number };
@@ -3140,7 +3163,9 @@ async function testCustomerLedger() {
         got.rows.length,
         "no row appears twice",
       );
-      console.log(`  # ${got.rows.length} rows over pages ${JSON.stringify(got.sizes)}`);
+      console.log(
+        `  # ${got.rows.length} rows over pages ${JSON.stringify(got.sizes)}`,
+      );
     },
   );
 
@@ -3176,7 +3201,11 @@ async function testCustomerLedger() {
           r.load_id === next.entry_id
         );
       });
-      eq(paired.length, 2, "both weighbridge payments sit directly above their load");
+      eq(
+        paired.length,
+        2,
+        "both weighbridge payments sit directly above their load",
+      );
     },
   );
 
@@ -3198,20 +3227,23 @@ async function testCustomerLedger() {
     },
   );
 
-  await t("each balance_after steps by exactly its entry's amount", async () => {
-    for (let i = 0; i < full.length; i++) {
-      const row = full[i];
-      const older = full[i + 1]?.balance_after ?? OPENING;
-      const delta =
-        row.entry_type === "load" ? Number(row.amount) : -Number(row.amount);
-      close(
-        Number(row.balance_after) - Number(older),
-        delta,
-        `row ${i} (${row.entry_type} ${row.entry_id}) steps the balance by its amount`,
-        0.001,
-      );
-    }
-  });
+  await t(
+    "each balance_after steps by exactly its entry's amount",
+    async () => {
+      for (let i = 0; i < full.length; i++) {
+        const row = full[i];
+        const older = full[i + 1]?.balance_after ?? OPENING;
+        const delta =
+          row.entry_type === "load" ? Number(row.amount) : -Number(row.amount);
+        close(
+          Number(row.balance_after) - Number(older),
+          delta,
+          `row ${i} (${row.entry_type} ${row.entry_id}) steps the balance by its amount`,
+          0.001,
+        );
+      }
+    },
+  );
 
   // ── what each row carries ────────────────────────────────────────────────
   await t("rows carry the fields the screen needs", async () => {
@@ -3220,7 +3252,11 @@ async function testCustomerLedger() {
     );
     assert(loadRow, "found the linked load");
     eq(loadRow.challan_number, linkedLoad.challan, "load carries its challan");
-    eq(loadRow.product_name, fx.data.a.product.name, "load carries the product name");
+    eq(
+      loadRow.product_name,
+      fx.data.a.product.name,
+      "load carries the product name",
+    );
     assert(Number(loadRow.quantity) > 0, "load carries a quantity");
     assert(loadRow.unit, "load carries a unit");
     assert(Number(loadRow.rate) >= 0, "load carries a rate");
@@ -3230,11 +3266,16 @@ async function testCustomerLedger() {
       (r) => r.entry_type === "payment" && r.load_id === linkedLoad.id,
     );
     assert(against, "found the payment against that load");
-    eq(against.challan_number, linkedLoad.challan, "payment carries its load's challan");
+    eq(
+      against.challan_number,
+      linkedLoad.challan,
+      "payment carries its load's challan",
+    );
     eq(against.method, "cash", "payment carries its method");
 
     const general = full.find(
-      (r) => r.entry_type === "payment" && generalPaymentIds.includes(r.entry_id),
+      (r) =>
+        r.entry_type === "payment" && generalPaymentIds.includes(r.entry_id),
     );
     assert(general, "found a general payment");
     eq(general.load_id, null, "a general payment has no load");
@@ -3262,22 +3303,25 @@ async function testCustomerLedger() {
     }
   });
 
-  await t("the date window is half-open and uses the instants given", async () => {
-    const base = Date.UTC(2026, 3, 1, 0, 0, 0);
-    const from = new Date(base + 2 * DAY).toISOString(); // Apr 3 00:00Z
-    const to = new Date(base + 5 * DAY).toISOString(); // Apr 6 00:00Z
-    const got = await walk(cust.id, { p_from: from, p_to: to });
-    const want = full.filter((r) => {
-      const at = Date.parse(r.entry_at);
-      return at >= Date.parse(from) && at < Date.parse(to);
-    });
-    assert(want.length > 0, "the window must select something");
-    eq(
-      got.rows.map((r) => r.entry_id),
-      want.map((r) => r.entry_id),
-      "window lists exactly the rows inside [from, to)",
-    );
-  });
+  await t(
+    "the date window is half-open and uses the instants given",
+    async () => {
+      const base = Date.UTC(2026, 3, 1, 0, 0, 0);
+      const from = new Date(base + 2 * DAY).toISOString(); // Apr 3 00:00Z
+      const to = new Date(base + 5 * DAY).toISOString(); // Apr 6 00:00Z
+      const got = await walk(cust.id, { p_from: from, p_to: to });
+      const want = full.filter((r) => {
+        const at = Date.parse(r.entry_at);
+        return at >= Date.parse(from) && at < Date.parse(to);
+      });
+      assert(want.length > 0, "the window must select something");
+      eq(
+        got.rows.map((r) => r.entry_id),
+        want.map((r) => r.entry_id),
+        "window lists exactly the rows inside [from, to)",
+      );
+    },
+  );
 
   await t("a 23:50 IST entry falls inside its own IST day only", async () => {
     // IST midnights around 5 Jun 2026.
@@ -3307,15 +3351,25 @@ async function testCustomerLedger() {
   });
 
   await t("p_limit is clamped to a sane range", async () => {
-    const one = await ledger({ p_customer_id: cust.id, p_limit: 0 }, fx.tokens.aSuper);
+    const one = await ledger(
+      { p_customer_id: cust.id, p_limit: 0 },
+      fx.tokens.aSuper,
+    );
     eq(one.rows.length, 1, "a limit of 0 is raised to 1");
-    const neg = await ledger({ p_customer_id: cust.id, p_limit: -5 }, fx.tokens.aSuper);
+    const neg = await ledger(
+      { p_customer_id: cust.id, p_limit: -5 },
+      fx.tokens.aSuper,
+    );
     eq(neg.rows.length, 1, "a negative limit is raised to 1");
     const big = await ledger(
       { p_customer_id: cust.id, p_limit: 100000 },
       fx.tokens.aSuper,
     );
-    eq(big.rows.length, full.length, "a huge limit returns the ledger, capped at 200");
+    eq(
+      big.rows.length,
+      full.length,
+      "a huge limit returns the ledger, capped at 200",
+    );
     assert(big.rows.length <= 200, "never more than 200 rows");
   });
 
@@ -3329,15 +3383,21 @@ async function testCustomerLedger() {
       // A load with nothing recorded against it (so no cascade) and a general
       // payment.
       const loadId = plainLoadIds[1];
-      const loadAmount = Number(
-        full.find((r) => r.entry_id === loadId).amount,
-      );
+      const loadAmount = Number(full.find((r) => r.entry_id === loadId).amount);
       const payId = generalPaymentIds[1];
       const payAmount = Number(full.find((r) => r.entry_id === payId).amount);
 
-      const dl = await rpc("soft_delete_load", { p_id: loadId }, fx.tokens.aSuper);
+      const dl = await rpc(
+        "soft_delete_load",
+        { p_id: loadId },
+        fx.tokens.aSuper,
+      );
       assert(dl.status < 300, `soft_delete_load failed: ${dl.raw}`);
-      const dp = await rpc("soft_delete_payment", { p_id: payId }, fx.tokens.aSuper);
+      const dp = await rpc(
+        "soft_delete_payment",
+        { p_id: payId },
+        fx.tokens.aSuper,
+      );
       assert(dp.status < 300, `soft_delete_payment failed: ${dp.raw}`);
 
       const after = await walk(cust.id);
@@ -3366,7 +3426,12 @@ async function testCustomerLedger() {
         const older = after.rows[i + 1]?.balance_after ?? OPENING;
         const delta =
           row.entry_type === "load" ? Number(row.amount) : -Number(row.amount);
-        close(Number(row.balance_after) - Number(older), delta, `chain at ${i}`, 0.001);
+        close(
+          Number(row.balance_after) - Number(older),
+          delta,
+          `chain at ${i}`,
+          0.001,
+        );
       }
     },
   );
@@ -3421,9 +3486,12 @@ async function testTruckStats() {
 
   /** Count and sum worked out from the loads table itself, as `token`. */
   async function independent(truckId, token = aToken) {
-    const res = await rest(`/loads?truck_id=eq.${truckId}&select=total_amount`, {
-      token,
-    });
+    const res = await rest(
+      `/loads?truck_id=eq.${truckId}&select=total_amount`,
+      {
+        token,
+      },
+    );
     eq(res.status, 200, `loads read failed: ${res.raw}`);
     const rows = res.body ?? [];
     return {
@@ -3460,7 +3528,9 @@ async function testTruckStats() {
     body: { quarry_id: QA, number: `${TAG}-TS-A` },
   });
   assert(truckRes.status < 300, `truck insert failed: ${truckRes.raw}`);
-  const truckA = Array.isArray(truckRes.body) ? truckRes.body[0] : truckRes.body;
+  const truckA = Array.isArray(truckRes.body)
+    ? truckRes.body[0]
+    : truckRes.body;
 
   const emptyRes = await rest("/trucks", {
     token: aToken,
@@ -3516,7 +3586,12 @@ async function testTruckStats() {
     const res = await rest("/v_truck_stats", {
       token: aToken,
       method: "POST",
-      body: { quarry_id: QA, truck_id: truckA.id, load_count: 99, total_sales: 1 },
+      body: {
+        quarry_id: QA,
+        truck_id: truckA.id,
+        load_count: 99,
+        total_sales: 1,
+      },
     });
     assert(
       res.status >= 400,
@@ -3526,21 +3601,26 @@ async function testTruckStats() {
   });
 
   await t("admin reads zero rows from v_truck_stats", async () => {
-    const res = await rest("/v_truck_stats?select=*", { token: fx.tokens.admin });
+    const res = await rest("/v_truck_stats?select=*", {
+      token: fx.tokens.admin,
+    });
     eq(res.status, 200, "request itself should succeed");
     eq(res.body, [], "admin must not see any truck stats");
   });
 
   // ── numbers ──────────────────────────────────────────────────────────────
-  await t("count and total match an independent read of the loads", async () => {
-    const row = await statsFor(truckA.id);
-    assert(row, "the truck has live loads, so it has a row");
-    const ind = await independent(truckA.id);
-    eq(Number(row.load_count), 3, "three live loads");
-    eq(Number(row.load_count), ind.count, "count equals the loads table");
-    close(row.total_sales, 750.5, "total is 100 + 250.50 + 400");
-    close(row.total_sales, ind.sum, "total equals the loads table");
-  });
+  await t(
+    "count and total match an independent read of the loads",
+    async () => {
+      const row = await statsFor(truckA.id);
+      assert(row, "the truck has live loads, so it has a row");
+      const ind = await independent(truckA.id);
+      eq(Number(row.load_count), 3, "three live loads");
+      eq(Number(row.load_count), ind.count, "count equals the loads table");
+      close(row.total_sales, 750.5, "total is 100 + 250.50 + 400");
+      close(row.total_sales, ind.sum, "total equals the loads table");
+    },
+  );
 
   await t("a truck with no loads has no row", async () => {
     eq(await statsFor(truckEmpty.id), null, "no row, which the app reads as 0");
@@ -3567,25 +3647,28 @@ async function testTruckStats() {
     );
   });
 
-  await t("quarry B cannot read quarry A's truck row, and has its own", async () => {
-    eq(
-      await statsFor(truckA.id, fx.tokens.bSuper),
-      null,
-      "A's truck is invisible to B",
-    );
-    const own = await statsFor(truckB.id, fx.tokens.bSuper);
-    assert(own, "B sees its own truck");
-    eq(Number(own.load_count), 1, "B's one load");
-    close(own.total_sales, 9000, "B's total");
-    eq(await statsFor(truckB.id, aToken), null, "B's truck is invisible to A");
-  });
+  await t(
+    "quarry B cannot read quarry A's truck row, and has its own",
+    async () => {
+      eq(
+        await statsFor(truckA.id, fx.tokens.bSuper),
+        null,
+        "A's truck is invisible to B",
+      );
+      const own = await statsFor(truckB.id, fx.tokens.bSuper);
+      assert(own, "B sees its own truck");
+      eq(Number(own.load_count), 1, "B's one load");
+      close(own.total_sales, 9000, "B's total");
+      eq(
+        await statsFor(truckB.id, aToken),
+        null,
+        "B's truck is invisible to A",
+      );
+    },
+  );
 
   await t("soft-deleted loads drop out of count and total", async () => {
-    const del = await rpc(
-      "soft_delete_load",
-      { p_id: loadIds[1] },
-      aToken,
-    );
+    const del = await rpc("soft_delete_load", { p_id: loadIds[1] }, aToken);
     assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
 
     const row = await statsFor(truckA.id);
@@ -3608,7 +3691,9 @@ async function testTruckStats() {
 // ── 17. quarry_dashboard().overdue_customers (0026) ─────────────────────────
 
 async function testDashboardOverdueCustomers() {
-  group("quarry_dashboard(): overdue_customers added, original fields unchanged");
+  group(
+    "quarry_dashboard(): overdue_customers added, original fields unchanged",
+  );
 
   const QA = fx.quarries.a.id;
   const QB = fx.quarries.b.id;
@@ -3637,9 +3722,12 @@ async function testDashboardOverdueCustomers() {
       { token },
     );
     eq(filtered.status, 200, `balances read failed: ${filtered.raw}`);
-    const all = await rest("/v_customer_balances?select=customer_id,outstanding", {
-      token,
-    });
+    const all = await rest(
+      "/v_customer_balances?select=customer_id,outstanding",
+      {
+        token,
+      },
+    );
     eq(all.status, 200, `balances read failed: ${all.raw}`);
     const local = (all.body ?? []).filter((r) => Number(r.outstanding) > 0.5);
     eq(
@@ -3655,7 +3743,11 @@ async function testDashboardOverdueCustomers() {
       token,
       method: "POST",
       prefer: "return=representation",
-      body: { quarry_id: quarryId, name: `${TAG} ${name}`, opening_balance: opening },
+      body: {
+        quarry_id: quarryId,
+        name: `${TAG} ${name}`,
+        opening_balance: opening,
+      },
     });
     assert(res.status < 300, `customer insert failed: ${res.raw}`);
     return (Array.isArray(res.body) ? res.body[0] : res.body).id;
@@ -3672,158 +3764,183 @@ async function testDashboardOverdueCustomers() {
   }
 
   // ── the original contract ────────────────────────────────────────────────
-  await t("original five fields keep their names, order and number type", async () => {
-    const row = await dashboard(aToken);
-    eq(
-      Object.keys(row),
-      [
-        "total_outstanding",
-        "total_expenses",
-        "total_labour_pay",
-        "total_loads",
-        "total_sales",
-        "overdue_customers",
-      ],
-      "the five original keys first, in the original order, new key last",
-    );
-    for (const key of Object.keys(row)) {
-      eq(typeof row[key], "number", `${key} is a JSON number`);
-    }
-  });
+  await t(
+    "original five fields keep their names, order and number type",
+    async () => {
+      const row = await dashboard(aToken);
+      eq(
+        Object.keys(row),
+        [
+          "total_outstanding",
+          "total_expenses",
+          "total_labour_pay",
+          "total_loads",
+          "total_sales",
+          "overdue_customers",
+        ],
+        "the five original keys first, in the original order, new key last",
+      );
+      for (const key of Object.keys(row)) {
+        eq(typeof row[key], "number", `${key} is a JSON number`);
+      }
+    },
+  );
 
-  await t("original five fields still equal independent calculations", async () => {
-    const row = await dashboard(aToken);
+  await t(
+    "original five fields still equal independent calculations",
+    async () => {
+      const row = await dashboard(aToken);
 
-    const bal = await rest("/v_customer_balances?select=outstanding", {
-      token: aToken,
-    });
-    close(
-      row.total_outstanding,
-      (bal.body ?? []).reduce((s, r) => s + Number(r.outstanding), 0),
-      "total_outstanding = sum of v_customer_balances.outstanding",
-    );
+      const bal = await rest("/v_customer_balances?select=outstanding", {
+        token: aToken,
+      });
+      close(
+        row.total_outstanding,
+        (bal.body ?? []).reduce((s, r) => s + Number(r.outstanding), 0),
+        "total_outstanding = sum of v_customer_balances.outstanding",
+      );
 
-    const exp = await rest("/expenses?select=amount", { token: aToken });
-    close(
-      row.total_expenses,
-      (exp.body ?? []).reduce((s, r) => s + Number(r.amount), 0),
-      "total_expenses = sum of live expenses",
-    );
+      const exp = await rest("/expenses?select=amount", { token: aToken });
+      close(
+        row.total_expenses,
+        (exp.body ?? []).reduce((s, r) => s + Number(r.amount), 0),
+        "total_expenses = sum of live expenses",
+      );
 
-    const lab = await rest("/labour?select=salary,ot_hours,ot_rate", {
-      token: aToken,
-    });
-    close(
-      row.total_labour_pay,
-      (lab.body ?? []).reduce(
-        (s, r) => s + Number(r.salary) + Number(r.ot_hours) * Number(r.ot_rate),
-        0,
-      ),
-      "total_labour_pay = sum of salary + ot_hours * ot_rate",
-    );
+      const lab = await rest("/labour?select=salary,ot_hours,ot_rate", {
+        token: aToken,
+      });
+      close(
+        row.total_labour_pay,
+        (lab.body ?? []).reduce(
+          (s, r) =>
+            s + Number(r.salary) + Number(r.ot_hours) * Number(r.ot_rate),
+          0,
+        ),
+        "total_labour_pay = sum of salary + ot_hours * ot_rate",
+      );
 
-    const loads = await rest("/loads?select=total_amount", { token: aToken });
-    eq(
-      Number(row.total_loads),
-      (loads.body ?? []).length,
-      "total_loads = count of live loads",
-    );
-    close(
-      row.total_sales,
-      (loads.body ?? []).reduce((s, r) => s + Number(r.total_amount), 0),
-      "total_sales = sum of live loads",
-    );
-  });
+      const loads = await rest("/loads?select=total_amount", { token: aToken });
+      eq(
+        Number(row.total_loads),
+        (loads.body ?? []).length,
+        "total_loads = count of live loads",
+      );
+      close(
+        row.total_sales,
+        (loads.body ?? []).reduce((s, r) => s + Number(r.total_amount), 0),
+        "total_sales = sum of live loads",
+      );
+    },
+  );
 
   // ── the new field ────────────────────────────────────────────────────────
-  await t("overdue_customers equals an independent count over v_customer_balances", async () => {
-    const row = await dashboard(aToken);
-    eq(
-      Number(row.overdue_customers),
-      await independentOverdue(aToken),
-      "function and independent count agree",
-    );
-  });
+  await t(
+    "overdue_customers equals an independent count over v_customer_balances",
+    async () => {
+      const row = await dashboard(aToken);
+      eq(
+        Number(row.overdue_customers),
+        await independentOverdue(aToken),
+        "function and independent count agree",
+      );
+    },
+  );
 
-  await t("the 0.5 threshold is exclusive, and every boundary lands right", async () => {
-    const before = Number((await dashboard(aToken)).overdue_customers);
+  await t(
+    "the 0.5 threshold is exclusive, and every boundary lands right",
+    async () => {
+      const before = Number((await dashboard(aToken)).overdue_customers);
 
-    // Owes exactly 0.50: not overdue. 0.51: overdue.
-    await addCustomer(aToken, QA, "Overdue exactly 0.50", 0.5);
-    eq(
-      Number((await dashboard(aToken)).overdue_customers),
-      before,
-      "0.50 is not overdue",
-    );
-    await addCustomer(aToken, QA, "Overdue 0.51", 0.51);
-    eq(
-      Number((await dashboard(aToken)).overdue_customers),
-      before + 1,
-      "0.51 is overdue",
-    );
+      // Owes exactly 0.50: not overdue. 0.51: overdue.
+      await addCustomer(aToken, QA, "Overdue exactly 0.50", 0.5);
+      eq(
+        Number((await dashboard(aToken)).overdue_customers),
+        before,
+        "0.50 is not overdue",
+      );
+      await addCustomer(aToken, QA, "Overdue 0.51", 0.51);
+      eq(
+        Number((await dashboard(aToken)).overdue_customers),
+        before + 1,
+        "0.51 is overdue",
+      );
 
-    // Balances reached through payments, not just opening balances.
-    const paidUp = await addCustomer(aToken, QA, "Overdue paid in full", 1000);
-    await pay(aToken, paidUp, 1000);
-    const overpaid = await addCustomer(aToken, QA, "Overdue overpaid", 300);
-    await pay(aToken, overpaid, 400);
-    const justUnder = await addCustomer(aToken, QA, "Overdue left 0.50", 100);
-    await pay(aToken, justUnder, 99.5);
-    const justOver = await addCustomer(aToken, QA, "Overdue left 0.51", 100);
-    await pay(aToken, justOver, 99.49);
+      // Balances reached through payments, not just opening balances.
+      const paidUp = await addCustomer(
+        aToken,
+        QA,
+        "Overdue paid in full",
+        1000,
+      );
+      await pay(aToken, paidUp, 1000);
+      const overpaid = await addCustomer(aToken, QA, "Overdue overpaid", 300);
+      await pay(aToken, overpaid, 400);
+      const justUnder = await addCustomer(aToken, QA, "Overdue left 0.50", 100);
+      await pay(aToken, justUnder, 99.5);
+      const justOver = await addCustomer(aToken, QA, "Overdue left 0.51", 100);
+      await pay(aToken, justOver, 99.49);
 
-    const row = await dashboard(aToken);
-    eq(
-      Number(row.overdue_customers),
-      before + 2,
-      "only the 0.51 customer and the 0.51-after-payment customer are overdue",
-    );
-    eq(
-      Number(row.overdue_customers),
-      await independentOverdue(aToken),
-      "still equals the independent count",
-    );
-  });
+      const row = await dashboard(aToken);
+      eq(
+        Number(row.overdue_customers),
+        before + 2,
+        "only the 0.51 customer and the 0.51-after-payment customer are overdue",
+      );
+      eq(
+        Number(row.overdue_customers),
+        await independentOverdue(aToken),
+        "still equals the independent count",
+      );
+    },
+  );
 
-  await t("a new load makes a customer overdue and deleting it undoes that", async () => {
-    const before = Number((await dashboard(aToken)).overdue_customers);
-    const customerId = await addCustomer(aToken, QA, "Overdue by load", 0);
-    eq(
-      Number((await dashboard(aToken)).overdue_customers),
-      before,
-      "a customer owing nothing is not overdue",
-    );
+  await t(
+    "a new load makes a customer overdue and deleting it undoes that",
+    async () => {
+      const before = Number((await dashboard(aToken)).overdue_customers);
+      const customerId = await addCustomer(aToken, QA, "Overdue by load", 0);
+      eq(
+        Number((await dashboard(aToken)).overdue_customers),
+        before,
+        "a customer owing nothing is not overdue",
+      );
 
-    const created = await rpc(
-      "create_load",
-      {
-        p_customer_id: customerId,
-        p_truck_id: fx.data.a.truck.id,
-        p_product_id: fx.data.a.product.id,
-        p_quantity: 1,
-        p_rate: 200,
-        p_total_amount: 200,
-        p_payment_status: "credit",
-        p_payment_method: "cash",
-        p_paid_amount: 0,
-      },
-      aToken,
-    );
-    assert(created.status < 300, `create_load failed: ${created.raw}`);
-    eq(
-      Number((await dashboard(aToken)).overdue_customers),
-      before + 1,
-      "owing 200 is overdue",
-    );
+      const created = await rpc(
+        "create_load",
+        {
+          p_customer_id: customerId,
+          p_truck_id: fx.data.a.truck.id,
+          p_product_id: fx.data.a.product.id,
+          p_quantity: 1,
+          p_rate: 200,
+          p_total_amount: 200,
+          p_payment_status: "credit",
+          p_payment_method: "cash",
+          p_paid_amount: 0,
+        },
+        aToken,
+      );
+      assert(created.status < 300, `create_load failed: ${created.raw}`);
+      eq(
+        Number((await dashboard(aToken)).overdue_customers),
+        before + 1,
+        "owing 200 is overdue",
+      );
 
-    const del = await rpc("soft_delete_load", { p_id: created.row.id }, aToken);
-    assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
-    eq(
-      Number((await dashboard(aToken)).overdue_customers),
-      before,
-      "the deleted load no longer counts",
-    );
-  });
+      const del = await rpc(
+        "soft_delete_load",
+        { p_id: created.row.id },
+        aToken,
+      );
+      assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
+      eq(
+        Number((await dashboard(aToken)).overdue_customers),
+        before,
+        "the deleted load no longer counts",
+      );
+    },
+  );
 
   await t("a soft-deleted customer is not counted", async () => {
     const before = Number((await dashboard(aToken)).overdue_customers);
@@ -3842,34 +3959,40 @@ async function testDashboardOverdueCustomers() {
     );
   });
 
-  await t("tenant isolation: another quarry's overdue customers are not counted", async () => {
-    const beforeA = Number((await dashboard(aToken)).overdue_customers);
-    const beforeB = Number((await dashboard(bToken)).overdue_customers);
-    eq(beforeB, await independentOverdue(bToken), "B's own count is right");
+  await t(
+    "tenant isolation: another quarry's overdue customers are not counted",
+    async () => {
+      const beforeA = Number((await dashboard(aToken)).overdue_customers);
+      const beforeB = Number((await dashboard(bToken)).overdue_customers);
+      eq(beforeB, await independentOverdue(bToken), "B's own count is right");
 
-    await addCustomer(bToken, QB, "Overdue in B", 777);
+      await addCustomer(bToken, QB, "Overdue in B", 777);
 
-    eq(
-      Number((await dashboard(aToken)).overdue_customers),
-      beforeA,
-      "A's count does not move when B gains an overdue customer",
-    );
-    eq(
-      Number((await dashboard(bToken)).overdue_customers),
-      beforeB + 1,
-      "B's count does",
-    );
-  });
+      eq(
+        Number((await dashboard(aToken)).overdue_customers),
+        beforeA,
+        "A's count does not move when B gains an overdue customer",
+      );
+      eq(
+        Number((await dashboard(bToken)).overdue_customers),
+        beforeB + 1,
+        "B's count does",
+      );
+    },
+  );
 
-  await t("a read-only user sees the same overdue_customers as the superuser", async () => {
-    const reader = await dashboard(fx.tokens.aReader);
-    const owner = await dashboard(aToken);
-    eq(
-      Number(reader.overdue_customers),
-      Number(owner.overdue_customers),
-      "same quarry, same number",
-    );
-  });
+  await t(
+    "a read-only user sees the same overdue_customers as the superuser",
+    async () => {
+      const reader = await dashboard(fx.tokens.aReader);
+      const owner = await dashboard(aToken);
+      eq(
+        Number(reader.overdue_customers),
+        Number(owner.overdue_customers),
+        "same quarry, same number",
+      );
+    },
+  );
 
   await t("admin gets 0 overdue_customers", async () => {
     const row = await dashboard(fx.tokens.admin);
@@ -3899,7 +4022,9 @@ async function testDashboardOverdueCustomers() {
 
 /** Sort key for a PostgREST timestamptz string, exact to the microsecond. */
 function instantKey(s) {
-  const m = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)$/.exec(s);
+  const m = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)$/.exec(
+    s,
+  );
   if (!m) throw new Error(`unexpected timestamp format: ${s}`);
   const ms = Date.parse(`${m[1]}${m[3] === "Z" ? "+00:00" : m[3]}`);
   const frac = (m[2] ?? ".").slice(1).padEnd(6, "0");
@@ -3979,7 +4104,9 @@ async function headCount(table, query, token) {
 }
 
 async function testStep7Reads() {
-  group("Step 7 reads: keyset export, by-id reads, counts, truck filter, truck stats");
+  group(
+    "Step 7 reads: keyset export, by-id reads, counts, truck filter, truck stats",
+  );
 
   const QA = fx.quarries.a.id;
   const QB = fx.quarries.b.id;
@@ -4094,7 +4221,11 @@ async function testStep7Reads() {
         for (const limit of [...limits].filter((n) => n >= 1)) {
           const walk = await exportWalk(table, col, aToken, limit);
           const ids = walk.rows.map((r) => r.id);
-          eq(ids, expected, `limit ${limit}: same rows, same order as a plain read`);
+          eq(
+            ids,
+            expected,
+            `limit ${limit}: same rows, same order as a plain read`,
+          );
           eq(new Set(ids).size, ids.length, `limit ${limit}: no duplicates`);
           assert(
             walk.sizes.every((n) => n > 0) || total === 0,
@@ -4105,80 +4236,96 @@ async function testStep7Reads() {
     );
   }
 
-  await t("keyset: a cursor at an identical instant splits the tie by id only", async () => {
-    const all = await rest("/loads?select=id,loaded_at", { token: aToken });
-    const tied = plainOrder(
-      (all.body ?? []).filter((r) => r.loaded_at === T),
-      "loaded_at",
-    );
-    assert(tied.length >= 5, "five loads share the instant");
-    const middle = tied[2];
-    const chunk = await exportChunk("loads", "loaded_at", aToken, 1000, {
-      at: middle.loaded_at,
-      id: middle.id,
-    });
-    const rest_ = chunk.rows.filter((r) => r.loaded_at === T).map((r) => r.id);
-    eq(
-      rest_,
-      tied.slice(3).map((r) => r.id),
-      "exactly the tied rows with a smaller id, none above, none repeated",
-    );
-    assert(
-      !chunk.rows.some((r) => r.id === middle.id),
-      "the cursor row itself is not returned again",
-    );
-  });
+  await t(
+    "keyset: a cursor at an identical instant splits the tie by id only",
+    async () => {
+      const all = await rest("/loads?select=id,loaded_at", { token: aToken });
+      const tied = plainOrder(
+        (all.body ?? []).filter((r) => r.loaded_at === T),
+        "loaded_at",
+      );
+      assert(tied.length >= 5, "five loads share the instant");
+      const middle = tied[2];
+      const chunk = await exportChunk("loads", "loaded_at", aToken, 1000, {
+        at: middle.loaded_at,
+        id: middle.id,
+      });
+      const rest_ = chunk.rows
+        .filter((r) => r.loaded_at === T)
+        .map((r) => r.id);
+      eq(
+        rest_,
+        tied.slice(3).map((r) => r.id),
+        "exactly the tied rows with a smaller id, none above, none repeated",
+      );
+      assert(
+        !chunk.rows.some((r) => r.id === middle.id),
+        "the cursor row itself is not returned again",
+      );
+    },
+  );
 
-  await t("keyset: one microsecond either side of the cursor lands on the right side", async () => {
-    const all = await rest("/loads?select=id,loaded_at", { token: aToken });
-    const rows = all.body ?? [];
-    const plus = rows.find((r) => r.loaded_at === T_PLUS_1US);
-    const minus = rows.find((r) => r.loaded_at === T_MINUS_1US);
-    assert(plus && minus, "both microsecond neighbours exist");
+  await t(
+    "keyset: one microsecond either side of the cursor lands on the right side",
+    async () => {
+      const all = await rest("/loads?select=id,loaded_at", { token: aToken });
+      const rows = all.body ?? [];
+      const plus = rows.find((r) => r.loaded_at === T_PLUS_1US);
+      const minus = rows.find((r) => r.loaded_at === T_MINUS_1US);
+      assert(plus && minus, "both microsecond neighbours exist");
 
-    // Cursor at the exact instant: the +1µs row (newer) is excluded, the -1µs
-    // row (older) is included.
-    const tied = plainOrder(
-      rows.filter((r) => r.loaded_at === T),
-      "loaded_at",
-    );
-    const top = tied[0];
-    const chunk = await exportChunk("loads", "loaded_at", aToken, 1000, {
-      at: top.loaded_at,
-      id: top.id,
-    });
-    const ids = chunk.rows.map((r) => r.id);
-    assert(!ids.includes(plus.id), "newer by 1µs is not after the cursor");
-    assert(ids.includes(minus.id), "older by 1µs is after the cursor");
-  });
+      // Cursor at the exact instant: the +1µs row (newer) is excluded, the -1µs
+      // row (older) is included.
+      const tied = plainOrder(
+        rows.filter((r) => r.loaded_at === T),
+        "loaded_at",
+      );
+      const top = tied[0];
+      const chunk = await exportChunk("loads", "loaded_at", aToken, 1000, {
+        at: top.loaded_at,
+        id: top.id,
+      });
+      const ids = chunk.rows.map((r) => r.id);
+      assert(!ids.includes(plus.id), "newer by 1µs is not after the cursor");
+      assert(ids.includes(minus.id), "older by 1µs is after the cursor");
+    },
+  );
 
-  await t("keyset: a timestamp with no fractional part round-trips as a cursor", async () => {
-    const all = await rest("/loads?select=id,loaded_at", { token: aToken });
-    const whole = (all.body ?? []).find((r) => r.loaded_at === T_WHOLE);
-    assert(whole, "the whole-second load exists");
-    const chunk = await exportChunk("loads", "loaded_at", aToken, 1000, {
-      at: whole.loaded_at,
-      id: whole.id,
-    });
-    assert(
-      !chunk.rows.some((r) => r.id === whole.id),
-      "the cursor row is excluded",
-    );
-    assert(
-      chunk.rows.every((r) => instantKey(r.loaded_at) <= instantKey(whole.loaded_at)),
-      "nothing newer than the cursor comes back",
-    );
-  });
+  await t(
+    "keyset: a timestamp with no fractional part round-trips as a cursor",
+    async () => {
+      const all = await rest("/loads?select=id,loaded_at", { token: aToken });
+      const whole = (all.body ?? []).find((r) => r.loaded_at === T_WHOLE);
+      assert(whole, "the whole-second load exists");
+      const chunk = await exportChunk("loads", "loaded_at", aToken, 1000, {
+        at: whole.loaded_at,
+        id: whole.id,
+      });
+      assert(
+        !chunk.rows.some((r) => r.id === whole.id),
+        "the cursor row is excluded",
+      );
+      assert(
+        chunk.rows.every(
+          (r) => instantKey(r.loaded_at) <= instantKey(whole.loaded_at),
+        ),
+        "nothing newer than the cursor comes back",
+      );
+    },
+  );
 
-  await t("keyset: another quarry's rows never appear in the walk", async () => {
-    await newLoad(bToken, b, { at: T });
-    const walk = await exportWalk("loads", "loaded_at", aToken, 3);
-    eq(
-      walk.rows.filter((r) => r.quarry_id !== QA).length,
-      0,
-      "only quarry A's rows",
-    );
-  });
+  await t(
+    "keyset: another quarry's rows never appear in the walk",
+    async () => {
+      await newLoad(bToken, b, { at: T });
+      const walk = await exportWalk("loads", "loaded_at", aToken, 3);
+      eq(
+        walk.rows.filter((r) => r.quarry_id !== QA).length,
+        0,
+        "only quarry A's rows",
+      );
+    },
+  );
 
   await t("keyset: soft-deleted rows are not in the walk", async () => {
     const victim = loadIds[0];
@@ -4193,23 +4340,40 @@ async function testStep7Reads() {
     eq(walk.rows.length, (all.body ?? []).length, "same count as a plain read");
   });
 
-  await t("keyset: a row saved between chunks does not shift later chunks", async () => {
-    const before = await rest("/payments?select=id,paid_at", { token: aToken });
-    const expected = plainOrder(before.body ?? [], "paid_at").map((r) => r.id);
+  await t(
+    "keyset: a row saved between chunks does not shift later chunks",
+    async () => {
+      const before = await rest("/payments?select=id,paid_at", {
+        token: aToken,
+      });
+      const expected = plainOrder(before.body ?? [], "paid_at").map(
+        (r) => r.id,
+      );
 
-    const first = await exportChunk("payments", "paid_at", aToken, 3, null);
-    // A payment saved NOW (newer than everything) while the export is running.
-    const late = await newPayment(aToken, a.customer.id, undefined);
-    let cursor = first.next;
-    const seen = first.rows.map((r) => r.id);
-    while (cursor) {
-      const chunk = await exportChunk("payments", "paid_at", aToken, 3, cursor);
-      seen.push(...chunk.rows.map((r) => r.id));
-      cursor = chunk.next;
-    }
-    eq(seen, expected, "the export is exactly the rows that existed when it started");
-    assert(!seen.includes(late), "the late row is not half-included");
-  });
+      const first = await exportChunk("payments", "paid_at", aToken, 3, null);
+      // A payment saved NOW (newer than everything) while the export is running.
+      const late = await newPayment(aToken, a.customer.id, undefined);
+      let cursor = first.next;
+      const seen = first.rows.map((r) => r.id);
+      while (cursor) {
+        const chunk = await exportChunk(
+          "payments",
+          "paid_at",
+          aToken,
+          3,
+          cursor,
+        );
+        seen.push(...chunk.rows.map((r) => r.id));
+        cursor = chunk.next;
+      }
+      eq(
+        seen,
+        expected,
+        "the export is exactly the rows that existed when it started",
+      );
+      assert(!seen.includes(late), "the late row is not half-included");
+    },
+  );
 
   // ── by-id reads ──────────────────────────────────────────────────────────
   const ownLoad = await newLoad(aToken, a, { amount: 321 });
@@ -4237,10 +4401,17 @@ async function testStep7Reads() {
       eq(expense[0].title, `${TAG}-byid`, "the right expense");
     });
 
-    await t(`${who} gets nothing for another quarry's load and expense ids`, async () => {
-      eq(await byId("loads", otherLoad, token), [], "B's load is invisible");
-      eq(await byId("expenses", otherExpense, token), [], "B's expense is invisible");
-    });
+    await t(
+      `${who} gets nothing for another quarry's load and expense ids`,
+      async () => {
+        eq(await byId("loads", otherLoad, token), [], "B's load is invisible");
+        eq(
+          await byId("expenses", otherExpense, token),
+          [],
+          "B's expense is invisible",
+        );
+      },
+    );
   }
 
   await t("an id that never existed returns nothing", async () => {
@@ -4249,36 +4420,67 @@ async function testStep7Reads() {
     eq(await byId("expenses", ghost, aToken), [], "no expense");
   });
 
-  await t("a soft-deleted load and expense return nothing, even to the superuser", async () => {
-    const load = await newLoad(aToken, a, { amount: 5 });
-    const expense = await newExpense(aToken, QA, T, `${TAG}-byid-del`);
-    eq((await byId("loads", load, aToken)).length, 1, "live load is readable");
-    eq((await byId("expenses", expense, aToken)).length, 1, "live expense is readable");
+  await t(
+    "a soft-deleted load and expense return nothing, even to the superuser",
+    async () => {
+      const load = await newLoad(aToken, a, { amount: 5 });
+      const expense = await newExpense(aToken, QA, T, `${TAG}-byid-del`);
+      eq(
+        (await byId("loads", load, aToken)).length,
+        1,
+        "live load is readable",
+      );
+      eq(
+        (await byId("expenses", expense, aToken)).length,
+        1,
+        "live expense is readable",
+      );
 
-    const d1 = await rpc("soft_delete_load", { p_id: load }, aToken);
-    assert(d1.status < 300, `soft_delete_load failed: ${d1.raw}`);
-    const d2 = await rpc("soft_delete_expense", { p_id: expense }, aToken);
-    assert(d2.status < 300, `soft_delete_expense failed: ${d2.raw}`);
+      const d1 = await rpc("soft_delete_load", { p_id: load }, aToken);
+      assert(d1.status < 300, `soft_delete_load failed: ${d1.raw}`);
+      const d2 = await rpc("soft_delete_expense", { p_id: expense }, aToken);
+      assert(d2.status < 300, `soft_delete_expense failed: ${d2.raw}`);
 
-    eq(await byId("loads", load, aToken), [], "deleted load reads as missing");
-    eq(await byId("expenses", expense, aToken), [], "deleted expense reads as missing");
-  });
+      eq(
+        await byId("loads", load, aToken),
+        [],
+        "deleted load reads as missing",
+      );
+      eq(
+        await byId("expenses", expense, aToken),
+        [],
+        "deleted expense reads as missing",
+      );
+    },
+  );
 
   await t("admin gets nothing from either by-id read", async () => {
     eq(await byId("loads", ownLoad, fx.tokens.admin), [], "admin sees no load");
-    eq(await byId("expenses", ownExpense, fx.tokens.admin), [], "admin sees no expense");
+    eq(
+      await byId("expenses", ownExpense, fx.tokens.admin),
+      [],
+      "admin sees no expense",
+    );
   });
 
   // ── countCustomerHistory ─────────────────────────────────────────────────
   async function independentCounts(customerId, token) {
-    const l = await rest(`/loads?customer_id=eq.${customerId}&select=id`, { token });
-    const p = await rest(`/payments?customer_id=eq.${customerId}&select=id`, { token });
+    const l = await rest(`/loads?customer_id=eq.${customerId}&select=id`, {
+      token,
+    });
+    const p = await rest(`/payments?customer_id=eq.${customerId}&select=id`, {
+      token,
+    });
     return { loads: (l.body ?? []).length, payments: (p.body ?? []).length };
   }
   async function headCounts(customerId, token) {
     return {
       loads: await headCount("loads", `customer_id=eq.${customerId}`, token),
-      payments: await headCount("payments", `customer_id=eq.${customerId}`, token),
+      payments: await headCount(
+        "payments",
+        `customer_id=eq.${customerId}`,
+        token,
+      ),
     };
   }
 
@@ -4291,9 +4493,16 @@ async function testStep7Reads() {
   assert(histRes.status < 300, `customer insert failed: ${histRes.raw}`);
   const hist = Array.isArray(histRes.body) ? histRes.body[0] : histRes.body;
 
-  await t("a customer with nothing counts zero loads and zero payments", async () => {
-    eq(await headCounts(hist.id, aToken), { loads: 0, payments: 0 }, "zero and zero");
-  });
+  await t(
+    "a customer with nothing counts zero loads and zero payments",
+    async () => {
+      eq(
+        await headCounts(hist.id, aToken),
+        { loads: 0, payments: 0 },
+        "zero and zero",
+      );
+    },
+  );
 
   const histLoads = [];
   for (const amount of [100, 200, 300]) {
@@ -4319,8 +4528,16 @@ async function testStep7Reads() {
 
   await t("exact HEAD counts equal independent counts", async () => {
     const expected = await independentCounts(hist.id, aToken);
-    eq(expected, { loads: 3, payments: 3 }, "the fixture is what we think it is");
-    eq(await headCounts(hist.id, aToken), expected, "HEAD counts match the rows");
+    eq(
+      expected,
+      { loads: 3, payments: 3 },
+      "the fixture is what we think it is",
+    );
+    eq(
+      await headCounts(hist.id, aToken),
+      expected,
+      "HEAD counts match the rows",
+    );
   });
 
   await t("a read-only user gets the same counts", async () => {
@@ -4332,34 +4549,44 @@ async function testStep7Reads() {
   });
 
   await t("deleting a payment lowers only the payment count", async () => {
-    const del = await rpc("soft_delete_payment", { p_id: histPayments[0] }, aToken);
+    const del = await rpc(
+      "soft_delete_payment",
+      { p_id: histPayments[0] },
+      aToken,
+    );
     assert(del.status < 300, `soft_delete_payment failed: ${del.raw}`);
     const got = await headCounts(hist.id, aToken);
     eq(got, { loads: 3, payments: 2 }, "one payment fewer");
     eq(got, await independentCounts(hist.id, aToken), "still equals the rows");
   });
 
-  await t("deleting a load removes it and its payments from the counts", async () => {
-    const del = await rpc("soft_delete_load", { p_id: histLoads[0] }, aToken);
-    assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
-    const got = await headCounts(hist.id, aToken);
-    eq(got, await independentCounts(hist.id, aToken), "equals the rows");
-    eq(got.loads, 2, "one load fewer");
-    eq(got.payments, 1, "the load's payment went with it");
-  });
+  await t(
+    "deleting a load removes it and its payments from the counts",
+    async () => {
+      const del = await rpc("soft_delete_load", { p_id: histLoads[0] }, aToken);
+      assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
+      const got = await headCounts(hist.id, aToken);
+      eq(got, await independentCounts(hist.id, aToken), "equals the rows");
+      eq(got.loads, 2, "one load fewer");
+      eq(got.payments, 1, "the load's payment went with it");
+    },
+  );
 
-  await t("another quarry's customer counts as zero, and a stranger cannot count ours", async () => {
-    eq(
-      await headCounts(b.customer.id, aToken),
-      { loads: 0, payments: 0 },
-      "A cannot see B's customer history",
-    );
-    eq(
-      await headCounts(hist.id, bToken),
-      { loads: 0, payments: 0 },
-      "B cannot see A's customer history",
-    );
-  });
+  await t(
+    "another quarry's customer counts as zero, and a stranger cannot count ours",
+    async () => {
+      eq(
+        await headCounts(b.customer.id, aToken),
+        { loads: 0, payments: 0 },
+        "A cannot see B's customer history",
+      );
+      eq(
+        await headCounts(hist.id, bToken),
+        { loads: 0, payments: 0 },
+        "B cannot see A's customer history",
+      );
+    },
+  );
 
   await t("admin counts nothing", async () => {
     eq(
@@ -4410,7 +4637,10 @@ async function testStep7Reads() {
   await t("the truckId filter returns only that truck's loads", async () => {
     const rows = await loadsPageForTruck(truck.id, aToken);
     eq(rows.length, 3, "three loads on this truck");
-    assert(rows.every((r) => r.truck_id === truck.id), "every row is this truck's");
+    assert(
+      rows.every((r) => r.truck_id === truck.id),
+      "every row is this truck's",
+    );
     eq(
       rows.map((r) => r.id).sort(),
       [...truckLoadIds].sort(),
@@ -4419,23 +4649,34 @@ async function testStep7Reads() {
     const independent = await rest(`/loads?truck_id=eq.${truck.id}&select=id`, {
       token: aToken,
     });
-    eq(rows.length, (independent.body ?? []).length, "same as an independent count");
-  });
-
-  await t("the truckId filter pages with limit + 1 for end detection", async () => {
-    const page1 = await loadsPageForTruck(truck.id, aToken, 0, 2);
-    eq(page1.length, 3, "limit 2 asks for 3 rows: more exist");
-    const page2 = await loadsPageForTruck(truck.id, aToken, 2, 2);
-    eq(page2.length, 1, "the last page has fewer than limit + 1 rows");
     eq(
-      [...page1.slice(0, 2), ...page2].map((r) => r.id).sort(),
-      [...truckLoadIds].sort(),
-      "the two pages cover the truck exactly once",
+      rows.length,
+      (independent.body ?? []).length,
+      "same as an independent count",
     );
   });
 
+  await t(
+    "the truckId filter pages with limit + 1 for end detection",
+    async () => {
+      const page1 = await loadsPageForTruck(truck.id, aToken, 0, 2);
+      eq(page1.length, 3, "limit 2 asks for 3 rows: more exist");
+      const page2 = await loadsPageForTruck(truck.id, aToken, 2, 2);
+      eq(page2.length, 1, "the last page has fewer than limit + 1 rows");
+      eq(
+        [...page1.slice(0, 2), ...page2].map((r) => r.id).sort(),
+        [...truckLoadIds].sort(),
+        "the two pages cover the truck exactly once",
+      );
+    },
+  );
+
   await t("another quarry's truck id returns nothing", async () => {
-    eq(await loadsPageForTruck(b.truck.id, aToken), [], "A cannot read B's truck loads");
+    eq(
+      await loadsPageForTruck(b.truck.id, aToken),
+      [],
+      "A cannot read B's truck loads",
+    );
     eq(
       await loadsPageForTruck(truck.id, bToken),
       [],
@@ -4444,44 +4685,56 @@ async function testStep7Reads() {
   });
 
   // ── v_truck_stats through the data source's query shape ──────────────────
-  await t("v_truck_stats read with the data source's select matches independent count and sum", async () => {
-    const res = await rest("/v_truck_stats?select=truck_id,load_count,total_sales", {
-      token: aToken,
-    });
-    eq(res.status, 200, `v_truck_stats read failed: ${res.raw}`);
-    const stats = new Map((res.body ?? []).map((r) => [r.truck_id, r]));
+  await t(
+    "v_truck_stats read with the data source's select matches independent count and sum",
+    async () => {
+      const res = await rest(
+        "/v_truck_stats?select=truck_id,load_count,total_sales",
+        {
+          token: aToken,
+        },
+      );
+      eq(res.status, 200, `v_truck_stats read failed: ${res.raw}`);
+      const stats = new Map((res.body ?? []).map((r) => [r.truck_id, r]));
 
-    const loads = await rest("/loads?select=truck_id,total_amount", { token: aToken });
-    const expected = new Map();
-    for (const l of loads.body ?? []) {
-      const e = expected.get(l.truck_id) ?? { count: 0, sum: 0 };
-      e.count += 1;
-      e.sum += Number(l.total_amount);
-      expected.set(l.truck_id, e);
-    }
+      const loads = await rest("/loads?select=truck_id,total_amount", {
+        token: aToken,
+      });
+      const expected = new Map();
+      for (const l of loads.body ?? []) {
+        const e = expected.get(l.truck_id) ?? { count: 0, sum: 0 };
+        e.count += 1;
+        e.sum += Number(l.total_amount);
+        expected.set(l.truck_id, e);
+      }
 
-    eq(
-      [...stats.keys()].sort(),
-      [...expected.keys()].sort(),
-      "a truck is listed exactly when it has live loads",
-    );
-    for (const [truckId, e] of expected) {
-      const s = stats.get(truckId);
-      eq(Number(s.load_count), e.count, `load_count for ${truckId}`);
-      close(s.total_sales, e.sum, `total_sales for ${truckId}`);
-    }
-    eq(
-      Object.keys(res.body?.[0] ?? {}).sort(),
-      ["load_count", "total_sales", "truck_id"],
-      "only the selected columns",
-    );
+      eq(
+        [...stats.keys()].sort(),
+        [...expected.keys()].sort(),
+        "a truck is listed exactly when it has live loads",
+      );
+      for (const [truckId, e] of expected) {
+        const s = stats.get(truckId);
+        eq(Number(s.load_count), e.count, `load_count for ${truckId}`);
+        close(s.total_sales, e.sum, `total_sales for ${truckId}`);
+      }
+      eq(
+        Object.keys(res.body?.[0] ?? {}).sort(),
+        ["load_count", "total_sales", "truck_id"],
+        "only the selected columns",
+      );
 
-    // The two trucks made above, by name.
-    eq(Number(stats.get(truck.id).load_count), 3, "three loads on the first truck");
-    close(stats.get(truck.id).total_sales, 66, "11 + 22 + 33");
-    eq(Number(stats.get(otherTruck.id).load_count), 1, "one on the other");
-    close(stats.get(otherTruck.id).total_sales, 44, "its one load");
-  });
+      // The two trucks made above, by name.
+      eq(
+        Number(stats.get(truck.id).load_count),
+        3,
+        "three loads on the first truck",
+      );
+      close(stats.get(truck.id).total_sales, 66, "11 + 22 + 33");
+      eq(Number(stats.get(otherTruck.id).load_count), 1, "one on the other");
+      close(stats.get(otherTruck.id).total_sales, 44, "its one load");
+    },
+  );
 }
 
 // ── 19. One balance, three screens (Step 7.3) ───────────────────────────────
@@ -4493,7 +4746,9 @@ async function testStep7Reads() {
 // view (picker), and customer_ledger()'s newest row (ledger header).
 
 async function testBalancesAgree() {
-  group("Balances: payment form, picker and ledger top agree, via the real API");
+  group(
+    "Balances: payment form, picker and ledger top agree, via the real API",
+  );
 
   const QA = fx.quarries.a.id;
   const aToken = fx.tokens.aSuper;
@@ -4549,7 +4804,10 @@ async function testBalancesAgree() {
 
   /** What the payment form reads: one customer's row. */
   async function formBalance(customerId, token = aToken) {
-    const res = await rest(`/v_customer_balances?customer_id=eq.${customerId}&select=*`, { token });
+    const res = await rest(
+      `/v_customer_balances?customer_id=eq.${customerId}&select=*`,
+      { token },
+    );
     eq(res.status, 200, `form read failed: ${res.raw}`);
     eq((res.body ?? []).length, 1, "exactly one balance row for the customer");
     return Number(res.body[0].outstanding);
@@ -4559,7 +4817,9 @@ async function testBalancesAgree() {
   async function pickerRows(token = aToken) {
     const res = await rest("/v_customer_balances?select=*", { token });
     eq(res.status, 200, `picker read failed: ${res.raw}`);
-    return new Map((res.body ?? []).map((r) => [r.customer_id, Number(r.outstanding)]));
+    return new Map(
+      (res.body ?? []).map((r) => [r.customer_id, Number(r.outstanding)]),
+    );
   }
 
   /** What the ledger header shows: the newest entry's running balance. */
@@ -4583,9 +4843,18 @@ async function testBalancesAgree() {
 
   /** Opening + loads - payments, from the raw rows. */
   async function fromRows(customerId, opening) {
-    const l = await rest(`/loads?customer_id=eq.${customerId}&select=total_amount`, { token: aToken });
-    const p = await rest(`/payments?customer_id=eq.${customerId}&select=amount`, { token: aToken });
-    const billed = (l.body ?? []).reduce((s, r) => s + Number(r.total_amount), 0);
+    const l = await rest(
+      `/loads?customer_id=eq.${customerId}&select=total_amount`,
+      { token: aToken },
+    );
+    const p = await rest(
+      `/payments?customer_id=eq.${customerId}&select=amount`,
+      { token: aToken },
+    );
+    const billed = (l.body ?? []).reduce(
+      (s, r) => s + Number(r.total_amount),
+      0,
+    );
     const paid = (p.body ?? []).reduce((s, r) => s + Number(r.amount), 0);
     return opening + billed - paid;
   }
@@ -4618,27 +4887,33 @@ async function testBalancesAgree() {
   const overpaid = await makeCustomer("Balance Overpaid", overpaidOpening);
   await payFor(overpaid, 350, "2026-02-14T08:00:00+00:00");
 
-  await t("form, picker and ledger top agree for a customer with a messy history", async () => {
-    const expected = await fromRows(mixed, opening);
-    const form = await formBalance(mixed);
-    const picker = (await pickerRows()).get(mixed);
-    const ledger = await ledgerTop(mixed);
+  await t(
+    "form, picker and ledger top agree for a customer with a messy history",
+    async () => {
+      const expected = await fromRows(mixed, opening);
+      const form = await formBalance(mixed);
+      const picker = (await pickerRows()).get(mixed);
+      const ledger = await ledgerTop(mixed);
 
-    close(form, expected, "form balance equals opening + loads - payments");
-    close(picker, form, "picker equals form");
-    close(ledger, form, "ledger top equals form");
-    // 1234.50 + (1000 + 2500.75 + 300) - (400 + 150.25)
-    close(form, 4485, "and it is the number worked out by hand");
-  });
+      close(form, expected, "form balance equals opening + loads - payments");
+      close(picker, form, "picker equals form");
+      close(ledger, form, "ledger top equals form");
+      // 1234.50 + (1000 + 2500.75 + 300) - (400 + 150.25)
+      close(form, 4485, "and it is the number worked out by hand");
+    },
+  );
 
-  await t("a customer who has overpaid reads the same negative number everywhere", async () => {
-    const expected = await fromRows(overpaid, overpaidOpening);
-    const form = await formBalance(overpaid);
-    close(form, -250, "100 - 350");
-    close(form, expected, "equals the rows");
-    close((await pickerRows()).get(overpaid), form, "picker equals form");
-    close(await ledgerTop(overpaid), form, "ledger top equals form");
-  });
+  await t(
+    "a customer who has overpaid reads the same negative number everywhere",
+    async () => {
+      const expected = await fromRows(overpaid, overpaidOpening);
+      const form = await formBalance(overpaid);
+      close(form, -250, "100 - 350");
+      close(form, expected, "equals the rows");
+      close((await pickerRows()).get(overpaid), form, "picker equals form");
+      close(await ledgerTop(overpaid), form, "ledger top equals form");
+    },
+  );
 
   await t("a read-only user sees the same three numbers", async () => {
     const token = fx.tokens.aReader;
@@ -4648,45 +4923,54 @@ async function testBalancesAgree() {
     close(await ledgerTop(mixed, token), form, "ledger top");
   });
 
-  await t("after another payment all three drop by the same amount", async () => {
-    const before = await formBalance(mixed);
-    await payFor(mixed, 85.5, undefined);
-    const form = await formBalance(mixed);
-    close(form, before - 85.5, "form moved by the payment");
-    close((await pickerRows()).get(mixed), form, "picker follows");
-    close(await ledgerTop(mixed), form, "ledger top follows");
-    close(form, await fromRows(mixed, opening), "still equals the rows");
-  });
+  await t(
+    "after another payment all three drop by the same amount",
+    async () => {
+      const before = await formBalance(mixed);
+      await payFor(mixed, 85.5, undefined);
+      const form = await formBalance(mixed);
+      close(form, before - 85.5, "form moved by the payment");
+      close((await pickerRows()).get(mixed), form, "picker follows");
+      close(await ledgerTop(mixed), form, "ledger top follows");
+      close(form, await fromRows(mixed, opening), "still equals the rows");
+    },
+  );
 
   await t("another quarry sees none of these customers' balances", async () => {
     const other = await pickerRows(fx.tokens.bSuper);
     assert(!other.has(mixed) && !other.has(overpaid), "not in B's picker");
-    const res = await rest(`/v_customer_balances?customer_id=eq.${mixed}&select=*`, {
-      token: fx.tokens.bSuper,
-    });
+    const res = await rest(
+      `/v_customer_balances?customer_id=eq.${mixed}&select=*`,
+      {
+        token: fx.tokens.bSuper,
+      },
+    );
     eq(res.body, [], "B's form read finds no row");
   });
 
-  await t("the dashboard's totals are the sum and the count of the picker rows", async () => {
-    const rows = await pickerRows();
-    const dash = await http("/rest/v1/rpc/quarry_dashboard", {
-      method: "POST",
-      token: aToken,
-      body: {},
-    });
-    eq(dash.status, 200, `quarry_dashboard failed: ${dash.raw}`);
-    const row = Array.isArray(dash.body) ? dash.body[0] : dash.body;
-    close(
-      row.total_outstanding,
-      [...rows.values()].reduce((s, v) => s + v, 0),
-      "total_outstanding equals the sum of every picker row",
-    );
-    eq(
-      Number(row.overdue_customers),
-      [...rows.values()].filter((v) => v > 0.5).length,
-      "overdue_customers equals the number of picker rows above 0.5",
-    );
-  });
+  await t(
+    "the dashboard's totals are the sum and the count of the picker rows",
+    async () => {
+      const rows = await pickerRows();
+      const dash = await http("/rest/v1/rpc/quarry_dashboard", {
+        method: "POST",
+        token: aToken,
+        body: {},
+      });
+      eq(dash.status, 200, `quarry_dashboard failed: ${dash.raw}`);
+      const row = Array.isArray(dash.body) ? dash.body[0] : dash.body;
+      close(
+        row.total_outstanding,
+        [...rows.values()].reduce((s, v) => s + v, 0),
+        "total_outstanding equals the sum of every picker row",
+      );
+      eq(
+        Number(row.overdue_customers),
+        [...rows.values()].filter((v) => v > 0.5).length,
+        "overdue_customers equals the number of picker rows above 0.5",
+      );
+    },
+  );
 }
 
 // ── 20. Truck screens and the delete-customer counts (Step 7.4) ─────────────
@@ -4738,7 +5022,10 @@ async function testTruckScreensAndCustomerCounts() {
 
   /** The header read: the whole view, picking the truck's row (none = 0, 0). */
   async function header(truckId, token = aToken) {
-    const res = await rest("/v_truck_stats?select=truck_id,load_count,total_sales", { token });
+    const res = await rest(
+      "/v_truck_stats?select=truck_id,load_count,total_sales",
+      { token },
+    );
     eq(res.status, 200, `stats read failed: ${res.raw}`);
     const row = (res.body ?? []).find((r) => r.truck_id === truckId);
     return {
@@ -4801,44 +5088,80 @@ async function testTruckScreensAndCustomerCounts() {
     });
   }
 
-  await t("header equals an independent count and sum, soft-deleted loads excluded", async () => {
-    const h = await header(truck);
-    eq(h.count, 21, "23 loads minus the two deleted");
-    close(h.sum, liveAmounts.reduce((s, v) => s + v, 0), "the sum of the 21 live amounts");
+  await t(
+    "header equals an independent count and sum, soft-deleted loads excluded",
+    async () => {
+      const h = await header(truck);
+      eq(h.count, 21, "23 loads minus the two deleted");
+      close(
+        h.sum,
+        liveAmounts.reduce((s, v) => s + v, 0),
+        "the sum of the 21 live amounts",
+      );
 
-    const all = await rest(`/loads?truck_id=eq.${truck}&select=total_amount`, { token: aToken });
-    eq((all.body ?? []).length, 21, "an independent read agrees on the count");
-    close(
-      h.sum,
-      (all.body ?? []).reduce((s, r) => s + Number(r.total_amount), 0),
-      "and on the sum",
-    );
-  });
+      const all = await rest(
+        `/loads?truck_id=eq.${truck}&select=total_amount`,
+        { token: aToken },
+      );
+      eq(
+        (all.body ?? []).length,
+        21,
+        "an independent read agrees on the count",
+      );
+      close(
+        h.sum,
+        (all.body ?? []).reduce((s, r) => s + Number(r.total_amount), 0),
+        "and on the sum",
+      );
+    },
+  );
 
   await t("the header is the whole truck, not the first page", async () => {
     const h = await header(truck);
     const first = await history(truck);
     assert(first.rows.length === 21, "history walks 21 rows over two pages");
-    eq(first.pages, [21, 1], "page one is full (limit + 1), page two has the last row");
-    const firstPageSum = first.rows.slice(0, 20).reduce((s, r) => s + Number(r.total_amount), 0);
-    assert(Math.abs(h.sum - firstPageSum) > 1, "so the header differs from a sum of one page");
+    eq(
+      first.pages,
+      [21, 1],
+      "page one is full (limit + 1), page two has the last row",
+    );
+    const firstPageSum = first.rows
+      .slice(0, 20)
+      .reduce((s, r) => s + Number(r.total_amount), 0);
+    assert(
+      Math.abs(h.sum - firstPageSum) > 1,
+      "so the header differs from a sum of one page",
+    );
     assert(h.count > 20, "and counts past a page");
   });
 
-  await t("the paged history is this truck's live loads, newest first, each once", async () => {
-    const { rows } = await history(truck);
-    eq(rows.length, 21, "21 live loads");
-    assert(rows.every((r) => r.truck_id === truck), "only this truck's loads");
-    eq(new Set(rows.map((r) => r.id)).size, 21, "no duplicates across pages");
-    assert(!rows.some((r) => r.id === loadIds[3] || r.id === loadIds[17]), "deleted loads absent");
-    const times = rows.map((r) => Date.parse(r.loaded_at));
-    eq(times, [...times].sort((x, y) => y - x), "newest first");
-    close(
-      rows.reduce((s, r) => s + Number(r.total_amount), 0),
-      (await header(truck)).sum,
-      "the rows add up to the header",
-    );
-  });
+  await t(
+    "the paged history is this truck's live loads, newest first, each once",
+    async () => {
+      const { rows } = await history(truck);
+      eq(rows.length, 21, "21 live loads");
+      assert(
+        rows.every((r) => r.truck_id === truck),
+        "only this truck's loads",
+      );
+      eq(new Set(rows.map((r) => r.id)).size, 21, "no duplicates across pages");
+      assert(
+        !rows.some((r) => r.id === loadIds[3] || r.id === loadIds[17]),
+        "deleted loads absent",
+      );
+      const times = rows.map((r) => Date.parse(r.loaded_at));
+      eq(
+        times,
+        [...times].sort((x, y) => y - x),
+        "newest first",
+      );
+      close(
+        rows.reduce((s, r) => s + Number(r.total_amount), 0),
+        (await header(truck)).sum,
+        "the rows add up to the header",
+      );
+    },
+  );
 
   await t("a read-only user reads the same header and history", async () => {
     const token = fx.tokens.aReader;
@@ -4847,25 +5170,42 @@ async function testTruckScreensAndCustomerCounts() {
     eq((await history(truck, token)).rows.length, 21, "same rows");
   });
 
-  await t("another quarry's loads are absent from this truck, and this truck from theirs", async () => {
-    const mine = await history(truck);
-    assert(mine.rows.every((r) => r.quarry_id === QA), "no other quarry's row");
-    const h = await header(truck);
-    assert(!h.listed.includes(bTruck), "B's truck is not in A's stats");
-    eq((await history(truck, bToken)).rows, [], "B reads nothing for A's truck");
-    eq((await header(truck, bToken)).count, 0, "B's header for A's truck is empty");
-    eq((await header(bTruck, bToken)).count, 3, "B sees its own truck");
-    eq((await history(bTruck)).rows, [], "A reads nothing for B's truck");
-  });
+  await t(
+    "another quarry's loads are absent from this truck, and this truck from theirs",
+    async () => {
+      const mine = await history(truck);
+      assert(
+        mine.rows.every((r) => r.quarry_id === QA),
+        "no other quarry's row",
+      );
+      const h = await header(truck);
+      assert(!h.listed.includes(bTruck), "B's truck is not in A's stats");
+      eq(
+        (await history(truck, bToken)).rows,
+        [],
+        "B reads nothing for A's truck",
+      );
+      eq(
+        (await header(truck, bToken)).count,
+        0,
+        "B's header for A's truck is empty",
+      );
+      eq((await header(bTruck, bToken)).count, 3, "B sees its own truck");
+      eq((await history(bTruck)).rows, [], "A reads nothing for B's truck");
+    },
+  );
 
-  await t("a truck with no live loads has no row (the header reads 0 and 0)", async () => {
-    const empty = await makeTruck(aToken, QA, `${TAG}-S74-EMPTY`);
-    const h = await header(empty);
-    eq(h.count, 0, "zero");
-    eq(h.sum, 0, "zero");
-    assert(!h.listed.includes(empty), "and it has no row at all");
-    eq((await history(empty)).rows, [], "no history either");
-  });
+  await t(
+    "a truck with no live loads has no row (the header reads 0 and 0)",
+    async () => {
+      const empty = await makeTruck(aToken, QA, `${TAG}-S74-EMPTY`);
+      const h = await header(empty);
+      eq(h.count, 0, "zero");
+      eq(h.sum, 0, "zero");
+      assert(!h.listed.includes(empty), "and it has no row at all");
+      eq((await history(empty)).rows, [], "no history either");
+    },
+  );
 
   // ── the delete-customer dialog's numbers ─────────────────────────────────
   const custRes = await rest("/customers", {
@@ -4875,7 +5215,9 @@ async function testTruckScreensAndCustomerCounts() {
     body: { quarry_id: QA, name: `${TAG} S74 Delete Dialog` },
   });
   assert(custRes.status < 300, `customer insert failed: ${custRes.raw}`);
-  const customer = (Array.isArray(custRes.body) ? custRes.body[0] : custRes.body).id;
+  const customer = (
+    Array.isArray(custRes.body) ? custRes.body[0] : custRes.body
+  ).id;
   const custLoads = [];
   for (let i = 0; i < 25; i++) {
     custLoads.push(
@@ -4907,39 +5249,532 @@ async function testTruckScreensAndCustomerCounts() {
   async function dialogCounts(customerId, token = aToken) {
     return {
       loads: await headCount("loads", `customer_id=eq.${customerId}`, token),
-      payments: await headCount("payments", `customer_id=eq.${customerId}`, token),
+      payments: await headCount(
+        "payments",
+        `customer_id=eq.${customerId}`,
+        token,
+      ),
     };
   }
   async function independentDialogCounts(customerId, token = aToken) {
-    const l = await rest(`/loads?customer_id=eq.${customerId}&select=id`, { token });
-    const p = await rest(`/payments?customer_id=eq.${customerId}&select=id`, { token });
+    const l = await rest(`/loads?customer_id=eq.${customerId}&select=id`, {
+      token,
+    });
+    const p = await rest(`/payments?customer_id=eq.${customerId}&select=id`, {
+      token,
+    });
     return { loads: (l.body ?? []).length, payments: (p.body ?? []).length };
   }
 
-  await t("the dialog's counts equal independent counts for a customer past one page", async () => {
-    const got = await dialogCounts(customer);
-    eq(got, { loads: 25, payments: 4 }, "25 loads and 4 payments, counted without rows");
-    eq(got, await independentDialogCounts(customer), "same as reading the rows");
+  await t(
+    "the dialog's counts equal independent counts for a customer past one page",
+    async () => {
+      const got = await dialogCounts(customer);
+      eq(
+        got,
+        { loads: 25, payments: 4 },
+        "25 loads and 4 payments, counted without rows",
+      );
+      eq(
+        got,
+        await independentDialogCounts(customer),
+        "same as reading the rows",
+      );
+    },
+  );
+
+  await t(
+    "deleting a load and a payment changes the counts the dialog would show",
+    async () => {
+      // A load deleted takes its own payments with it (custPayments[0] was on
+      // custLoads[0]); one general payment is deleted separately.
+      let del = await rpc("soft_delete_load", { p_id: custLoads[0] }, aToken);
+      assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
+      del = await rpc("soft_delete_payment", { p_id: custPayments[3] }, aToken);
+      assert(del.status < 300, `soft_delete_payment failed: ${del.raw}`);
+
+      const got = await dialogCounts(customer);
+      eq(got, await independentDialogCounts(customer), "still equals the rows");
+      eq(got.loads, 24, "one load fewer");
+      eq(
+        got.payments,
+        2,
+        "four, minus the deleted load's payment, minus the general one",
+      );
+    },
+  );
+
+  await t(
+    "a read-only user gets the same dialog numbers; a stranger gets zeros",
+    async () => {
+      const mine = await dialogCounts(customer);
+      eq(
+        await dialogCounts(customer, fx.tokens.aReader),
+        mine,
+        "read-only sees the same",
+      );
+      eq(
+        await dialogCounts(customer, bToken),
+        { loads: 0, payments: 0 },
+        "B sees nothing",
+      );
+    },
+  );
+}
+
+// ── 21. Expense row writes, exactly as the app sends them (Step 7.7a) ───────
+//
+// The app saves an expense with one insert (quarry_id added by the data source)
+// or one update filtered by id (no id, quarry_id or created_at in the body),
+// both asking for the row back. "This expense no longer exists" rests on one
+// server behaviour that the mocked HTTP tests cannot prove: an update that
+// matches no live row answers 200 with an empty list rather than an error.
+//
+// The salary mirror group compares the server's salary_payments with an
+// expectation computed by a small model of the Dart rule
+// (QuarryRepository._mirrorSalaryPayment) and nothing else, so drift between
+// that Dart copy and migration 0011 fails here.
+
+async function testExpenseRowWrites() {
+  group("Expense row writes, exactly as the app sends them (Step 7.7a)");
+
+  const QA = fx.quarries.a.id;
+  const QB = fx.quarries.b.id;
+  const aToken = fx.tokens.aSuper;
+  const bToken = fx.tokens.bSuper;
+  const readerToken = fx.tokens.aReader;
+  const SINGLE = "application/vnd.pgrst.object+json";
+
+  /** SupabaseRowMapper.expenseInsertRow: every column the app sends. */
+  function insertShape(id, quarryId, over = {}) {
+    return {
+      id,
+      quarry_id: quarryId,
+      category: "fuel",
+      title: "Diesel",
+      amount: 1800.5,
+      hours: 0,
+      hourly_rate: 0,
+      notes: "",
+      bill_image_path: "",
+      spent_at: "2026-04-02T05:15:00.000000Z",
+      labour_id: null,
+      ot_hours: 0,
+      quantity: null,
+      rate: null,
+      ...over,
+    };
+  }
+
+  /** SupabaseRowMapper.expenseUpdateRow: the insert shape without id and quarry_id. */
+  function updateShape(id, over = {}) {
+    // eslint-disable-next-line no-unused-vars
+    const { id: _id, quarry_id: _quarry, ...rest } = insertShape(id, QA, over);
+    return rest;
+  }
+
+  /** `.insert(row).select().single()` */
+  const appInsert = (token, row) =>
+    rest("/expenses", {
+      token,
+      method: "POST",
+      prefer: "return=representation",
+      accept: SINGLE,
+      body: row,
+    });
+
+  /** `.update(payload).eq('id', id).select()` */
+  const appUpdate = (token, id, payload) =>
+    rest(`/expenses?id=eq.${id}`, {
+      token,
+      method: "PATCH",
+      prefer: "return=representation",
+      body: payload,
+    });
+
+  /** The stored row as it really is, deleted or not (service role). */
+  async function stored(id) {
+    const rows = await sql(`/expenses?id=eq.${id}&select=*`);
+    return rows[0] ?? null;
+  }
+
+  async function makeExpense(over = {}) {
+    const id = randomUUID();
+    const res = await appInsert(aToken, insertShape(id, QA, over));
+    assert(res.status === 201, `insert failed: ${res.status} ${res.raw}`);
+    return id;
+  }
+
+  async function auditCount(id) {
+    const res = await rest(`/audit_log?record_id=eq.${id}&select=id`, {
+      token: aToken,
+    });
+    eq(res.status, 200, `audit read failed: ${res.raw}`);
+    return (res.body ?? []).length;
+  }
+
+  // ── insert ───────────────────────────────────────────────────────────────
+
+  await t("a superuser inserts an expense with the app's shape, quarry_id included", async () => {
+    const id = randomUUID();
+    const res = await appInsert(aToken, insertShape(id, QA));
+    eq(res.status, 201, `insert refused: ${res.raw}`);
+    eq(res.body.id, id, "the app's own id is kept");
+    eq(res.body.quarry_id, QA, "stamped with the user's quarry");
+    eq(res.body.category, "fuel", "category");
+    close(res.body.amount, 1800.5, "amount");
+    eq(res.body.title, "Diesel", "title");
+    assert(res.body.created_at, "the server stamps created_at");
+    eq(res.body.deleted_at, null, "a live row");
+    eq(Date.parse(res.body.spent_at), Date.parse("2026-04-02T05:15:00Z"), "spent_at instant");
   });
 
-  await t("deleting a load and a payment changes the counts the dialog would show", async () => {
-    // A load deleted takes its own payments with it (custPayments[0] was on
-    // custLoads[0]); one general payment is deleted separately.
-    let del = await rpc("soft_delete_load", { p_id: custLoads[0] }, aToken);
-    assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
-    del = await rpc("soft_delete_payment", { p_id: custPayments[3] }, aToken);
-    assert(del.status < 300, `soft_delete_payment failed: ${del.raw}`);
-
-    const got = await dialogCounts(customer);
-    eq(got, await independentDialogCounts(customer), "still equals the rows");
-    eq(got.loads, 24, "one load fewer");
-    eq(got.payments, 2, "four, minus the deleted load's payment, minus the general one");
+  await t("an insert stamped with another quarry is refused", async () => {
+    const res = await appInsert(aToken, insertShape(randomUUID(), QB));
+    denied(res, "insert into another quarry must be refused");
   });
 
-  await t("a read-only user gets the same dialog numbers; a stranger gets zeros", async () => {
-    const mine = await dialogCounts(customer);
-    eq(await dialogCounts(customer, fx.tokens.aReader), mine, "read-only sees the same");
-    eq(await dialogCounts(customer, bToken), { loads: 0, payments: 0 }, "B sees nothing");
+  await t("a read-only user cannot insert an expense", async () => {
+    const id = randomUUID();
+    const res = await appInsert(readerToken, insertShape(id, QA));
+    denied(res, "read-only insert must be refused");
+    eq(await stored(id), null, "and nothing was written");
+  });
+
+  // ── update ───────────────────────────────────────────────────────────────
+
+  await t("a superuser updates with the app's shape (no id, quarry_id, created_at) and gets the row back", async () => {
+    const id = await makeExpense();
+    const before = await stored(id);
+
+    const payload = updateShape(id, {
+      title: "Diesel 80L",
+      amount: 2500,
+      notes: "edited",
+    });
+    for (const frozen of ["id", "quarry_id", "created_at"]) {
+      assert(!(frozen in payload), `${frozen} must not be in the update body`);
+    }
+    const res = await appUpdate(aToken, id, payload);
+
+    eq(res.status, 200, `update refused: ${res.raw}`);
+    eq(res.body.length, 1, "exactly the updated row comes back");
+    const [row] = res.body;
+    eq(row.id, id, "same row");
+    eq(row.title, "Diesel 80L", "title changed");
+    close(row.amount, 2500, "amount changed");
+    eq(row.notes, "edited", "notes changed");
+    eq(row.quarry_id, QA, "quarry unchanged");
+    eq(row.created_at, before.created_at, "created_at unchanged");
+    eq(
+      (await sql(`/expenses?id=eq.${id}&select=id`)).length,
+      1,
+      "an edit never adds a row",
+    );
+  });
+
+  await t("an update of a missing id returns no row (the 'no longer exists' signal)", async () => {
+    const res = await appUpdate(aToken, randomUUID(), updateShape("-", { amount: 5 }));
+    eq(res.status, 200, `a missing id is not an error: ${res.status} ${res.raw}`);
+    eq(res.body, [], "an empty list, which the app reads as 'no longer exists'");
+  });
+
+  await t("an update of a soft-deleted expense returns no row and changes nothing", async () => {
+    const id = await makeExpense({ amount: 300 });
+    const del = await rpc("soft_delete_expense", { p_id: id }, aToken);
+    assert(del.status < 300, `soft_delete_expense failed: ${del.raw}`);
+
+    const res = await appUpdate(aToken, id, updateShape(id, { amount: 9999 }));
+    eq(res.status, 200, `not an error: ${res.status} ${res.raw}`);
+    eq(res.body, [], "no row, so the app says 'no longer exists'");
+
+    const row = await stored(id);
+    close(row.amount, 300, "the deleted row keeps its old amount");
+    assert(row.deleted_at, "and stays deleted, not resurrected by the edit");
+  });
+
+  await t("a read-only user's update changes nothing", async () => {
+    const id = await makeExpense({ amount: 400 });
+    const res = await appUpdate(readerToken, id, updateShape(id, { amount: 1 }));
+    assert(
+      res.status >= 400 || (Array.isArray(res.body) && res.body.length === 0),
+      `read-only update appeared to succeed: ${res.status} ${res.raw}`,
+    );
+    close((await stored(id)).amount, 400, "amount untouched");
+  });
+
+  await t("another quarry's expense cannot be updated", async () => {
+    const res = await appInsert(bToken, insertShape(randomUUID(), QB, { amount: 700 }));
+    eq(res.status, 201, `B's insert failed: ${res.raw}`);
+    const idB = res.body.id;
+
+    const hit = await appUpdate(aToken, idB, updateShape(idB, { amount: 1, title: "HIJACKED" }));
+    eq(hit.body ?? [], [], "no row from another quarry");
+    const row = await stored(idB);
+    close(row.amount, 700, "B's amount untouched");
+    eq(row.title, "Diesel", "B's title untouched");
+    eq(row.quarry_id, QB, "still B's");
+  });
+
+  await t("id, quarry_id and created_at cannot be changed by an update", async () => {
+    const id = await makeExpense();
+    const before = await stored(id);
+    const attempts = [
+      ["id", randomUUID()],
+      ["quarry_id", QB],
+      ["created_at", "2001-01-01T00:00:00Z"],
+      ["deleted_at", "2026-01-01T00:00:00Z"],
+    ];
+    for (const [column, value] of attempts) {
+      const res = await appUpdate(aToken, id, { [column]: value });
+      denied(res, `${column} must be frozen against updates`);
+    }
+    const after = await stored(id);
+    eq(after, before, "the row is exactly as it was");
+  });
+
+  await t("Padhaar quantity and rate are written, survive an update, and clear when the category changes", async () => {
+    const id = await makeExpense({
+      category: "padhaar",
+      title: "",
+      amount: 1000,
+      quantity: 5,
+      rate: 200,
+    });
+    let row = await stored(id);
+    close(row.quantity, 5, "quantity on insert");
+    close(row.rate, 200, "rate on insert");
+
+    const res = await appUpdate(
+      aToken,
+      id,
+      updateShape(id, { category: "padhaar", title: "", amount: 1800, quantity: 9, rate: 200 }),
+    );
+    eq(res.status, 200, `update refused: ${res.raw}`);
+    close(res.body[0].quantity, 9, "quantity returned");
+    close(res.body[0].rate, 200, "rate returned");
+    close(res.body[0].amount, 1800, "amount returned");
+
+    const again = await appUpdate(
+      aToken,
+      id,
+      updateShape(id, { category: "padhaar", title: "", amount: 1800, quantity: 9, rate: 200, notes: "n" }),
+    );
+    row = again.body[0];
+    close(row.quantity, 9, "quantity survives an update of another field");
+    close(row.rate, 200, "rate survives an update of another field");
+
+    const away = await appUpdate(
+      aToken,
+      id,
+      updateShape(id, { category: "fuel", amount: 1800, quantity: null, rate: null }),
+    );
+    eq(away.body[0].quantity, null, "quantity cleared");
+    eq(away.body[0].rate, null, "rate cleared");
+  });
+
+  // ── audit ────────────────────────────────────────────────────────────────
+
+  await t("an update that changes nothing writes no audit entry; a real change writes one", async () => {
+    const id = await makeExpense();
+    const current = await stored(id);
+    const sameBody = updateShape(id, {
+      // exactly what is stored, in the app's shape
+      category: current.category,
+      title: current.title,
+      amount: Number(current.amount),
+      hours: Number(current.hours),
+      hourly_rate: Number(current.hourly_rate),
+      notes: current.notes,
+      bill_image_path: current.bill_image_path,
+      spent_at: current.spent_at,
+      labour_id: current.labour_id,
+      ot_hours: Number(current.ot_hours),
+      quantity: current.quantity,
+      rate: current.rate,
+    });
+
+    const before = await auditCount(id);
+    eq(before, 1, "the insert is the only entry");
+
+    const same = await appUpdate(aToken, id, sameBody);
+    eq(same.status, 200, `no-op update refused: ${same.raw}`);
+    eq(same.body.length, 1, "the row still comes back");
+    eq(await auditCount(id), before, "a no-op update writes no audit entry");
+
+    const changed = await appUpdate(aToken, id, { ...sameBody, amount: 1801 });
+    eq(changed.body.length, 1, "a real change");
+    eq(await auditCount(id), before + 1, "writes exactly one entry");
+  });
+
+  await t("a no-op update of a salary expense writes no audit entry for it or its mirror", async () => {
+    const labour = await rest("/labour", {
+      token: aToken,
+      method: "POST",
+      prefer: "return=representation",
+      body: { quarry_id: QA, name: `${TAG} S77 Audit Labour`, salary: 1000 },
+    });
+    assert(labour.status < 300, `labour insert failed: ${labour.raw}`);
+    const labourId = labour.body[0].id;
+
+    const id = await makeExpense({
+      category: "salary",
+      title: "",
+      amount: 1200,
+      labour_id: labourId,
+    });
+    const current = await stored(id);
+    const sameBody = updateShape(id, {
+      category: "salary",
+      title: current.title,
+      amount: Number(current.amount),
+      notes: current.notes,
+      spent_at: current.spent_at,
+      labour_id: labourId,
+    });
+    const before = await auditCount(id);
+    assert(before >= 2, "the expense insert and its mirror insert are both recorded");
+
+    const same = await appUpdate(aToken, id, sameBody);
+    eq(same.status, 200, `no-op update refused: ${same.raw}`);
+    eq(await auditCount(id), before, "nothing new, in either table");
+  });
+
+  // ── salary mirror against the Dart rule ──────────────────────────────────
+
+  /**
+   * The Dart rule, written out independently of the SQL:
+   *   1. drop the entry with the expense's id from every labour;
+   *   2. if the expense is a salary expense with a labour, add it to that labour
+   *      with paidAt = spentAt and the OT note when otHours > 0.
+   * Deleting an expense is step 1 alone.
+   */
+  class DartMirror {
+    constructor() {
+      this.history = new Map();
+    }
+    drop(id) {
+      for (const entries of this.history.values()) entries.delete(id);
+    }
+    save(e) {
+      this.drop(e.id);
+      if (e.category !== "salary" || !e.labourId) return;
+      if (!this.history.has(e.labourId)) this.history.set(e.labourId, new Map());
+      this.history.get(e.labourId).set(e.id, {
+        id: e.id,
+        labour_id: e.labourId,
+        amount: e.amount,
+        paid_at: Date.parse(e.spentAt),
+        note: e.otHours > 0 ? "Salary expense (incl. OT)" : "Salary expense",
+      });
+    }
+    entries(labourIds) {
+      return labourIds
+        .flatMap((l) => [...(this.history.get(l)?.values() ?? [])])
+        .sort((x, y) => x.id.localeCompare(y.id));
+    }
+  }
+
+  await t("the server's salary_payments equal the Dart mirror rules through create, edit, move, category switch, clear and delete", async () => {
+    const mk = async (name) => {
+      const res = await rest("/labour", {
+        token: aToken,
+        method: "POST",
+        prefer: "return=representation",
+        body: { quarry_id: QA, name: `${TAG} S77 ${name}`, salary: 1000 },
+      });
+      assert(res.status < 300, `labour insert failed: ${res.raw}`);
+      return res.body[0].id;
+    };
+    const L1 = await mk("Mirror One");
+    const L2 = await mk("Mirror Two");
+    const labourIds = [L1, L2];
+
+    const model = new DartMirror();
+    const T1 = "2026-05-10T04:30:00.000000Z";
+    const T2 = "2026-05-12T09:00:00.000000Z";
+
+    async function serverEntries() {
+      const res = await rest(
+        `/salary_payments?labour_id=in.(${labourIds.join(",")})&select=id,labour_id,amount,paid_at,note`,
+        { token: aToken },
+      );
+      eq(res.status, 200, `salary_payments read failed: ${res.raw}`);
+      return (res.body ?? [])
+        .map((r) => ({
+          id: r.id,
+          labour_id: r.labour_id,
+          amount: Number(r.amount),
+          paid_at: Date.parse(r.paid_at),
+          note: r.note,
+        }))
+        .sort((x, y) => x.id.localeCompare(y.id));
+    }
+
+    async function expectMirror(step) {
+      eq(await serverEntries(), model.entries(labourIds), `after: ${step}`);
+    }
+
+    /** One app save: the expense as the app holds it, sent as the app sends it. */
+    async function save(isNew, e, step) {
+      const body = {
+        category: e.category,
+        title: "",
+        amount: e.amount,
+        spent_at: e.spentAt,
+        labour_id: e.labourId || null,
+        ot_hours: e.otHours,
+      };
+      const res = isNew
+        ? await appInsert(aToken, insertShape(e.id, QA, body))
+        : await appUpdate(aToken, e.id, updateShape(e.id, body));
+      assert(res.status < 300, `${step} failed: ${res.status} ${res.raw}`);
+      model.save(e);
+      await expectMirror(step);
+    }
+
+    const other = {
+      id: randomUUID(),
+      category: "salary",
+      labourId: L1,
+      amount: 900,
+      otHours: 0,
+      spentAt: T1,
+    };
+    const s = {
+      id: randomUUID(),
+      category: "salary",
+      labourId: L1,
+      amount: 12000,
+      otHours: 0,
+      spentAt: T1,
+    };
+
+    await save(true, other, "an unrelated salary expense is created");
+    await save(true, s, "create a salary expense");
+    await save(false, { ...s, amount: 13500, otHours: 3 }, "edit the amount and add OT hours");
+    await save(false, { ...s, amount: 13500, otHours: 3, labourId: L2 }, "move it to another labour");
+    await save(false, { ...s, category: "fuel", labourId: "", amount: 13500 }, "switch the category away from salary");
+    await save(false, { ...s, labourId: L1, amount: 13500 }, "switch it back to salary (the retired mirror revives)");
+    await save(false, { ...s, labourId: "", amount: 13500 }, "clear the labour");
+    await save(false, { ...s, labourId: L2, amount: 14000, spentAt: T2 }, "salary again, new date");
+
+    const del = await rpc("soft_delete_expense", { p_id: s.id }, aToken);
+    assert(del.status < 300, `soft_delete_expense failed: ${del.raw}`);
+    model.drop(s.id);
+    await expectMirror("delete the expense");
+
+    // Retired is soft, never a hard delete: the row is still there, deleted.
+    const kept = await sql(`/salary_payments?id=eq.${s.id}&select=deleted_at`);
+    eq(kept.length, 1, "the mirror row is retired, not removed");
+    assert(kept[0].deleted_at, "and marked deleted");
+
+    // The unrelated entry was never touched by any of it.
+    eq(
+      (await serverEntries()).map((r) => r.id),
+      [other.id],
+      "only the unrelated entry remains",
+    );
   });
 }
 
@@ -4967,6 +5802,7 @@ async function main() {
   await testStep7Reads();
   await testBalancesAgree();
   await testTruckScreensAndCustomerCounts();
+  await testExpenseRowWrites();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);
