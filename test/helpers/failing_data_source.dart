@@ -147,6 +147,24 @@ class FailingDataSource implements QuarryDataSource {
       _loads.where((l) => l['id'] == id).firstOrNull;
 
   @override
+  Future<Map<String, dynamic>> updateLoad(Map<String, dynamic> row) async {
+    _checkFail();
+    final index = _loads.indexWhere((l) => l['id'] == row['id']);
+    if (index < 0) throw StateError('This load no longer exists');
+    final updated = <String, dynamic>{
+      ..._loads[index],
+      ...row,
+      'challanNumber': _loads[index]['challanNumber'],
+    };
+    _loads[index] = updated;
+    return Map<String, dynamic>.from(updated);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readPaymentsForLoad(String loadId) async =>
+      _payments.where((p) => p['loadId'] == loadId).toList();
+
+  @override
   Future<Map<String, dynamic>> recordLabourPayment(
     Map<String, dynamic> input,
   ) async {

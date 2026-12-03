@@ -290,6 +290,41 @@ class SupabaseDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<Map<String, dynamic>> updateLoad(Map<String, dynamic> row) async {
+    final id = row['id'] as String;
+    // loadUpdateRow holds exactly the columns the 0006 grant lets an edit
+    // change: no id, quarry_id, created_at or challan_number. A plain
+    // .select() (a list) instead of .maybeSingle(), as for expenses: an update
+    // that matches no live row answers with an empty list.
+    final updated = await _client
+        .from('loads')
+        .update(SupabaseRowMapper.loadUpdateRow(row))
+        .eq('id', id)
+        .select();
+    if (updated.isEmpty) {
+      throw StateError('This load no longer exists');
+    }
+    final stored = Map<String, dynamic>.from(updated.first);
+    // Keep the session snapshot honest for the bulk writeLoads (until 7.7c).
+    _cacheFor(QuarryCollection.loads)[id] = stored;
+    return SupabaseRowMapper.loadFromRow(stored);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readPaymentsForLoad(String loadId) async {
+    final rows = await _client
+        .from('payments')
+        .select()
+        .eq('load_id', loadId)
+        .order('paid_at')
+        .order('id');
+    return [
+      for (final row in rows)
+        SupabaseRowMapper.paymentFromRow(Map<String, dynamic>.from(row)),
+    ];
+  }
+
+  @override
   Future<Map<String, dynamic>> recordLabourPayment(
     Map<String, dynamic> input,
   ) async {

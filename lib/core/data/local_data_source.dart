@@ -178,6 +178,30 @@ class LocalDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<Map<String, dynamic>> updateLoad(Map<String, dynamic> row) async {
+    final loads = await readLoads();
+    final index = loads.indexWhere((l) => l['id'] == row['id']);
+    if (index < 0) {
+      throw StateError('This load no longer exists');
+    }
+    // The challan number is assigned once at creation and never changes.
+    final updated = <String, dynamic>{
+      ...loads[index],
+      ...row,
+      'challanNumber': loads[index]['challanNumber'],
+    };
+    loads[index] = updated;
+    await writeLoads(loads);
+    return Map<String, dynamic>.from(updated);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readPaymentsForLoad(String loadId) async {
+    final payments = await readPayments();
+    return payments.where((p) => p['loadId'] == loadId).toList();
+  }
+
+  @override
   Future<Map<String, dynamic>> recordLabourPayment(
     Map<String, dynamic> input,
   ) async {

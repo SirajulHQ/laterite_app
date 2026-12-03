@@ -5778,6 +5778,402 @@ async function testExpenseRowWrites() {
   });
 }
 
+// ── 22. Load row writes, exactly as the app sends them (Step 7.7b) ──────────
+//
+// Creating goes through create_load (challan number, collected money and the
+// payment status are decided by the server). Editing is one update filtered by
+// id with the columns of SupabaseRowMapper.loadUpdateRow, asking for the row
+// back. "This load no longer exists" rests on an update that matches no live
+// row answering 200 with an empty list.
+//
+// What the grants really say (0006), which differs from the design note:
+// rate, unit, total_amount, payment_status, payment_method and paid_amount ARE
+// updatable (the edit form changes them). Only id, quarry_id, created_at,
+// challan_number and deleted_at/deleted_by are frozen. A direct update does
+// NOT re-derive paid_amount / payment_status from the payments (only
+// create_load, record_payment and the payment soft-delete do), and
+// v_customer_balances ignores those columns: it is total_amount against the
+// payments table.
+
+async function testLoadRowWrites() {
+  group("Load row writes, exactly as the app sends them (Step 7.7b)");
+
+  const QA = fx.quarries.a.id;
+  const aToken = fx.tokens.aSuper;
+  const bToken = fx.tokens.bSuper;
+  const readerToken = fx.tokens.aReader;
+  const a = fx.data.a;
+  const b = fx.data.b;
+
+  /** create_load, as the data source calls it. */
+  async function newLoad(token, d, over = {}) {
+    const res = await rpc(
+      "create_load",
+      {
+        p_id: randomUUID(),
+        p_customer_id: d.customer.id,
+        p_truck_id: d.truck.id,
+        p_product_id: d.product.id,
+        p_quantity: 10,
+        p_rate: 100,
+        p_total_amount: 1000,
+        p_payment_status: "credit",
+        p_payment_method: "cash",
+        p_paid_amount: 0,
+        p_unit: "truckLoad",
+        p_driver_name: "Ravi",
+        p_driver_phone: "",
+        p_notes: "",
+        p_loaded_at: "2026-04-01T06:00:00.000000Z",
+        ...over,
+      },
+      token,
+    );
+    assert(res.status < 300, `create_load failed: ${res.status} ${res.raw}`);
+    return res.row;
+  }
+
+  /** SupabaseRowMapper.loadUpdateRow, filled from a stored row plus changes. */
+  function updateShape(row, over = {}) {
+    return {
+      customer_id: row.customer_id,
+      truck_id: row.truck_id,
+      product_id: row.product_id,
+      driver_name: row.driver_name,
+      driver_phone: row.driver_phone,
+      quantity: Number(row.quantity),
+      unit: row.unit,
+      rate: Number(row.rate),
+      total_amount: Number(row.total_amount),
+      payment_status: row.payment_status,
+      payment_method: row.payment_method,
+      paid_amount: Number(row.paid_amount),
+      notes: row.notes,
+      loaded_at: row.loaded_at,
+      ...over,
+    };
+  }
+
+  /** `.update(payload).eq('id', id).select()` */
+  const appUpdate = (token, id, payload) =>
+    rest(`/loads?id=eq.${id}`, {
+      token,
+      method: "PATCH",
+      prefer: "return=representation",
+      body: payload,
+    });
+
+  /** The stored row as it really is, deleted or not (service role). */
+  async function stored(id) {
+    const rows = await sql(`/loads?id=eq.${id}&select=*`);
+    return rows[0] ?? null;
+  }
+
+  async function auditCount(id) {
+    const res = await rest(`/audit_log?record_id=eq.${id}&select=id`, {
+      token: aToken,
+    });
+    eq(res.status, 200, `audit read failed: ${res.raw}`);
+    return (res.body ?? []).length;
+  }
+
+  async function newCustomer(name) {
+    const res = await rest("/customers", {
+      token: aToken,
+      method: "POST",
+      prefer: "return=representation",
+      body: { quarry_id: QA, name: `${TAG} S77b ${name}`, opening_balance: 0 },
+    });
+    assert(res.status < 300, `customer insert failed: ${res.raw}`);
+    return res.body[0];
+  }
+
+  async function balance(customerId) {
+    const res = await rest(
+      `/v_customer_balances?customer_id=eq.${customerId}&select=total_billed,total_collected,outstanding`,
+      { token: aToken },
+    );
+    eq(res.status, 200, `balance read failed: ${res.raw}`);
+    const row = res.body[0];
+    return {
+      billed: Number(row.total_billed),
+      collected: Number(row.total_collected),
+      outstanding: Number(row.outstanding),
+    };
+  }
+
+  // ── update ───────────────────────────────────────────────────────────────
+
+  await t("a superuser edits a load with the app's shape and gets the row back", async () => {
+    const load = await newLoad(aToken, a);
+    const before = await stored(load.id);
+
+    const res = await appUpdate(
+      aToken,
+      load.id,
+      updateShape(before, {
+        driver_name: "Sunil",
+        quantity: 12.5,
+        total_amount: 1250,
+        notes: "edited",
+        loaded_at: "2026-04-02T07:00:00.000000Z",
+      }),
+    );
+
+    eq(res.status, 200, `update refused: ${res.raw}`);
+    eq(res.body.length, 1, "exactly the updated row comes back");
+    const [row] = res.body;
+    eq(row.id, load.id, "same row");
+    eq(row.driver_name, "Sunil", "driver changed");
+    close(row.quantity, 12.5, "quantity changed");
+    close(row.total_amount, 1250, "total changed");
+    eq(row.notes, "edited", "notes changed");
+    eq(Date.parse(row.loaded_at), Date.parse("2026-04-02T07:00:00Z"), "date changed");
+    eq(row.quarry_id, QA, "quarry unchanged");
+    eq(row.created_at, before.created_at, "created_at unchanged");
+    eq(row.challan_number, before.challan_number, "challan number unchanged");
+    eq((await sql(`/loads?id=eq.${load.id}&select=id`)).length, 1, "no extra row");
+  });
+
+  await t("rate and unit are editable by the grant (the edit form changes them)", async () => {
+    const load = await newLoad(aToken, a);
+    const before = await stored(load.id);
+    const res = await appUpdate(
+      aToken,
+      load.id,
+      updateShape(before, { rate: 150, unit: "cubicFeet", total_amount: 1500 }),
+    );
+    eq(res.status, 200, `update refused: ${res.raw}`);
+    close(res.body[0].rate, 150, "rate");
+    eq(res.body[0].unit, "cubicFeet", "unit");
+  });
+
+  await t("id, quarry_id, created_at, challan_number and deleted_at cannot be changed", async () => {
+    const load = await newLoad(aToken, a);
+    const before = await stored(load.id);
+    const attempts = [
+      ["id", randomUUID()],
+      ["quarry_id", fx.quarries.b.id],
+      ["created_at", "2001-01-01T00:00:00Z"],
+      ["challan_number", "LQ-0000-0000"],
+      ["deleted_at", "2026-01-01T00:00:00Z"],
+    ];
+    for (const [column, value] of attempts) {
+      const res = await appUpdate(aToken, load.id, { [column]: value });
+      denied(res, `${column} must be frozen against updates`);
+    }
+    eq(await stored(load.id), before, "the row is exactly as it was");
+  });
+
+  await t("an update of a missing id returns no row (the 'no longer exists' signal)", async () => {
+    const template = await stored((await newLoad(aToken, a)).id);
+    const res = await appUpdate(aToken, randomUUID(), updateShape(template, { notes: "x" }));
+    eq(res.status, 200, `a missing id is not an error: ${res.status} ${res.raw}`);
+    eq(res.body, [], "an empty list, which the app reads as 'no longer exists'");
+  });
+
+  await t("an update of a soft-deleted load returns no row and changes nothing", async () => {
+    const load = await newLoad(aToken, a);
+    const before = await stored(load.id);
+    const del = await rpc("soft_delete_load", { p_id: load.id }, aToken);
+    assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
+
+    const res = await appUpdate(aToken, load.id, updateShape(before, { total_amount: 9999 }));
+    eq(res.status, 200, `not an error: ${res.status} ${res.raw}`);
+    eq(res.body, [], "no row, so the app says 'no longer exists'");
+
+    const row = await stored(load.id);
+    close(row.total_amount, 1000, "the deleted load keeps its old total");
+    assert(row.deleted_at, "and stays deleted");
+  });
+
+  await t("a read-only user cannot update a load", async () => {
+    const load = await newLoad(aToken, a);
+    const before = await stored(load.id);
+    const res = await appUpdate(readerToken, load.id, updateShape(before, { total_amount: 1 }));
+    assert(
+      res.status >= 400 || (Array.isArray(res.body) && res.body.length === 0),
+      `read-only update appeared to succeed: ${res.status} ${res.raw}`,
+    );
+    eq(await stored(load.id), before, "nothing changed");
+  });
+
+  await t("another quarry's load cannot be updated", async () => {
+    const bLoad = await newLoad(bToken, b);
+    const before = await stored(bLoad.id);
+    const res = await appUpdate(aToken, bLoad.id, updateShape(before, { notes: "HIJACKED", total_amount: 1 }));
+    eq(res.body ?? [], [], "no row from another quarry");
+    eq(await stored(bLoad.id), before, "B's load is untouched");
+  });
+
+  // ── audit ────────────────────────────────────────────────────────────────
+
+  await t("an update that changes nothing writes no audit entry; a real change writes one", async () => {
+    const load = await newLoad(aToken, a);
+    const current = await stored(load.id);
+    const before = await auditCount(load.id);
+    eq(before, 1, "the insert is the only entry");
+
+    const same = await appUpdate(aToken, load.id, updateShape(current));
+    eq(same.status, 200, `no-op update refused: ${same.raw}`);
+    eq(same.body.length, 1, "the row still comes back");
+    eq(await auditCount(load.id), before, "a no-op update writes no audit entry");
+
+    const changed = await appUpdate(aToken, load.id, updateShape(current, { notes: "now different" }));
+    eq(changed.body.length, 1, "a real change");
+    eq(await auditCount(load.id), before + 1, "writes exactly one entry");
+  });
+
+  // ── challan numbers ──────────────────────────────────────────────────────
+
+  await t("editing never touches the challan counter: the next load gets the next number", async () => {
+    const first = await newLoad(aToken, a);
+    const row = await stored(first.id);
+    for (let i = 0; i < 3; i++) {
+      const res = await appUpdate(aToken, first.id, updateShape(row, { notes: `edit ${i}` }));
+      eq(res.status, 200, `edit ${i} failed: ${res.raw}`);
+      eq(res.body[0].challan_number, first.challan_number, "same challan after each edit");
+    }
+    const second = await newLoad(aToken, a);
+    const n = (c) => Number(c.split("-").pop());
+    eq(n(second.challan_number), n(first.challan_number) + 1, "numbers stay consecutive");
+    eq(
+      (await stored(first.id)).challan_number,
+      first.challan_number,
+      "and the edited load still has its own",
+    );
+  });
+
+  // ── create_load: what the server decides ─────────────────────────────────
+
+  await t("money collected at loading: the server records one payment and returns the reconciled load", async () => {
+    const customer = await newCustomer("Collected");
+    const d = { ...a, customer };
+    const load = await newLoad(aToken, d, {
+      p_payment_status: "paid",
+      p_payment_method: "upi",
+      p_paid_amount: 1000,
+    });
+    eq(load.payment_status, "paid", "status");
+    close(load.paid_amount, 1000, "paid amount");
+    assert(/^LQ-\d{4}-\d{4}$/.test(load.challan_number), `challan number: ${load.challan_number}`);
+
+    // The per-load read the app makes: this load's payments only.
+    const res = await rest(
+      `/payments?select=*&load_id=eq.${load.id}&order=paid_at.asc,id.asc`,
+      { token: aToken },
+    );
+    eq(res.status, 200, `payments read failed: ${res.raw}`);
+    eq(res.body.length, 1, "exactly one payment");
+    eq(res.body[0].notes, "Collected at loading", "the collected-at-loading payment");
+    close(res.body[0].amount, 1000, "its amount");
+    eq(res.body[0].method, "upi", "its method");
+    eq(
+      await balance(customer.id),
+      { billed: 1000, collected: 1000, outstanding: 0 },
+      "the balance agrees",
+    );
+  });
+
+  await t("a 'paid' load with nothing actually collected comes back reconciled to credit", async () => {
+    const customer = await newCustomer("Nothing collected");
+    const load = await newLoad(aToken, { ...a, customer }, {
+      p_payment_status: "paid",
+      p_payment_method: "cash",
+      p_paid_amount: 0,
+    });
+    eq(load.payment_status, "credit", "the server's reconciled status, not the form's");
+    close(load.paid_amount, 0, "nothing paid");
+    const res = await rest(`/payments?load_id=eq.${load.id}&select=id`, { token: aToken });
+    eq(res.body, [], "and no payment row");
+  });
+
+  // ── payment state after an edit ──────────────────────────────────────────
+
+  await t("an edit that sends the status back unchanged leaves it consistent with the payments and the balance", async () => {
+    const customer = await newCustomer("Edit consistency");
+    const load = await newLoad(aToken, { ...a, customer });
+    const pay = await rpc(
+      "record_payment",
+      { p_customer_id: customer.id, p_amount: 400, p_method: "cash", p_load_id: load.id },
+      aToken,
+    );
+    assert(pay.status < 300, `record_payment failed: ${pay.raw}`);
+
+    const current = await stored(load.id);
+    eq(current.payment_status, "partial", "reconciled by record_payment");
+    close(current.paid_amount, 400, "paid amount");
+
+    // The form edits the total and sends the status it was showing.
+    const res = await appUpdate(aToken, load.id, updateShape(current, { total_amount: 2000 }));
+    eq(res.status, 200, `edit failed: ${res.raw}`);
+    eq(res.body[0].payment_status, "partial", "status as sent");
+    close(res.body[0].paid_amount, 400, "paid amount as sent");
+    eq(
+      await balance(customer.id),
+      { billed: 2000, collected: 400, outstanding: 1600 },
+      "the balance follows the new total and the payments",
+    );
+    const paid = await rest(`/payments?load_id=eq.${load.id}&select=amount`, { token: aToken });
+    close(
+      paid.body.reduce((s, p) => s + Number(p.amount), 0),
+      Number(res.body[0].paid_amount),
+      "paid_amount still equals the sum of the load's payments",
+    );
+  });
+
+  await t("a direct edit does not re-derive payment state: the columns store what was sent", async () => {
+    const customer = await newCustomer("Edit does not reconcile");
+    const load = await newLoad(aToken, { ...a, customer });
+    const current = await stored(load.id);
+
+    const res = await appUpdate(
+      aToken,
+      load.id,
+      updateShape(current, { payment_status: "paid", paid_amount: 1000, payment_method: "cash" }),
+    );
+    eq(res.status, 200, `edit failed: ${res.raw}`);
+    eq(res.body[0].payment_status, "paid", "stored as sent");
+    close(res.body[0].paid_amount, 1000, "stored as sent");
+    // The balance reads payments, not these columns, so it is unchanged.
+    eq(
+      await balance(customer.id),
+      { billed: 1000, collected: 0, outstanding: 1000 },
+      "the balance is not moved by the load's own status columns",
+    );
+  });
+
+  // ── delete cascade ───────────────────────────────────────────────────────
+
+  await t("soft-deleting a load retires its payments and the balance follows", async () => {
+    const customer = await newCustomer("Delete cascade");
+    const d = { ...a, customer };
+    const keep = await newLoad(aToken, d, {
+      p_payment_status: "paid",
+      p_paid_amount: 300,
+      p_total_amount: 300,
+    });
+    const doomed = await newLoad(aToken, d, {
+      p_payment_status: "paid",
+      p_paid_amount: 700,
+      p_total_amount: 700,
+    });
+    eq(await balance(customer.id), { billed: 1000, collected: 1000, outstanding: 0 }, "before");
+
+    const del = await rpc("soft_delete_load", { p_id: doomed.id }, aToken);
+    assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
+
+    const gone = await rest(`/payments?load_id=eq.${doomed.id}&select=id`, { token: aToken });
+    eq(gone.body, [], "its payment is gone from the per-load read");
+    const kept = await rest(`/payments?load_id=eq.${keep.id}&select=id`, { token: aToken });
+    eq(kept.body.length, 1, "the other load's payment stays");
+    const retired = await sql(`/payments?load_id=eq.${doomed.id}&select=deleted_at`);
+    eq(retired.length, 1, "retired, not removed");
+    assert(retired[0].deleted_at, "and marked deleted");
+    eq(await balance(customer.id), { billed: 300, collected: 300, outstanding: 0 }, "after");
+  });
+}
+
 async function main() {
   console.log(`# target ${URL_BASE}`);
   await setUp();
@@ -5803,6 +6199,7 @@ async function main() {
   await testBalancesAgree();
   await testTruckScreensAndCustomerCounts();
   await testExpenseRowWrites();
+  await testLoadRowWrites();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);

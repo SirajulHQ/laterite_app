@@ -288,24 +288,106 @@ void main() {
 
   // ── updateLoad ───────────────────────────────────────────────────────────
 
-  group('updateLoad — failing data source', () {
-    test('an EDIT is rolled back when the write fails', () async {
-      final (repo, ds) = await _buildSeededRepo();
-      final originalLoad = repo.loads.first;
-      expect(originalLoad.totalAmount, 1000);
+  // Checked through what the user sees: the call throws, nothing notifies, and
+  // reading the load by id (the server's state, here the failing data
+  // source's) still gives the OLD values.
+  group('createLoad / updateLoad / deleteLoad — failing data source', () {
+    Future<LoadEntry> seededLoad(QuarryRepository repo) async =>
+        (await repo.fetchLoad(repo.loads.first.id))!;
 
-      ds.shouldFail = true;
-      await expectLater(
-        repo.updateLoad(originalLoad.copyWith(totalAmount: 9999.0)),
-        throwsA(isA<StateError>()),
-      );
+    test(
+      'a failed CREATE throws, notifies nothing and stores nothing',
+      () async {
+        final (repo, ds) = await buildFailingRepository(canWrite: true);
+        var notified = 0;
+        repo.addListener(() => notified++);
+        ds.shouldFail = true;
 
-      expect(
-        repo.loads.first.totalAmount,
-        1000,
-        reason: 'the old total must be restored',
-      );
-      expect(repo.loads.length, 1);
+        await expectLater(
+          repo.createLoad(
+            customerId: 'c1',
+            truckId: 't1',
+            productId: 'p1',
+            driverName: '',
+            driverPhone: '',
+            quantity: 10,
+            unit: 'truckLoad',
+            rate: 100,
+            totalAmount: 1000,
+            paymentStatus: PaymentStatus.credit,
+            paymentMethod: PaymentMethod.cash,
+            paidAmount: 0,
+          ),
+          throwsA(isA<StateError>()),
+        );
+
+        expect(notified, 0);
+        expect(repo.loads, isEmpty);
+        expect(await ds.readLoads(), isEmpty, reason: 'the server has no load');
+      },
+    );
+
+    test(
+      'a failed UPDATE throws, notifies nothing and keeps the old values',
+      () async {
+        final (repo, ds) = await _buildSeededRepo();
+        final original = await seededLoad(repo);
+        expect(original.totalAmount, 1000);
+        var notified = 0;
+        repo.addListener(() => notified++);
+
+        ds.shouldFail = true;
+        await expectLater(
+          repo.updateLoad(
+            original.copyWith(totalAmount: 9999.0, notes: 'Edited'),
+          ),
+          throwsA(isA<StateError>()),
+        );
+
+        expect(notified, 0);
+        final reread = (await repo.fetchLoad(original.id))!;
+        expect(
+          reread.totalAmount,
+          1000,
+          reason: 'the old total is still stored',
+        );
+        expect(reread.notes, original.notes);
+        expect(reread.challanNumber, original.challanNumber);
+      },
+    );
+
+    test(
+      'a failed DELETE throws, notifies nothing and keeps the load',
+      () async {
+        final (repo, ds) = await _buildSeededRepo();
+        final original = await seededLoad(repo);
+        var notified = 0;
+        repo.addListener(() => notified++);
+
+        ds.shouldFail = true;
+        await expectLater(
+          repo.deleteLoad(original.id),
+          throwsA(isA<StateError>()),
+        );
+
+        expect(notified, 0);
+        expect(await repo.fetchLoad(original.id), isNotNull);
+        expect(repo.loads, hasLength(1), reason: 'and memory still lists it');
+      },
+    );
+
+    test('a confirmed edit is visible by id and notifies once', () async {
+      final (repo, _) = await _buildSeededRepo();
+      final original = await seededLoad(repo);
+      var notified = 0;
+      repo.addListener(() => notified++);
+
+      await repo.updateLoad(original.copyWith(totalAmount: 1500.0));
+
+      expect(notified, 1);
+      expect((await repo.fetchLoad(original.id))!.totalAmount, 1500);
+      expect(repo.loads.single.totalAmount, 1500);
+      expect(repo.loads, hasLength(1), reason: 'an edit never adds a row');
     });
   });
 
@@ -506,6 +588,12 @@ class FailingReadDataSource implements QuarryDataSource {
       _inner.recordPayment(input);
   @override
   Future<Map<String, dynamic>?> fetchLoad(String id) => _inner.fetchLoad(id);
+  @override
+  Future<Map<String, dynamic>> updateLoad(Map<String, dynamic> row) =>
+      _inner.updateLoad(row);
+  @override
+  Future<List<Map<String, dynamic>>> readPaymentsForLoad(String loadId) =>
+      _inner.readPaymentsForLoad(loadId);
   @override
   Future<Map<String, dynamic>> recordLabourPayment(
     Map<String, dynamic> input,

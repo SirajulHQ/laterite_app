@@ -296,41 +296,54 @@ class QuarryRepository extends ChangeNotifier {
       'loadedAt': (loadedAt ?? DateTime.now()).toIso8601String(),
     };
 
+    // The server creates the load, allocates the challan number, records any
+    // money collected at loading and reconciles the payment status, all in one
+    // transaction. The row it returns is the truth; nothing in memory changes
+    // until it has answered.
     final createdRow = await _dataSource.createLoad(input);
     final load = LoadEntry.fromJson(createdRow);
-    _loads.insert(0, load);
-    _loads.sort((a, b) => b.loadedAt.compareTo(a.loadedAt));
 
+    // Money collected at loading became a payment row on the server, with a
+    // server-made id. Read the payments of this one load (not the whole
+    // table). This read comes before the memory block, and its failure must
+    // not fail the call: the load is already saved, so an error here would
+    // make the form report a failure for a saved load and a retry would
+    // create a second one. Without the read, only the in-memory payment list
+    // is stale until the next refresh.
+    List<Payment>? collected;
     if (paidAmount > 0 && paymentMethod != PaymentMethod.credit) {
-      final rows = await _dataSource.readPayments();
-      _payments
-        ..clear()
-        ..addAll(rows.map(Payment.fromJson));
+      try {
+        final rows = await _dataSource.readPaymentsForLoad(load.id);
+        collected = rows.map(Payment.fromJson).toList();
+      } catch (_) {
+        collected = null;
+      }
     }
 
+    // One synchronous block: no await between the changes and the notify.
+    _applyConfirmedLoad(load);
+    if (collected != null) {
+      _payments
+        ..removeWhere((p) => p.loadId == load.id)
+        ..addAll(collected);
+    }
     _notify();
     return load;
   }
 
+  /// Edits a load. Throws `StateError('This load no longer exists')` when the
+  /// server has no live row with this id. Same confirm-then-apply rule as
+  /// [updateExpense]: memory and listeners change only after the server
+  /// answers, and from the row it returned, not from [load].
   Future<void> updateLoad(LoadEntry load) async {
     _requireWrite();
-    final i = _loads.indexWhere((l) => l.id == load.id);
-    if (i < 0) return;
-    final previous = _loads[i];
-    _loads[i] = load;
-    _loads.sort((a, b) => b.loadedAt.compareTo(a.loadedAt));
-    try {
-      await _persistLoads();
-    } catch (e) {
-      // Restore the old row; re-sort to restore the previous order.
-      final j = _loads.indexWhere((l) => l.id == load.id);
-      if (j >= 0) _loads[j] = previous;
-      _loads.sort((a, b) => b.loadedAt.compareTo(a.loadedAt));
-      rethrow;
-    }
+    final row = await _dataSource.updateLoad(load.toJson());
+    _applyConfirmedLoad(LoadEntry.fromJson(row));
     _notify();
   }
 
+  /// Soft-deletes on the server (which also retires the load's payments) and
+  /// only then drops the load and its payments from memory, in one block.
   Future<void> deleteLoad(String id) async {
     _requireWrite();
     await _dataSource.softDelete(QuarryCollection.loads, id);
@@ -339,8 +352,17 @@ class QuarryRepository extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> _persistLoads() =>
-      _dataSource.writeLoads(_loads.map((e) => e.toJson()).toList());
+  /// Puts a server-confirmed load into memory by id (replace or add).
+  /// Synchronous on purpose, like [_applyConfirmedExpense].
+  void _applyConfirmedLoad(LoadEntry confirmed) {
+    final i = _loads.indexWhere((l) => l.id == confirmed.id);
+    if (i >= 0) {
+      _loads[i] = confirmed;
+    } else {
+      _loads.add(confirmed);
+    }
+    _loads.sort((a, b) => b.loadedAt.compareTo(a.loadedAt));
+  }
 
   // ── Payments ─────────────────────────────────────────────────────────────
   Future<void> recordPayment(Payment payment) async {
