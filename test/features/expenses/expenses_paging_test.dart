@@ -82,15 +82,15 @@ void main() {
         final base = DateTime(2026, 11, 14, 15, 0);
 
         for (var i = 0; i < 10; i++) {
-          await repo.saveExpense(
+          await repo.createExpense(
             expense('e-$i', spentAt: base.subtract(Duration(minutes: i))),
           );
         }
         final shared = base.subtract(const Duration(minutes: 10));
-        await repo.saveExpense(expense('e-shared-a', spentAt: shared));
-        await repo.saveExpense(expense('e-shared-b', spentAt: shared));
+        await repo.createExpense(expense('e-shared-a', spentAt: shared));
+        await repo.createExpense(expense('e-shared-b', spentAt: shared));
         for (var i = 11; i < 21; i++) {
-          await repo.saveExpense(
+          await repo.createExpense(
             expense('e-$i', spentAt: base.subtract(Duration(minutes: i))),
           );
         }
@@ -139,7 +139,7 @@ void main() {
       () async {
         final repo = await newRepo();
         for (var i = 0; i < 30; i++) {
-          await repo.saveExpense(
+          await repo.createExpense(
             expense(
               'e-$i',
               amount: 10,
@@ -164,7 +164,7 @@ void main() {
         for (var i = 0; i < 25; i++) {
           final amount = 100.0 + i;
           expected += amount;
-          await repo.saveExpense(
+          await repo.createExpense(
             expense(
               'fuel-$i',
               amount: amount,
@@ -173,7 +173,7 @@ void main() {
           );
         }
         for (var i = 0; i < 5; i++) {
-          await repo.saveExpense(
+          await repo.createExpense(
             expense(
               'food-$i',
               category: ExpenseCategory.food,
@@ -212,7 +212,7 @@ void main() {
     test('an unfiltered total covers every expense', () async {
       final repo = await newRepo();
       for (var i = 0; i < 23; i++) {
-        await repo.saveExpense(
+        await repo.createExpense(
           expense(
             'e-$i',
             amount: 50,
@@ -240,14 +240,14 @@ void main() {
         final repo = await newRepo();
 
         for (var i = 0; i < 24; i++) {
-          await repo.saveExpense(
+          await repo.createExpense(
             expense(
               'fuel-$i',
               spentAt: DateTime(2026, 5, 10).add(Duration(hours: i)),
             ),
           );
         }
-        await repo.saveExpense(
+        await repo.createExpense(
           expense(
             'the-padhaar',
             category: ExpenseCategory.padhaar,
@@ -277,7 +277,7 @@ void main() {
       final repo = await newRepo();
       var day = 1;
       for (final category in ExpenseCategory.values) {
-        await repo.saveExpense(
+        await repo.createExpense(
           expense(
             'x-${category.name}',
             category: category,
@@ -318,7 +318,7 @@ void main() {
         );
         expect(amount, quantity * rate);
 
-        await repo.saveExpense(
+        await repo.createExpense(
           expense(
             'pad',
             category: ExpenseCategory.padhaar,
@@ -328,7 +328,7 @@ void main() {
             spentAt: DateTime(2026, 7, 1),
           ),
         );
-        await repo.saveExpense(
+        await repo.createExpense(
           expense('fuel', amount: 500, spentAt: DateTime(2026, 7, 2)),
         );
 
@@ -352,14 +352,14 @@ void main() {
   group('text search', () {
     test('matches the title and the notes, case-insensitively', () async {
       final repo = await newRepo();
-      await repo.saveExpense(
+      await repo.createExpense(
         expense(
           'by-title',
           title: 'Diesel - 40L',
           spentAt: DateTime(2026, 7, 1),
         ),
       );
-      await repo.saveExpense(
+      await repo.createExpense(
         expense(
           'by-notes',
           category: ExpenseCategory.spare,
@@ -368,7 +368,7 @@ void main() {
           spentAt: DateTime(2026, 7, 2),
         ),
       );
-      await repo.saveExpense(
+      await repo.createExpense(
         expense('neither', title: 'Lunch', spentAt: DateTime(2026, 7, 3)),
       );
 
@@ -388,7 +388,7 @@ void main() {
       'finds a salary expense by the labour name held in its title',
       () async {
         final repo = await newRepo();
-        await repo.saveExpense(
+        await repo.createExpense(
           expense(
             'sal',
             category: ExpenseCategory.salary,
@@ -410,10 +410,10 @@ void main() {
       'search and category narrow together, and the summary agrees',
       () async {
         final repo = await newRepo();
-        await repo.saveExpense(
+        await repo.createExpense(
           expense('a', title: 'tyre', spentAt: DateTime(2026, 7, 1)),
         );
-        await repo.saveExpense(
+        await repo.createExpense(
           expense(
             'b',
             category: ExpenseCategory.spare,
@@ -441,14 +441,14 @@ void main() {
   group('date range is a window of IST days', () {
     test('a 23:50 expense belongs to its own day, not the next', () async {
       final repo = await newRepo();
-      await repo.saveExpense(
+      await repo.createExpense(
         expense(
           'late-on-the-5th',
           amount: 100,
           spentAt: DateTime(2026, 3, 5, 23, 50),
         ),
       );
-      await repo.saveExpense(
+      await repo.createExpense(
         expense(
           'early-on-the-6th',
           amount: 200,
@@ -492,7 +492,7 @@ void main() {
 
     test('23:59:59.999 is still inside the day', () async {
       final repo = await newRepo();
-      await repo.saveExpense(
+      await repo.createExpense(
         expense('last-instant', spentAt: DateTime(2026, 3, 5, 23, 59, 59, 999)),
       );
       final page = await repo.fetchExpensesPage(
@@ -508,10 +508,10 @@ void main() {
   group('after a write', () {
     test('a deleted expense leaves both the page and the total', () async {
       final repo = await newRepo();
-      await repo.saveExpense(
+      await repo.createExpense(
         expense('doomed', amount: 500, spentAt: DateTime(2026, 9, 1)),
       );
-      await repo.saveExpense(
+      await repo.createExpense(
         expense('survivor', amount: 300, spentAt: DateTime(2026, 9, 2)),
       );
 
@@ -537,7 +537,7 @@ void main() {
             createdAt: DateTime(2026, 1, 1),
           ),
         );
-        await repo.saveExpense(
+        await repo.createExpense(
           expense(
             'sal1',
             category: ExpenseCategory.salary,
@@ -565,7 +565,7 @@ void main() {
     test('a read-only session cannot save or delete an expense', () async {
       final repo = await buildTestRepository(canWrite: false);
       await expectLater(
-        repo.saveExpense(expense('nope', spentAt: DateTime(2026, 9, 3))),
+        repo.createExpense(expense('nope', spentAt: DateTime(2026, 9, 3))),
         throwsA(isA<Exception>()),
       );
       await expectLater(

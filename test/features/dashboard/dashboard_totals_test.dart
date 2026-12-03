@@ -70,8 +70,8 @@ void main() {
       // Seed: 2 customers, 3 loads, 2 payments, 2 expenses, 2 labour.
       await repo.saveCustomer(_customer('c1', opening: 100));
       await repo.saveCustomer(_customer('c2', opening: 50));
-      await repo.saveExpense(_expense('e1', 300));
-      await repo.saveExpense(_expense('e2', 200));
+      await repo.createExpense(_expense('e1', 300));
+      await repo.createExpense(_expense('e2', 200));
       await repo.saveLabour(
         _labour('lab1', salary: 1000, otHours: 2, otRate: 100),
       );

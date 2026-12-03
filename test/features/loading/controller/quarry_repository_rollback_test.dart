@@ -69,7 +69,7 @@ Future<(dynamic, FailingDataSource)> _buildSeededRepo() async {
   await repo.saveProduct(_product());
   await repo.saveCustomer(_customer());
   await repo.saveTruck(_truck());
-  await repo.saveExpense(_expense());
+  await repo.createExpense(_expense());
   await repo.saveLabour(_labour());
 
   await repo.createLoad(
@@ -91,9 +91,9 @@ Future<(dynamic, FailingDataSource)> _buildSeededRepo() async {
 }
 
 void main() {
-  // ── saveExpense ───────────────────────────────────────────────────────────
+  // ── createExpense / updateExpense ─────────────────────────────────────────
 
-  group('saveExpense — failing data source', () {
+  group('createExpense / updateExpense — failing data source', () {
     test(
       'a NEW expense is not added to the list when the server rejects it',
       () async {
@@ -101,7 +101,7 @@ void main() {
         ds.shouldFail = true;
 
         await expectLater(
-          repo.saveExpense(_expense()),
+          repo.createExpense(_expense()),
           throwsA(isA<StateError>()),
         );
 
@@ -114,7 +114,7 @@ void main() {
     );
 
     test(
-      'an EDIT is rolled back to the original value when the server rejects',
+      'an EDIT leaves the original value in memory when the server rejects',
       () async {
         final (repo, ds) = await _buildSeededRepo();
 
@@ -124,7 +124,10 @@ void main() {
         ds.shouldFail = true;
         final edited = original.copyWith(amount: 9999.0);
 
-        await expectLater(repo.saveExpense(edited), throwsA(isA<StateError>()));
+        await expectLater(
+          repo.updateExpense(edited),
+          throwsA(isA<StateError>()),
+        );
 
         expect(
           repo.expenseById('e1')?.amount,
@@ -137,7 +140,7 @@ void main() {
 
     test('a successful save IS reflected in the list', () async {
       final (repo, _) = await buildFailingRepository(canWrite: true);
-      await repo.saveExpense(_expense());
+      await repo.createExpense(_expense());
       expect(repo.expenses.length, 1);
       expect(repo.expenses.first.id, 'e1');
     });
@@ -285,7 +288,7 @@ void main() {
 
     ds.shouldFail = true;
     try {
-      await repo.saveExpense(_expense());
+      await repo.createExpense(_expense());
     } catch (_) {
       // expected
     }
@@ -301,7 +304,7 @@ void main() {
   // ── Padhaar-specific: quantity and rate survive a successful save ─────────
 
   test(
-    'saveExpense with Padhaar: quantity and rate survive round-trip',
+    'createExpense with Padhaar: quantity and rate survive round-trip',
     () async {
       final (repo, _) = await buildFailingRepository(canWrite: true);
       final e = Expense(
@@ -313,7 +316,7 @@ void main() {
         spentAt: _now,
         createdAt: _now,
       );
-      await repo.saveExpense(e);
+      await repo.createExpense(e);
       final saved = repo.expenseById('e2')!;
       expect(saved.quantity, 5);
       expect(saved.rate, 200);

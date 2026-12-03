@@ -61,7 +61,7 @@ void main() {
     String id, {
     String title = '',
     double amount = 100,
-  }) => repo.saveExpense(
+  }) => repo.createExpense(
     Expense(
       id: id,
       category: ExpenseCategory.fuel,

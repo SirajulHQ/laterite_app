@@ -26,7 +26,7 @@ void main() {
   Future<void> seed(List<Expense> expenses) async {
     final seeder = await buildTestRepository(canWrite: true);
     for (final e in expenses) {
-      await seeder.saveExpense(e);
+      await seeder.createExpense(e);
     }
   }
 

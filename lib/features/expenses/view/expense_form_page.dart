@@ -231,7 +231,11 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
     // Persist the resolved total so hourly/salary entries store their value.
     final resolved = expense.copyWith(amount: amount);
     try {
-      await repo.saveExpense(resolved);
+      if (_isEdit) {
+        await repo.updateExpense(resolved);
+      } else {
+        await repo.createExpense(resolved);
+      }
       if (!mounted) return;
       Navigator.pop(context);
       ToastificationHelper.showSuccess(

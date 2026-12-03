@@ -379,69 +379,76 @@ class QuarryRepository extends ChangeNotifier {
   Expense? expenseById(String id) =>
       _expenses.where((e) => e.id == id).firstOrNull;
 
-  Future<void> saveExpense(Expense expense) async {
+  /// Adds a new expense. The server writes first; memory and listeners change
+  /// only after it confirms, so a failed write leaves everything untouched and
+  /// the error propagates unchanged.
+  Future<void> createExpense(Expense expense) async {
     _requireWrite();
-    // Pessimistic: stage the change in memory, persist, roll back on failure.
-    final i = _expenses.indexWhere((e) => e.id == expense.id);
-    final previous = i >= 0 ? _expenses[i] : null;
-    // Stage: apply to memory so _persistExpenses sees the full correct list.
-    if (i >= 0) {
-      _expenses[i] = expense;
-    } else {
-      _expenses.add(expense);
-    }
-    _expenses.sort((a, b) => b.spentAt.compareTo(a.spentAt));
-    try {
-      await _persistExpenses();
-      // Keep the linked labour salary-history entry in sync with this expense.
-      await _syncSalaryPaymentForExpense(expense);
-    } catch (e) {
-      // Roll back the expense list to exactly what it was before the stage.
-      if (i >= 0) {
-        final j = _expenses.indexWhere((ex) => ex.id == expense.id);
-        if (j >= 0) _expenses[j] = previous!;
-      } else {
-        _expenses.removeWhere((ex) => ex.id == expense.id);
-      }
-      _expenses.sort((a, b) => b.spentAt.compareTo(a.spentAt));
-      rethrow;
-    }
+    final row = await _dataSource.insertExpense(expense.toJson());
+    _applyConfirmedExpense(Expense.fromJson(row));
+    _notify();
+  }
+
+  /// Edits an existing expense. Throws `StateError('This expense no longer
+  /// exists')` (shown through `friendlyErrorMessage`) when the server has no
+  /// live row with this id. Same confirm-then-apply rule as [createExpense].
+  Future<void> updateExpense(Expense expense) async {
+    _requireWrite();
+    final row = await _dataSource.updateExpense(expense.toJson());
+    _applyConfirmedExpense(Expense.fromJson(row));
     _notify();
   }
 
   Future<void> deleteExpense(String id) async {
     _requireWrite();
     await _dataSource.softDelete(QuarryCollection.expenses, id);
+    // Server confirmed; the same synchronous step updates memory and notifies.
     _expenses.removeWhere((e) => e.id == id);
-    final removed = _removeSalaryPaymentById(id);
-    if (removed) await _persistLabour();
+    _removeSalaryPaymentById(id);
     _notify();
   }
 
-  Future<void> _syncSalaryPaymentForExpense(Expense expense) async {
-    final hadExisting = _removeSalaryPaymentById(expense.id);
-
-    final isSalary = expense.category == ExpenseCategory.salary;
-    final targetIndex = expense.labourId.isEmpty
-        ? -1
-        : _labour.indexWhere((l) => l.id == expense.labourId);
-
-    if (isSalary && targetIndex >= 0) {
-      final payment = SalaryPayment(
-        id: expense.id,
-        amount: expense.amount,
-        paidAt: expense.spentAt,
-        note: expense.otHours > 0
-            ? 'Salary expense (incl. OT)'
-            : 'Salary expense',
-      );
-      final updated = [payment, ..._labour[targetIndex].payments]
-        ..sort((a, b) => b.paidAt.compareTo(a.paidAt));
-      _labour[targetIndex] = _labour[targetIndex].copyWith(payments: updated);
-      await _persistLabour();
-    } else if (hadExisting) {
-      await _persistLabour();
+  /// Mirrors a server-confirmed expense into memory. Synchronous on purpose:
+  /// it runs only after the data source's future has completed, with no await
+  /// before the caller's `_notify()`, so memory can never run ahead of the
+  /// server and no listener sees a half-applied state. Uses the row the server
+  /// returned, not the form's input, so the in-memory copy equals the stored one.
+  void _applyConfirmedExpense(Expense confirmed) {
+    final i = _expenses.indexWhere((e) => e.id == confirmed.id);
+    if (i >= 0) {
+      _expenses[i] = confirmed;
+    } else {
+      _expenses.add(confirmed);
     }
+    _expenses.sort((a, b) => b.spentAt.compareTo(a.spentAt));
+    _mirrorSalaryPayment(confirmed);
+  }
+
+  /// In-memory twin of the server trigger `sync_salary_payment` (migration
+  /// 0011), which is the source of truth. The mirror shares the expense's id.
+  /// A salary expense with a labour upserts that labour's entry (moving it if
+  /// the labour changed); any other state retires the entry.
+  void _mirrorSalaryPayment(Expense expense) {
+    _removeSalaryPaymentById(expense.id);
+
+    final targetIndex =
+        expense.category == ExpenseCategory.salary &&
+            expense.labourId.isNotEmpty
+        ? _labour.indexWhere((l) => l.id == expense.labourId)
+        : -1;
+    if (targetIndex < 0) return;
+
+    final payment = SalaryPayment(
+      id: expense.id,
+      amount: expense.amount,
+      paidAt: expense.spentAt,
+      note: expense.otHours > 0
+          ? 'Salary expense (incl. OT)'
+          : 'Salary expense',
+    );
+    final updated = [payment, ..._labour[targetIndex].payments]
+      ..sort((a, b) => b.paidAt.compareTo(a.paidAt));
+    _labour[targetIndex] = _labour[targetIndex].copyWith(payments: updated);
   }
 
   bool _removeSalaryPaymentById(String paymentId) {
@@ -457,9 +464,6 @@ class QuarryRepository extends ChangeNotifier {
     }
     return removed;
   }
-
-  Future<void> _persistExpenses() =>
-      _dataSource.writeExpenses(_expenses.map((e) => e.toJson()).toList());
 
   /// Expenses recorded on a given day.
   List<Expense> expensesOn(DateTime day) => _expenses.where((e) {

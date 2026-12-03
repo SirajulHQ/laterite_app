@@ -289,7 +289,7 @@ void main() {
     testWidgets('Expense detail: a failed pull keeps the page with ONE toast, '
         'and a pull shows a change made elsewhere', (tester) async {
       final (repo, ds) = await buildFlakyRepository();
-      await repo.saveExpense(expense());
+      await repo.createExpense(expense());
       await pumpScreen(tester, repo, const ExpenseDetailPage(expenseId: 'e1'));
       expect(find.text('Diesel - 40L'), findsOneWidget);
 

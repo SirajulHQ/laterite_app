@@ -264,6 +264,8 @@ class LocalDataSource implements QuarryDataSource {
         final rows = await readExpenses();
         rows.removeWhere((e) => e['id'] == id);
         await writeExpenses(rows);
+        // The server's trigger retires the salary mirror with the expense.
+        await _mirrorSalaryPayment(id, null);
       case QuarryCollection.loads:
         final loads = await readLoads();
         loads.removeWhere((e) => e['id'] == id);
@@ -723,9 +725,14 @@ class LocalDataSource implements QuarryDataSource {
   @override
   Future<Map<String, dynamic>> insertExpense(Map<String, dynamic> row) async {
     final expenses = await readExpenses();
+    if (expenses.any((e) => e['id'] == row['id'])) {
+      // The server's primary key would reject this too.
+      throw StateError('This expense already exists');
+    }
     final inserted = Map<String, dynamic>.from(row);
     expenses.add(inserted);
     await writeExpenses(expenses);
+    await _mirrorSalaryPayment(inserted['id'] as String, inserted);
     return Map<String, dynamic>.from(inserted);
   }
 
@@ -743,7 +750,44 @@ class LocalDataSource implements QuarryDataSource {
     };
     expenses[index] = updated;
     await writeExpenses(expenses);
+    await _mirrorSalaryPayment(updated['id'] as String, updated);
     return Map<String, dynamic>.from(updated);
+  }
+
+  /// Local stand-in for the server's `sync_salary_payment` trigger (migration
+  /// 0011): a salary expense with a labour is mirrored into that labour's
+  /// salary history under the same id; any other state retires the mirror.
+  /// [expense] is null when the expense was deleted.
+  Future<void> _mirrorSalaryPayment(
+    String id,
+    Map<String, dynamic>? expense,
+  ) async {
+    final isSalary = expense != null && expense['category'] == 'salary';
+    final labourId = (expense?['labourId'] as String?) ?? '';
+    final otHours = _num(expense?['otHours']);
+    final labour = await readLabour();
+    var changed = false;
+    for (final l in labour) {
+      final payments = ((l['payments'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((p) => Map<String, dynamic>.from(p))
+          .toList();
+      final hadMirror = payments.any((p) => p['id'] == id);
+      final isTarget = isSalary && labourId.isNotEmpty && l['id'] == labourId;
+      if (!hadMirror && !isTarget) continue;
+      payments.removeWhere((p) => p['id'] == id);
+      if (isTarget) {
+        payments.add({
+          'id': id,
+          'amount': expense['amount'],
+          'paidAt': expense['spentAt'],
+          'note': otHours > 0 ? 'Salary expense (incl. OT)' : 'Salary expense',
+        });
+      }
+      l['payments'] = payments;
+      changed = true;
+    }
+    if (changed) await writeLabour(labour);
   }
 
   @override

@@ -113,7 +113,7 @@ void main() {
       tester,
     ) async {
       final (repo, ds) = await buildFlakyRepository();
-      await repo.saveExpense(expense());
+      await repo.createExpense(expense());
       ds.byIdGate = Completer<void>();
 
       await pumpOpened(
@@ -135,12 +135,12 @@ void main() {
   group('staying current', () {
     testWidgets('an edit shows after a quiet reload', (tester) async {
       final (repo, _) = await buildFlakyRepository();
-      await repo.saveExpense(expense());
+      await repo.createExpense(expense());
       await pumpOpened(tester, repo, const ExpenseDetailPage(expenseId: 'e1'));
       await tester.pumpAndSettle();
       expect(find.text('Diesel - 40L'), findsOneWidget);
 
-      await repo.saveExpense(expense(title: 'Diesel - 80L', amount: 1500));
+      await repo.updateExpense(expense(title: 'Diesel - 80L', amount: 1500));
 
       await tester.pump(const Duration(milliseconds: 300));
       expect(
@@ -159,7 +159,7 @@ void main() {
       tester,
     ) async {
       final (repo, ds) = await buildFlakyRepository();
-      await repo.saveExpense(expense());
+      await repo.createExpense(expense());
       await pumpOpened(tester, repo, const ExpenseDetailPage(expenseId: 'e1'));
       await tester.pumpAndSettle();
 
@@ -177,7 +177,7 @@ void main() {
       tester,
     ) async {
       final (repo, ds) = await buildFlakyRepository();
-      await repo.saveExpense(expense());
+      await repo.createExpense(expense());
       await pumpOpened(tester, repo, const ExpenseDetailPage(expenseId: 'e1'));
       await tester.pumpAndSettle();
 
@@ -194,7 +194,7 @@ void main() {
       tester,
     ) async {
       final (repo, ds) = await buildFlakyRepository();
-      await repo.saveExpense(expense());
+      await repo.createExpense(expense());
       await pumpOpened(tester, repo, const ExpenseDetailPage(expenseId: 'e1'));
       await tester.pumpAndSettle();
       await ds.softDelete(QuarryCollection.expenses, 'e1');
@@ -214,7 +214,7 @@ void main() {
 
     testWidgets('a pull shows a change made elsewhere', (tester) async {
       final (repo, ds) = await buildFlakyRepository();
-      await repo.saveExpense(expense());
+      await repo.createExpense(expense());
       await pumpOpened(tester, repo, const ExpenseDetailPage(expenseId: 'e1'));
       await tester.pumpAndSettle();
 
@@ -229,7 +229,7 @@ void main() {
       tester,
     ) async {
       final (repo, ds) = await buildFlakyRepository();
-      await repo.saveExpense(expense());
+      await repo.createExpense(expense());
       await pumpOpened(tester, repo, const ExpenseDetailPage(expenseId: 'e1'));
       await tester.pumpAndSettle();
 
@@ -246,7 +246,7 @@ void main() {
   group('deleting from the page', () {
     testWidgets('closes the page and never flashes not found', (tester) async {
       final (repo, ds) = await buildFlakyRepository();
-      await repo.saveExpense(expense());
+      await repo.createExpense(expense());
       await pumpOpened(tester, repo, const ExpenseDetailPage(expenseId: 'e1'));
       await tester.pumpAndSettle();
 
@@ -268,7 +268,7 @@ void main() {
       tester,
     ) async {
       final (repo, ds) = await buildFlakyRepository();
-      await repo.saveExpense(expense());
+      await repo.createExpense(expense());
       await pumpOpened(tester, repo, const ExpenseDetailPage(expenseId: 'e1'));
       await tester.pumpAndSettle();
       ds.failDeletes = true;

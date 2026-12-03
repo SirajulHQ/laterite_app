@@ -81,7 +81,7 @@ void main() {
       'returns the expense as a model, or null when there is none',
       () async {
         final repo = await seededRepo();
-        await repo.saveExpense(
+        await repo.createExpense(
           Expense(
             id: 'e1',
             category: ExpenseCategory.fuel,
