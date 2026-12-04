@@ -143,6 +143,16 @@ class FailingDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<Map<String, dynamic>> softDeletePayment(String id) async {
+    _checkFail();
+    final index = _payments.indexWhere((p) => p['id'] == id);
+    if (index < 0) {
+      throw StateError('Payment not found in this quarry, or already deleted');
+    }
+    return Map<String, dynamic>.from(_payments.removeAt(index));
+  }
+
+  @override
   Future<Map<String, dynamic>?> fetchLoad(String id) async =>
       _loads.where((l) => l['id'] == id).firstOrNull;
 

@@ -7,6 +7,7 @@ import 'package:laterite_app/features/expenses/model/expense.dart';
 import 'package:laterite_app/features/labour/model/labour.dart';
 import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
 import 'package:laterite_app/features/loading/model/load_entry.dart';
+import 'package:laterite_app/features/payments/model/payment.dart';
 import 'package:laterite_app/features/products/model/product.dart';
 import 'package:laterite_app/features/trucks/model/truck.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
@@ -391,6 +392,94 @@ void main() {
     });
   });
 
+  // ── recordPayment / deletePayment ────────────────────────────────────────
+  // Checked through the server's state: the payments the data source holds for
+  // the load (by id) and the load read back by id.
+  group('recordPayment / deletePayment — failing data source', () {
+    Payment payment(String loadId, {String id = 'pay1', double amount = 400}) =>
+        Payment(
+          id: id,
+          customerId: 'c1',
+          loadId: loadId,
+          amount: amount,
+          method: PaymentMethod.cash,
+          paidAt: _now,
+        );
+
+    test(
+      'a failed RECORD throws, notifies nothing and stores nothing',
+      () async {
+        final (repo, ds) = await _buildSeededRepo();
+        final loadId = repo.loads.first.id;
+        var notified = 0;
+        repo.addListener(() => notified++);
+
+        ds.shouldFail = true;
+        await expectLater(
+          repo.recordPayment(payment(loadId)),
+          throwsA(isA<StateError>()),
+        );
+
+        expect(notified, 0);
+        expect(await ds.readPaymentsForLoad(loadId), isEmpty);
+        expect(repo.payments, isEmpty);
+        expect((await repo.fetchLoad(loadId))!.paidAmount, 0);
+      },
+    );
+
+    test(
+      'a failed DELETE throws, notifies nothing and keeps the payment',
+      () async {
+        final (repo, ds) = await _buildSeededRepo();
+        final loadId = repo.loads.first.id;
+        await repo.recordPayment(payment(loadId));
+        var notified = 0;
+        repo.addListener(() => notified++);
+
+        ds.shouldFail = true;
+        await expectLater(
+          repo.deletePayment('pay1'),
+          throwsA(isA<StateError>()),
+        );
+
+        expect(notified, 0);
+        expect(
+          (await ds.readPaymentsForLoad(loadId)).map((p) => p['id']),
+          ['pay1'],
+          reason: 'the server still has the payment',
+        );
+        expect(repo.payments.map((p) => p.id), ['pay1']);
+      },
+    );
+
+    test(
+      'deleting a payment the server no longer has gives its own error, once',
+      () async {
+        final (repo, ds) = await _buildSeededRepo();
+        final loadId = repo.loads.first.id;
+        await repo.recordPayment(payment(loadId));
+        await repo.deletePayment('pay1');
+        var notified = 0;
+        repo.addListener(() => notified++);
+
+        Object? caught;
+        try {
+          await repo.deletePayment('pay1');
+        } catch (e) {
+          caught = e;
+        }
+
+        expect(caught, isA<StateError>());
+        expect(
+          (caught as StateError).message,
+          'Payment not found in this quarry, or already deleted',
+        );
+        expect(notified, 0);
+        expect(await ds.readPaymentsForLoad(loadId), isEmpty);
+      },
+    );
+  });
+
   // ── Listener is not notified on failure ───────────────────────────────────
 
   test('failed save does not notify listeners', () async {
@@ -588,6 +677,9 @@ class FailingReadDataSource implements QuarryDataSource {
       _inner.recordPayment(input);
   @override
   Future<Map<String, dynamic>?> fetchLoad(String id) => _inner.fetchLoad(id);
+  @override
+  Future<Map<String, dynamic>> softDeletePayment(String id) =>
+      _inner.softDeletePayment(id);
   @override
   Future<Map<String, dynamic>> updateLoad(Map<String, dynamic> row) =>
       _inner.updateLoad(row);

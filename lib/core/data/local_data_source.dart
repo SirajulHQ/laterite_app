@@ -137,6 +137,18 @@ class LocalDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<Map<String, dynamic>> softDeletePayment(String id) async {
+    final payments = await readPayments();
+    final index = payments.indexWhere((p) => p['id'] == id);
+    if (index < 0) {
+      throw StateError('Payment not found in this quarry, or already deleted');
+    }
+    final removed = payments.removeAt(index);
+    await writePayments(payments);
+    return Map<String, dynamic>.from(removed);
+  }
+
+  @override
   Future<Map<String, dynamic>?> fetchLoad(String id) async {
     final loads = await readLoads();
     final index = loads.indexWhere((l) => l['id'] == id);

@@ -129,6 +129,13 @@ class RemoteDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<Map<String, dynamic>> softDeletePayment(String id) {
+    throw UnimplementedError(
+      'RemoteDataSource.softDeletePayment is not implemented.',
+    );
+  }
+
+  @override
   Future<Map<String, dynamic>?> fetchLoad(String id) {
     throw UnimplementedError('RemoteDataSource.fetchLoad is not implemented.');
   }

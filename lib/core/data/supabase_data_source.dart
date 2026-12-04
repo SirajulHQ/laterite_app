@@ -33,16 +33,20 @@ class SupabaseDataSource implements QuarryDataSource {
 
   // ── Reads ───────────────────────────────────────────────────────────────
 
+  /// Reads a whole table. Only the small master-data tables keep a snapshot
+  /// ([snapshot]) so their bulk writes can skip unchanged rows; loads,
+  /// payments and expenses are written per row and keep none.
   Future<List<Map<String, dynamic>>> _read(
     QuarryCollection collection,
-    Map<String, dynamic> Function(Map<String, dynamic>) fromRow,
-  ) async {
+    Map<String, dynamic> Function(Map<String, dynamic>) fromRow, {
+    bool snapshot = true,
+  }) async {
     final rows = await _client.from(collection.key).select();
-    final cache = _cacheFor(collection)..clear();
+    final cache = snapshot ? (_cacheFor(collection)..clear()) : null;
     final mapped = <Map<String, dynamic>>[];
     for (final raw in rows) {
       final row = Map<String, dynamic>.from(raw as Map);
-      cache[row['id'] as String] = row;
+      cache?[row['id'] as String] = row;
       mapped.add(fromRow(row));
     }
     return mapped;
@@ -60,17 +64,29 @@ class SupabaseDataSource implements QuarryDataSource {
   Future<List<Map<String, dynamic>>> readTrucks() =>
       _read(QuarryCollection.trucks, SupabaseRowMapper.truckFromRow);
 
+  // TEMPORARY (removed in 7.8): the three unbounded reads stay allowed only
+  // because QuarryRepository._load() still reads them at startup. They are
+  // read-only and keep no snapshot. Every write path is per row now.
   @override
-  Future<List<Map<String, dynamic>>> readLoads() =>
-      _read(QuarryCollection.loads, SupabaseRowMapper.loadFromRow);
+  Future<List<Map<String, dynamic>>> readLoads() => _read(
+    QuarryCollection.loads,
+    SupabaseRowMapper.loadFromRow,
+    snapshot: false,
+  );
 
   @override
-  Future<List<Map<String, dynamic>>> readPayments() =>
-      _read(QuarryCollection.payments, SupabaseRowMapper.paymentFromRow);
+  Future<List<Map<String, dynamic>>> readPayments() => _read(
+    QuarryCollection.payments,
+    SupabaseRowMapper.paymentFromRow,
+    snapshot: false,
+  );
 
   @override
-  Future<List<Map<String, dynamic>>> readExpenses() =>
-      _read(QuarryCollection.expenses, SupabaseRowMapper.expenseFromRow);
+  Future<List<Map<String, dynamic>>> readExpenses() => _read(
+    QuarryCollection.expenses,
+    SupabaseRowMapper.expenseFromRow,
+    snapshot: false,
+  );
 
   @override
   Future<List<Map<String, dynamic>>> readLabour() async {
@@ -128,28 +144,8 @@ class SupabaseDataSource implements QuarryDataSource {
     }
   }
 
-  Future<void> _updateOnlyChanged(
-    QuarryCollection collection,
-    List<Map<String, dynamic>> rows,
-    Map<String, dynamic> Function(Map<String, dynamic>) updateRow,
-  ) async {
-    final cache = _cacheFor(collection);
-    for (final json in rows) {
-      final id = json['id'] as String;
-      final existing = cache[id];
-      if (existing == null) {
-        throw StateError(
-          'Cannot update ${collection.key} row $id: this session never read '
-          'or created it. New ${collection.key} rows must be created through '
-          'their dedicated RPC, not a bulk write.',
-        );
-      }
-      final row = updateRow(json);
-      if (SupabaseRowMapper.rowsEqual(existing, row, row.keys)) continue;
-      await _client.from(collection.key).update(row).eq('id', id);
-      cache[id] = {...existing, ...row};
-    }
-  }
+  static const String _unboundedMessage =
+      'unbounded read/write is not allowed against the server';
 
   @override
   Future<void> writeProducts(List<Map<String, dynamic>> value) => _writeChanged(
@@ -176,29 +172,20 @@ class SupabaseDataSource implements QuarryDataSource {
     SupabaseRowMapper.truckUpdateRow,
   );
 
+  // Loads, payments and expenses are written one row at a time (createLoad,
+  // updateLoad, recordPayment, softDelete, insertExpense, updateExpense). A
+  // bulk write of a whole table against the server is refused.
   @override
-  Future<void> writeLoads(List<Map<String, dynamic>> value) =>
-      _updateOnlyChanged(
-        QuarryCollection.loads,
-        value,
-        SupabaseRowMapper.loadUpdateRow,
-      );
+  Future<void> writeLoads(List<Map<String, dynamic>> value) async =>
+      throw UnsupportedError(_unboundedMessage);
 
   @override
-  Future<void> writePayments(List<Map<String, dynamic>> value) =>
-      _updateOnlyChanged(
-        QuarryCollection.payments,
-        value,
-        SupabaseRowMapper.paymentUpdateRow,
-      );
+  Future<void> writePayments(List<Map<String, dynamic>> value) async =>
+      throw UnsupportedError(_unboundedMessage);
 
   @override
-  Future<void> writeExpenses(List<Map<String, dynamic>> value) => _writeChanged(
-    QuarryCollection.expenses,
-    value,
-    SupabaseRowMapper.expenseInsertRow,
-    SupabaseRowMapper.expenseUpdateRow,
-  );
+  Future<void> writeExpenses(List<Map<String, dynamic>> value) async =>
+      throw UnsupportedError(_unboundedMessage);
 
   @override
   Future<void> writeLabour(List<Map<String, dynamic>> value) => _writeChanged(
@@ -257,9 +244,7 @@ class SupabaseDataSource implements QuarryDataSource {
         'create_load',
         params: SupabaseRowMapper.createLoadRpcArgs(input),
       );
-      final row = _asRow(result);
-      _cacheFor(QuarryCollection.loads)[row['id'] as String] = row;
-      return SupabaseRowMapper.loadFromRow(row);
+      return SupabaseRowMapper.loadFromRow(_asRow(result));
     } on PostgrestException catch (e) {
       _throwRpcError(e);
     }
@@ -272,9 +257,23 @@ class SupabaseDataSource implements QuarryDataSource {
         'record_payment',
         params: SupabaseRowMapper.recordPaymentRpcArgs(input),
       );
-      final row = _asRow(result);
-      _cacheFor(QuarryCollection.payments)[row['id'] as String] = row;
-      return SupabaseRowMapper.paymentFromRow(row);
+      return SupabaseRowMapper.paymentFromRow(_asRow(result));
+    } on PostgrestException catch (e) {
+      _throwRpcError(e);
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> softDeletePayment(String id) async {
+    try {
+      // soft_delete_payment re-syncs the linked load's status and paid amount
+      // in the same transaction and returns the deleted payment, so the caller
+      // learns which load moved even if it never held the payment.
+      final result = await _client.rpc(
+        'soft_delete_payment',
+        params: {'p_id': id},
+      );
+      return SupabaseRowMapper.paymentFromRow(_asRow(result));
     } on PostgrestException catch (e) {
       _throwRpcError(e);
     }
@@ -284,9 +283,7 @@ class SupabaseDataSource implements QuarryDataSource {
   Future<Map<String, dynamic>?> fetchLoad(String id) async {
     final row = await _client.from('loads').select().eq('id', id).maybeSingle();
     if (row == null) return null;
-    final mapped = Map<String, dynamic>.from(row);
-    _cacheFor(QuarryCollection.loads)[id] = mapped;
-    return SupabaseRowMapper.loadFromRow(mapped);
+    return SupabaseRowMapper.loadFromRow(Map<String, dynamic>.from(row));
   }
 
   @override
@@ -304,10 +301,9 @@ class SupabaseDataSource implements QuarryDataSource {
     if (updated.isEmpty) {
       throw StateError('This load no longer exists');
     }
-    final stored = Map<String, dynamic>.from(updated.first);
-    // Keep the session snapshot honest for the bulk writeLoads (until 7.7c).
-    _cacheFor(QuarryCollection.loads)[id] = stored;
-    return SupabaseRowMapper.loadFromRow(stored);
+    return SupabaseRowMapper.loadFromRow(
+      Map<String, dynamic>.from(updated.first),
+    );
   }
 
   @override
@@ -403,12 +399,9 @@ class SupabaseDataSource implements QuarryDataSource {
     } on PostgrestException catch (e) {
       _throwRpcError(e);
     }
-    _cacheFor(collection).remove(id);
-    if (collection == QuarryCollection.loads) {
-      _cacheFor(
-        QuarryCollection.payments,
-      ).removeWhere((_, row) => row['load_id'] == id);
-    }
+    // Master-data tables keep a snapshot for their bulk writes; loads,
+    // payments and expenses keep none.
+    _snapshots[collection]?.remove(id);
   }
 
   // ── Aggregate reads ─────────────────────────────────────────────────────

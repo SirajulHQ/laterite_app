@@ -6174,6 +6174,299 @@ async function testLoadRowWrites() {
   });
 }
 
+// ── 23. Payment writes, exactly as the app sends them (Step 7.7c) ────────────
+//
+// Recording goes through record_payment and deleting through
+// soft_delete_payment. Both re-derive the linked load's paid_amount and
+// payment_status in the same transaction, which is why the app reads that one
+// load back instead of computing the status itself.
+//
+// Salary payments entered directly against a labour use record_labour_payment
+// and soft_delete_salary_payment; the latter refuses one that mirrors a salary
+// expense, and the message is what the user sees in the toast.
+
+async function testPaymentWrites() {
+  group("Payment writes, exactly as the app sends them (Step 7.7c)");
+
+  const QA = fx.quarries.a.id;
+  const aToken = fx.tokens.aSuper;
+  const bToken = fx.tokens.bSuper;
+  const readerToken = fx.tokens.aReader;
+  const a = fx.data.a;
+  const b = fx.data.b;
+
+  async function newCustomer(token, quarryId, name) {
+    const res = await rest("/customers", {
+      token,
+      method: "POST",
+      prefer: "return=representation",
+      body: { quarry_id: quarryId, name: `${TAG} S77c ${name}` },
+    });
+    assert(res.status < 300, `customer insert failed: ${res.raw}`);
+    return res.body[0];
+  }
+
+  async function newLoad(token, d, customer, total = 1000) {
+    const res = await rpc(
+      "create_load",
+      {
+        p_id: randomUUID(),
+        p_customer_id: customer.id,
+        p_truck_id: d.truck.id,
+        p_product_id: d.product.id,
+        p_quantity: 10,
+        p_rate: total / 10,
+        p_total_amount: total,
+        p_payment_status: "credit",
+        p_payment_method: "cash",
+        p_paid_amount: 0,
+        p_unit: "truckLoad",
+        p_loaded_at: "2026-04-01T06:00:00.000000Z",
+      },
+      token,
+    );
+    assert(res.status < 300, `create_load failed: ${res.status} ${res.raw}`);
+    return res.row;
+  }
+
+  /** record_payment, as the data source calls it. */
+  const record = (token, customer, load, amount, over = {}) =>
+    rpc(
+      "record_payment",
+      {
+        p_id: randomUUID(),
+        p_customer_id: customer.id,
+        p_amount: amount,
+        p_method: "cash",
+        p_load_id: load ? load.id : null,
+        p_reference: "",
+        p_notes: "",
+        p_paid_at: "2026-04-02T06:00:00.000000Z",
+        ...over,
+      },
+      token,
+    );
+
+  /** fetchLoad: the one-load read the app makes afterwards. */
+  async function loadState(id) {
+    const res = await rest(
+      `/loads?id=eq.${id}&select=payment_status,paid_amount,payment_method`,
+      { token: aToken },
+    );
+    eq(res.status, 200, `load read failed: ${res.raw}`);
+    return {
+      status: res.body[0].payment_status,
+      paid: Number(res.body[0].paid_amount),
+    };
+  }
+
+  // ── record_payment re-syncs the load ─────────────────────────────────────
+
+  await t("record_payment moves the load credit -> partial -> paid and returns the payment", async () => {
+    const customer = await newCustomer(aToken, QA, "Sync");
+    const load = await newLoad(aToken, a, customer);
+    eq(await loadState(load.id), { status: "credit", paid: 0 }, "starts as credit");
+
+    const first = await record(aToken, customer, load, 400);
+    eq(first.status < 300, true, `record_payment failed: ${first.raw}`);
+    eq(first.row.load_id, load.id, "the returned payment names its load");
+    close(first.row.amount, 400, "the returned payment's amount");
+    eq(await loadState(load.id), { status: "partial", paid: 400 }, "partial");
+
+    const second = await record(aToken, customer, load, 600);
+    assert(second.status < 300, `record_payment failed: ${second.raw}`);
+    eq(await loadState(load.id), { status: "paid", paid: 1000 }, "paid");
+  });
+
+  await t("an overpayment still reads as paid, with the full amount recorded", async () => {
+    const customer = await newCustomer(aToken, QA, "Overpay");
+    const load = await newLoad(aToken, a, customer);
+    const res = await record(aToken, customer, load, 1500);
+    assert(res.status < 300, `record_payment failed: ${res.raw}`);
+    eq(await loadState(load.id), { status: "paid", paid: 1500 }, "paid, 1500 collected");
+  });
+
+  await t("a payment of half a rupee or less leaves the load at credit", async () => {
+    const customer = await newCustomer(aToken, QA, "Dust");
+    const load = await newLoad(aToken, a, customer);
+    const res = await record(aToken, customer, load, 0.5);
+    assert(res.status < 300, `record_payment failed: ${res.raw}`);
+    eq((await loadState(load.id)).status, "credit", "the 0.5 rupee tolerance");
+  });
+
+  await t("a general payment (no load) changes no load", async () => {
+    const customer = await newCustomer(aToken, QA, "General");
+    const load = await newLoad(aToken, a, customer);
+    const res = await record(aToken, customer, null, 300);
+    assert(res.status < 300, `record_payment failed: ${res.raw}`);
+    eq(res.row.load_id, null, "no load on the payment");
+    eq(await loadState(load.id), { status: "credit", paid: 0 }, "the load is untouched");
+  });
+
+  await t("a payment against another customer's load is refused", async () => {
+    const customer = await newCustomer(aToken, QA, "Owner");
+    const other = await newCustomer(aToken, QA, "Someone else");
+    const load = await newLoad(aToken, a, customer);
+    const res = await record(aToken, other, load, 100);
+    assert(res.status >= 400, `should be refused: ${res.status} ${res.raw}`);
+    eq(res.body?.message, "That load does not belong to this customer", "the server's message");
+    eq(await loadState(load.id), { status: "credit", paid: 0 }, "nothing recorded");
+  });
+
+  // ── soft_delete_payment re-syncs the load ────────────────────────────────
+
+  await t("soft_delete_payment moves the load back and returns the deleted payment", async () => {
+    const customer = await newCustomer(aToken, QA, "Delete sync");
+    const load = await newLoad(aToken, a, customer);
+    const p1 = await record(aToken, customer, load, 400);
+    const p2 = await record(aToken, customer, load, 600);
+    eq((await loadState(load.id)).status, "paid", "paid before");
+
+    const del2 = await rpc("soft_delete_payment", { p_id: p2.row.id }, aToken);
+    assert(del2.status < 300, `soft_delete_payment failed: ${del2.raw}`);
+    eq(del2.row.id, p2.row.id, "the deleted payment comes back");
+    eq(del2.row.load_id, load.id, "naming the load that was re-synced");
+    eq(await loadState(load.id), { status: "partial", paid: 400 }, "back to partial");
+
+    const del1 = await rpc("soft_delete_payment", { p_id: p1.row.id }, aToken);
+    assert(del1.status < 300, `soft_delete_payment failed: ${del1.raw}`);
+    eq(await loadState(load.id), { status: "credit", paid: 0 }, "back to credit");
+
+    const live = await rest(`/payments?load_id=eq.${load.id}&select=id`, { token: aToken });
+    eq(live.body, [], "no live payments left on the load");
+    eq((await sql(`/payments?load_id=eq.${load.id}&select=id`)).length, 2, "retired, not removed");
+  });
+
+  await t("deleting a payment that is already deleted is the server's error, and changes nothing", async () => {
+    const customer = await newCustomer(aToken, QA, "Twice");
+    const load = await newLoad(aToken, a, customer);
+    const pay = await record(aToken, customer, load, 400);
+    const first = await rpc("soft_delete_payment", { p_id: pay.row.id }, aToken);
+    assert(first.status < 300, `first delete failed: ${first.raw}`);
+
+    const again = await rpc("soft_delete_payment", { p_id: pay.row.id }, aToken);
+    assert(again.status >= 400, `second delete should fail: ${again.status} ${again.raw}`);
+    eq(again.body?.code, "P0002", "not found / already deleted");
+    eq(
+      again.body?.message,
+      "Payment not found in this quarry, or already deleted",
+      "the message the user sees",
+    );
+    eq(await loadState(load.id), { status: "credit", paid: 0 }, "the load stays as it was");
+  });
+
+  await t("deleting a payment that never existed is the same error", async () => {
+    const res = await rpc("soft_delete_payment", { p_id: randomUUID() }, aToken);
+    assert(res.status >= 400, `should fail: ${res.status} ${res.raw}`);
+    eq(res.body?.code, "P0002", "not found");
+  });
+
+  // ── who may, and whose ───────────────────────────────────────────────────
+
+  await t("a read-only user can neither record nor delete a payment", async () => {
+    const customer = await newCustomer(aToken, QA, "Reader");
+    const load = await newLoad(aToken, a, customer);
+    const pay = await record(aToken, customer, load, 400);
+
+    const rec = await record(readerToken, customer, load, 100);
+    denied(rec, "read-only record_payment must be refused");
+    const del = await rpc("soft_delete_payment", { p_id: pay.row.id }, readerToken);
+    denied(del, "read-only soft_delete_payment must be refused");
+    eq(await loadState(load.id), { status: "partial", paid: 400 }, "nothing changed");
+  });
+
+  await t("another quarry's payment cannot be deleted", async () => {
+    const bCustomer = await newCustomer(bToken, fx.quarries.b.id, "B customer");
+    const bLoad = await newLoad(bToken, b, bCustomer);
+    const bPay = await record(bToken, bCustomer, bLoad, 400);
+    assert(bPay.status < 300, `B's record failed: ${bPay.raw}`);
+
+    const res = await rpc("soft_delete_payment", { p_id: bPay.row.id }, aToken);
+    assert(res.status >= 400, `should fail: ${res.status} ${res.raw}`);
+    eq(res.body?.code, "P0002", "indistinguishable from not found");
+    const row = (await sql(`/payments?id=eq.${bPay.row.id}&select=deleted_at`))[0];
+    eq(row.deleted_at, null, "B's payment is still live");
+  });
+
+  // ── salary payments against a labour ─────────────────────────────────────
+
+  await t("a salary payment mirrored from an expense cannot be deleted directly; the message says why", async () => {
+    const labour = await rest("/labour", {
+      token: aToken,
+      method: "POST",
+      prefer: "return=representation",
+      body: { quarry_id: QA, name: `${TAG} S77c Labour`, salary: 1000 },
+    });
+    assert(labour.status < 300, `labour insert failed: ${labour.raw}`);
+    const labourId = labour.body[0].id;
+
+    const expenseId = randomUUID();
+    const exp = await rest("/expenses", {
+      token: aToken,
+      method: "POST",
+      prefer: "return=representation",
+      body: {
+        id: expenseId,
+        quarry_id: QA,
+        category: "salary",
+        title: "",
+        amount: 1200,
+        labour_id: labourId,
+        spent_at: "2026-04-02T05:00:00Z",
+      },
+    });
+    assert(exp.status < 300, `salary expense insert failed: ${exp.raw}`);
+
+    const res = await rpc("soft_delete_salary_payment", { p_id: expenseId }, aToken);
+    assert(res.status === 403 || res.status === 401, `should be refused: ${res.status} ${res.raw}`);
+    eq(res.body?.code, "42501", "insufficient privilege");
+    eq(
+      res.body?.message,
+      "This salary payment comes from a salary expense. Delete the expense instead.",
+      "the message shown in the toast",
+    );
+    const mirror = await rest(`/salary_payments?id=eq.${expenseId}&select=id`, { token: aToken });
+    eq(mirror.body.length, 1, "the mirror is still there");
+  });
+
+  await t("a salary payment entered directly against a labour can be recorded and deleted", async () => {
+    const labour = await rest("/labour", {
+      token: aToken,
+      method: "POST",
+      prefer: "return=representation",
+      body: { quarry_id: QA, name: `${TAG} S77c Labour Two`, salary: 1000 },
+    });
+    const labourId = labour.body[0].id;
+    const id = randomUUID();
+
+    const rec = await rpc(
+      "record_labour_payment",
+      {
+        p_labour_id: labourId,
+        p_amount: 500,
+        p_paid_at: "2026-04-02T05:00:00.000000Z",
+        p_note: "Advance",
+        p_id: id,
+      },
+      aToken,
+    );
+    assert(rec.status < 300, `record_labour_payment failed: ${rec.raw}`);
+    eq(rec.row.id, id, "the app's own id is kept");
+
+    const read = await rest(`/salary_payments?labour_id=eq.${labourId}&select=id,amount`, { token: aToken });
+    eq(read.body.map((r) => r.id), [id], "listed in the salary history");
+
+    const del = await rpc("soft_delete_salary_payment", { p_id: id }, aToken);
+    assert(del.status < 300, `soft_delete_salary_payment failed: ${del.raw}`);
+    const after = await rest(`/salary_payments?labour_id=eq.${labourId}&select=id`, { token: aToken });
+    eq(after.body, [], "gone from the history");
+
+    const again = await rpc("soft_delete_salary_payment", { p_id: id }, aToken);
+    assert(again.status >= 400, `second delete should fail: ${again.status} ${again.raw}`);
+    eq(again.body?.code, "P0002", "already deleted");
+  });
+}
+
 async function main() {
   console.log(`# target ${URL_BASE}`);
   await setUp();
@@ -6200,6 +6493,7 @@ async function main() {
   await testTruckScreensAndCustomerCounts();
   await testExpenseRowWrites();
   await testLoadRowWrites();
+  await testPaymentWrites();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);

@@ -365,32 +365,65 @@ class QuarryRepository extends ChangeNotifier {
   }
 
   // ── Payments ─────────────────────────────────────────────────────────────
+  /// Records money received. The `record_payment` RPC re-syncs the linked
+  /// load's status and paid amount in the same transaction, so the load is not
+  /// recomputed here: it is read back from the server (that one load) and
+  /// replaced by id. Memory and listeners change only after the server has
+  /// answered, in one synchronous block. A failure leaves everything as it was.
   Future<void> recordPayment(Payment payment) async {
     _requireWrite();
     final createdRow = await _dataSource.recordPayment(payment.toJson());
     final created = Payment.fromJson(createdRow);
-    _payments.add(created);
-    await _resyncLoad(created.loadId);
+    final refreshed = await _readLoadAfterPaymentChange(created.loadId);
+
+    _applyConfirmedPayment(created);
+    if (refreshed != null) _replaceLoadIfPresent(refreshed);
     _notify();
   }
 
+  /// Soft-deletes a payment on the server even when it is not in memory: the
+  /// server is the judge, and an already-deleted payment comes back as the
+  /// server's own error, which reaches the caller untouched. The RPC returns
+  /// the deleted payment, so the load it was against is known either way.
   Future<void> deletePayment(String id) async {
     _requireWrite();
-    final removed = _payments.where((p) => p.id == id).firstOrNull;
-    if (removed == null) return;
-    await _dataSource.softDelete(QuarryCollection.payments, id);
+    final deletedRow = await _dataSource.softDeletePayment(id);
+    final deleted = Payment.fromJson(deletedRow);
+    final refreshed = await _readLoadAfterPaymentChange(deleted.loadId);
+
     _payments.removeWhere((p) => p.id == id);
-    await _resyncLoad(removed.loadId);
+    if (refreshed != null) _replaceLoadIfPresent(refreshed);
     _notify();
   }
 
-  Future<void> _resyncLoad(String loadId) async {
-    if (loadId.isEmpty) return;
-    final row = await _dataSource.fetchLoad(loadId);
-    if (row == null) return;
-    final i = _loads.indexWhere((l) => l.id == loadId);
-    if (i < 0) return;
-    _loads[i] = LoadEntry.fromJson(row);
+  /// Reads the one load a payment change re-synced on the server. Never throws:
+  /// the payment change is already confirmed, so failing here would report an
+  /// error for a change that happened (and a retry would record the money
+  /// twice). If the read fails the load in memory is stale until the next
+  /// refresh. Returns null for a payment that is not against a load.
+  Future<LoadEntry?> _readLoadAfterPaymentChange(String loadId) async {
+    if (loadId.isEmpty) return null;
+    try {
+      final row = await _dataSource.fetchLoad(loadId);
+      return row == null ? null : LoadEntry.fromJson(row);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _applyConfirmedPayment(Payment confirmed) {
+    final i = _payments.indexWhere((p) => p.id == confirmed.id);
+    if (i >= 0) {
+      _payments[i] = confirmed;
+    } else {
+      _payments.add(confirmed);
+    }
+  }
+
+  /// Replaces a load by id; does nothing when it is not in memory.
+  void _replaceLoadIfPresent(LoadEntry load) {
+    final i = _loads.indexWhere((l) => l.id == load.id);
+    if (i >= 0) _loads[i] = load;
   }
 
   List<Payment> paymentsForCustomer(String customerId) =>
@@ -545,9 +578,7 @@ class QuarryRepository extends ChangeNotifier {
     SalaryPayment payment,
   ) async {
     _requireWrite();
-    final i = _labour.indexWhere((l) => l.id == labourId);
-    if (i < 0) return;
-
+    // The server decides, whether or not the labour is in memory.
     final createdRow = await _dataSource.recordLabourPayment({
       'id': payment.id,
       'labourId': labourId,
@@ -557,23 +588,32 @@ class QuarryRepository extends ChangeNotifier {
     });
     final created = SalaryPayment.fromJson(createdRow);
 
-    final updated = [created, ..._labour[i].payments]
-      ..sort((a, b) => b.paidAt.compareTo(a.paidAt));
-    _labour[i] = _labour[i].copyWith(payments: updated);
+    // One synchronous block after the server's answer.
+    final i = _labour.indexWhere((l) => l.id == labourId);
+    if (i >= 0) {
+      final updated = [
+        created,
+        ..._labour[i].payments.where((p) => p.id != created.id),
+      ]..sort((a, b) => b.paidAt.compareTo(a.paidAt));
+      _labour[i] = _labour[i].copyWith(payments: updated);
+    }
     _notify();
   }
 
+  /// Deletes a salary payment entered directly against a labour. The server
+  /// refuses a payment that mirrors a salary expense and says so ("Delete the
+  /// expense instead"); that message reaches the caller and nothing changes.
   Future<void> deleteLabourPayment(String labourId, String paymentId) async {
     _requireWrite();
-    final i = _labour.indexWhere((l) => l.id == labourId);
-    if (i < 0) return;
-
     await _dataSource.deleteLabourPayment(labourId, paymentId);
 
-    final updated = _labour[i].payments
-        .where((p) => p.id != paymentId)
-        .toList();
-    _labour[i] = _labour[i].copyWith(payments: updated);
+    final i = _labour.indexWhere((l) => l.id == labourId);
+    if (i >= 0) {
+      final updated = _labour[i].payments
+          .where((p) => p.id != paymentId)
+          .toList();
+      _labour[i] = _labour[i].copyWith(payments: updated);
+    }
     _notify();
   }
 

@@ -41,6 +41,12 @@ abstract class QuarryDataSource {
 
   Future<Map<String, dynamic>> recordPayment(Map<String, dynamic> input);
 
+  /// Soft-deletes one payment and returns the deleted payment row (app shape),
+  /// whose `loadId` tells the caller which load the server just re-synced.
+  /// Throws `StateError` with the server's message when the payment is missing
+  /// or already deleted.
+  Future<Map<String, dynamic>> softDeletePayment(String id);
+
   Future<Map<String, dynamic>?> fetchLoad(String id);
 
   /// Updates one load by `row['id']` and returns the updated row (app
