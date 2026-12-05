@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/apptheme/apptheme.dart';
+import '../../../core/utils/decimal_math.dart';
 import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
@@ -70,11 +71,19 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
           ? e.hourlyRate.toStringAsFixed(0)
           : '',
     );
+    // Plain text at the stored precision (4 and 2 decimals, no grouping), so
+    // opening and saving an unchanged Padhaar cannot move its quantity, rate
+    // or amount. Fmt.qty would show 2 decimals with a thousands separator, and
+    // toStringAsFixed(0) would drop the paise.
     _padhaarQty = TextEditingController(
-      text: (e != null && e.quantity != null) ? Fmt.qty(e.quantity!) : '',
+      text: (e != null && e.quantity != null)
+          ? DecimalMath.toPlainString(e.quantity!, maxPlaces: 4)
+          : '',
     );
     _padhaarRate = TextEditingController(
-      text: (e != null && e.rate != null) ? e.rate!.toStringAsFixed(0) : '',
+      text: (e != null && e.rate != null)
+          ? DecimalMath.toPlainString(e.rate!, maxPlaces: 2)
+          : '',
     );
     _notes = TextEditingController(text: e?.notes ?? '');
     _otHours = TextEditingController(
@@ -102,6 +111,20 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
     return RepositoryScope.read(context).labourById(_labourId);
   }
 
+  /// Padhaar quantity as typed, rounded half-up to the 4 decimals the column
+  /// keeps (numeric(14,4)); null while the field is empty or not a number.
+  double? get _padhaarQuantityValue {
+    final v = double.tryParse(_padhaarQty.text.trim());
+    return v == null ? null : DecimalMath.roundHalfUp(v, 4);
+  }
+
+  /// Padhaar rate as typed, rounded half-up to the 2 decimals the column
+  /// keeps (numeric(14,2)).
+  double? get _padhaarRateValue {
+    final v = double.tryParse(_padhaarRate.text.trim());
+    return v == null ? null : DecimalMath.roundHalfUp(v, 2);
+  }
+
   double get _computedAmount {
     if (_isSalary) {
       final labour = _selectedLabour;
@@ -114,8 +137,8 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
       amount: double.tryParse(_amount.text.trim()) ?? 0,
       hours: double.tryParse(_hours.text.trim()) ?? 0,
       hourlyRate: double.tryParse(_rate.text.trim()) ?? 0,
-      quantity: double.tryParse(_padhaarQty.text.trim()),
-      rate: double.tryParse(_padhaarRate.text.trim()),
+      quantity: _padhaarQuantityValue,
+      rate: _padhaarRateValue,
     );
   }
 
@@ -220,12 +243,10 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
               spentAt: _spentAt,
               labourId: _isSalary ? _labourId : '',
               otHours: _isSalary ? otHours : 0,
-              quantity: _isPadhaar
-                  ? double.tryParse(_padhaarQty.text.trim())
-                  : null,
-              rate: _isPadhaar
-                  ? double.tryParse(_padhaarRate.text.trim())
-                  : null,
+              // Stored at the columns' precision, the same values the amount
+              // was computed from.
+              quantity: _isPadhaar ? _padhaarQuantityValue : null,
+              rate: _isPadhaar ? _padhaarRateValue : null,
             );
 
     // Persist the resolved total so hourly/salary entries store their value.
@@ -503,7 +524,7 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
                   ],
                 ),
                 SizedBox(height: (Dimensions.height10 * 1.2)),
-                _TotalPreview(amount: _computedAmount),
+                _TotalPreview(amount: _computedAmount, showPaise: true),
               ] else ...[
                 TextFormField(
                   controller: _amount,
@@ -581,9 +602,13 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
 
 /// Live total shown under the hours/rate fields for hourly categories.
 class _TotalPreview extends StatelessWidget {
-  const _TotalPreview({required this.amount});
+  const _TotalPreview({required this.amount, this.showPaise = false});
 
   final double amount;
+
+  /// Show the paise. Padhaar sets this so the preview is the exact value that
+  /// gets stored; the other categories keep whole rupees.
+  final bool showPaise;
 
   @override
   Widget build(BuildContext context) {
@@ -611,7 +636,7 @@ class _TotalPreview extends StatelessWidget {
           ),
           const Spacer(),
           Text(
-            Fmt.money(amount),
+            showPaise ? Fmt.moneyPaise(amount) : Fmt.money(amount),
             style: TextStyle(
               color: AppColors.primary,
               fontWeight: FontWeight.w700,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
+import '../../../core/utils/decimal_math.dart';
 
 /// Operating expense categories.
 enum ExpenseCategory {
@@ -131,6 +132,13 @@ class Expense {
 
   bool get isPadhaar => category == ExpenseCategory.padhaar;
 
+  /// Padhaar total, as the database stores it: quantity rounded half-up to 4
+  /// decimals (`expenses.quantity` is numeric(14,4)), rate to 2 (numeric(14,2)),
+  /// then quantity × rate rounded half-up to 2 decimals (`expenses.amount` is
+  /// numeric(14,2)). Decimal arithmetic, never a raw double product.
+  static double padhaarAmount(double? quantity, double? rate) =>
+      DecimalMath.multiplyRounded(quantity, rate);
+
   static double computeAmount({
     required ExpenseCategory category,
     required double amount,
@@ -140,7 +148,7 @@ class Expense {
     double? rate,
   }) {
     if (category.hourlyRated) return hours * hourlyRate;
-    if (category.quantityRated) return (quantity ?? 0) * (rate ?? 0);
+    if (category.quantityRated) return padhaarAmount(quantity, rate);
     return amount;
   }
 

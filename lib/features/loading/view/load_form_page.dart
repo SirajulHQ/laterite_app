@@ -19,6 +19,11 @@ import '../../trucks/view/truck_form_page.dart';
 import '../../challan/view/challan_page.dart';
 import '../../auth/model/permissions.dart';
 
+/// Shown on the edit form under the locked product, rate and payment rows.
+const String kLoadEditLockedHint =
+    'To change payments, use Record payment. To fix the product or rate, '
+    'delete this load and enter it again.';
+
 /// The core, fast Truck Loading transaction. Everything else (sales, balances,
 /// reports, challans) is derived from what is saved here.
 class LoadFormPage extends StatefulWidget {
@@ -26,8 +31,9 @@ class LoadFormPage extends StatefulWidget {
     : editing = null,
       prefill = null;
 
-  /// Opens the form to edit an existing load. The challan number and id are
-  /// preserved; everything else can be changed.
+  /// Opens the form to edit an existing load. The challan number, id, product,
+  /// unit, rate and payment state are preserved (shown read-only); customer,
+  /// truck, driver, quantity, total, date and notes can be changed.
   const LoadFormPage.edit(this.editing, {super.key})
     : initialCustomerId = null,
       prefill = null;
@@ -120,6 +126,13 @@ class _LoadFormPageState extends State<LoadFormPage>
 
   double get _totalValue => double.tryParse(_total.text.trim()) ?? 0;
 
+  /// The rate the total is worked out from. On edit it is the load's own
+  /// frozen rate, exactly as stored (the rate text field only exists on
+  /// create, and would have dropped the paise).
+  double get _rateValue => _isEdit
+      ? widget.editing!.rate
+      : (double.tryParse(_rate.text.trim()) ?? 0);
+
   /// Formats a number for a text field without grouping separators so it stays
   /// parseable (e.g. 1200.5 not "1,200.5").
   String _plainNumber(double v) =>
@@ -128,16 +141,20 @@ class _LoadFormPageState extends State<LoadFormPage>
   void _recalcTotal() {
     if (_manualTotal) return;
     final qty = double.tryParse(_quantity.text.trim()) ?? 0;
-    final rate = double.tryParse(_rate.text.trim()) ?? 0;
-    final total = qty * rate;
+    final total = qty * _rateValue;
     _total.text = total == 0 ? '' : total.toStringAsFixed(0);
-    if (_status == PaymentStatus.paid) {
+    // The paid amount follows the total only while creating. An edit never
+    // sends payment columns.
+    if (!_isEdit && _status == PaymentStatus.paid) {
       _paid.text = _total.text;
     }
     setState(() {});
   }
 
   void _onProductChanged(String? id, QuarryRepository repo) {
+    // A saved load keeps its product, unit and rate. The edit form has no
+    // product picker; this guard keeps it that way if one is ever wired in.
+    if (_isEdit) return;
     setState(() {
       _productId = id;
       final p = repo.productById(id ?? '');
@@ -165,6 +182,33 @@ class _LoadFormPageState extends State<LoadFormPage>
           if (_method == PaymentMethod.credit) _method = PaymentMethod.cash;
       }
     });
+  }
+
+  /// Whole rupees when there are no paise, otherwise with paise.
+  String _money(double v) =>
+      v == v.roundToDouble() ? Fmt.money(v) : Fmt.moneyPaise(v);
+
+  /// What an edit shows in place of the payment chips and fields.
+  List<Widget> _lockedPaymentRows(LoadEntry load) {
+    final gap = SizedBox(height: (Dimensions.height10 * 1.2));
+    return [
+      _LockedField(label: 'Payment status', value: load.paymentStatus.label),
+      gap,
+      _LockedField(label: 'Amount paid', value: _money(load.paidAmount)),
+      if (load.paymentStatus != PaymentStatus.credit) ...[
+        gap,
+        _LockedField(label: 'Method', value: load.paymentMethod.label),
+      ],
+      SizedBox(height: (Dimensions.height10 * 0.8)),
+      Text(
+        kLoadEditLockedHint,
+        key: const ValueKey('load-edit-locked-hint'),
+        style: TextStyle(
+          color: context.colors.textSecondary,
+          fontSize: (Dimensions.font16 * 0.8125),
+        ),
+      ),
+    ];
   }
 
   Future<void> _pickDate() async {
@@ -200,33 +244,18 @@ class _LoadFormPageState extends State<LoadFormPage>
 
     final repo = RepositoryScope.read(context);
     final total = _totalValue;
-    double paid;
-    switch (_status) {
-      case PaymentStatus.paid:
-        paid = total;
-      case PaymentStatus.credit:
-        paid = 0;
-      case PaymentStatus.partial:
-        paid = double.tryParse(_paid.text.trim()) ?? 0;
-    }
-
     final quantity = double.tryParse(_quantity.text.trim()) ?? 0;
-    final rate = double.tryParse(_rate.text.trim()) ?? 0;
 
     if (_isEdit) {
+      // Product, unit, rate and the payment columns are not copied over: they
+      // stay as loaded, and the data source does not send them either.
       final updated = widget.editing!.copyWith(
         customerId: _customerId!,
         truckId: _truckId!,
-        productId: _productId!,
         driverName: _driverName.text.trim(),
         driverPhone: _driverPhone.text.trim(),
         quantity: quantity,
-        unit: _unit,
-        rate: rate,
         totalAmount: total,
-        paymentStatus: _status,
-        paymentMethod: _method,
-        paidAmount: paid,
         notes: _notes.text.trim(),
         loadedAt: _loadedAt,
       );
@@ -241,6 +270,17 @@ class _LoadFormPageState extends State<LoadFormPage>
       }
       return;
     }
+
+    double paid;
+    switch (_status) {
+      case PaymentStatus.paid:
+        paid = total;
+      case PaymentStatus.credit:
+        paid = 0;
+      case PaymentStatus.partial:
+        paid = double.tryParse(_paid.text.trim()) ?? 0;
+    }
+    final rate = double.tryParse(_rate.text.trim()) ?? 0;
 
     try {
       final load = await repo.createLoad(
@@ -360,23 +400,41 @@ class _LoadFormPageState extends State<LoadFormPage>
               ),
               SizedBox(height: (Dimensions.height10 * 1.2)),
               // ── Product / material ──────────────────────────────────────
-              _PickerField<Product>(
-                label: 'Material / quality *',
-                icon: Icons.category_outlined,
-                value: repo.productById(_productId ?? ''),
-                display: (p) =>
-                    '${p.name}  ·  ${Fmt.money(p.defaultRate)}/${p.unit.shortLabel}',
-                items: repo.activeProducts,
-                onSelected: (p) => _onProductChanged(p.id, repo),
-                onAddNew: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ProductFormPage()),
-                  );
-                },
-                addLabel: 'Add product',
-              ),
+              // Fixed once the load exists: shown, not editable.
+              if (_isEdit)
+                _LockedField(
+                  label: 'Material / quality',
+                  icon: Icons.category_outlined,
+                  value: repo.productById(_productId ?? '')?.name ?? 'Product',
+                )
+              else
+                _PickerField<Product>(
+                  label: 'Material / quality *',
+                  icon: Icons.category_outlined,
+                  value: repo.productById(_productId ?? ''),
+                  display: (p) =>
+                      '${p.name}  ·  ${Fmt.money(p.defaultRate)}/${p.unit.shortLabel}',
+                  items: repo.activeProducts,
+                  onSelected: (p) => _onProductChanged(p.id, repo),
+                  onAddNew: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ProductFormPage(),
+                      ),
+                    );
+                  },
+                  addLabel: 'Add product',
+                ),
               SizedBox(height: (Dimensions.height10 * 1.2)),
+              if (_isEdit) ...[
+                _LockedField(
+                  label: 'Unit',
+                  icon: Icons.straighten_outlined,
+                  value: MeasurementUnit.fromName(_unit).label,
+                ),
+                SizedBox(height: (Dimensions.height10 * 1.2)),
+              ],
               // ── Quantity + rate ─────────────────────────────────────────
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -400,21 +458,26 @@ class _LoadFormPageState extends State<LoadFormPage>
                   ),
                   SizedBox(width: (Dimensions.width10 * 1.2)),
                   Expanded(
-                    child: TextFormField(
-                      controller: _rate,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'Rate *',
-                        prefixText: '₹ ',
-                      ),
-                      validator: (v) {
-                        final n = double.tryParse((v ?? '').trim());
-                        if (n == null || n < 0) return 'Enter rate';
-                        return null;
-                      },
-                    ),
+                    child: _isEdit
+                        ? _LockedField(
+                            label: 'Rate',
+                            value: _money(widget.editing!.rate),
+                          )
+                        : TextFormField(
+                            controller: _rate,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'Rate *',
+                              prefixText: '₹ ',
+                            ),
+                            validator: (v) {
+                              final n = double.tryParse((v ?? '').trim());
+                              if (n == null || n < 0) return 'Enter rate';
+                              return null;
+                            },
+                          ),
                   ),
                 ],
               ),
@@ -444,66 +507,74 @@ class _LoadFormPageState extends State<LoadFormPage>
                 ),
                 onChanged: (_) {
                   _manualTotal = true;
-                  if (_status == PaymentStatus.paid) _paid.text = _total.text;
+                  if (!_isEdit && _status == PaymentStatus.paid) {
+                    _paid.text = _total.text;
+                  }
                   setState(() {});
                 },
               ),
               SizedBox(height: (Dimensions.height10 * 1.6)),
               // ── Payment status ──────────────────────────────────────────
-              Text(
-                'Payment',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: colors.textPrimary,
-                ),
-              ),
-              SizedBox(height: (Dimensions.height10 * 0.8)),
-              Wrap(
-                spacing: (Dimensions.width10 * 0.8),
-                children: PaymentStatus.values.map((s) {
-                  return ChoiceChip(
-                    label: Text(s.label),
-                    selected: _status == s,
-                    onSelected: (_) => _onStatusChanged(s),
-                  );
-                }).toList(),
-              ),
-              if (_status == PaymentStatus.partial) ...[
-                SizedBox(height: (Dimensions.height10 * 1.2)),
-                TextFormField(
-                  controller: _paid,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Amount paid now',
-                    prefixText: '₹ ',
-                  ),
-                ),
-              ],
-              if (_status != PaymentStatus.credit) ...[
-                SizedBox(height: (Dimensions.height10 * 1.2)),
+              // On edit the payment state is shown, not editable: it follows
+              // the payments recorded against the load.
+              if (_isEdit)
+                ..._lockedPaymentRows(widget.editing!)
+              else ...[
                 Text(
-                  'Method',
+                  'Payment',
                   style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: (Dimensions.font16 * 0.8125),
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
                   ),
                 ),
                 SizedBox(height: (Dimensions.height10 * 0.8)),
                 Wrap(
                   spacing: (Dimensions.width10 * 0.8),
-                  children: PaymentMethod.values
-                      .where((m) => m != PaymentMethod.credit)
-                      .map((m) {
-                        return ChoiceChip(
-                          label: Text(m.label),
-                          selected: _method == m,
-                          onSelected: (_) => setState(() => _method = m),
-                        );
-                      })
-                      .toList(),
+                  children: PaymentStatus.values.map((s) {
+                    return ChoiceChip(
+                      label: Text(s.label),
+                      selected: _status == s,
+                      onSelected: (_) => _onStatusChanged(s),
+                    );
+                  }).toList(),
                 ),
+                if (_status == PaymentStatus.partial) ...[
+                  SizedBox(height: (Dimensions.height10 * 1.2)),
+                  TextFormField(
+                    controller: _paid,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Amount paid now',
+                      prefixText: '₹ ',
+                    ),
+                  ),
+                ],
+                if (_status != PaymentStatus.credit) ...[
+                  SizedBox(height: (Dimensions.height10 * 1.2)),
+                  Text(
+                    'Method',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: (Dimensions.font16 * 0.8125),
+                    ),
+                  ),
+                  SizedBox(height: (Dimensions.height10 * 0.8)),
+                  Wrap(
+                    spacing: (Dimensions.width10 * 0.8),
+                    children: PaymentMethod.values
+                        .where((m) => m != PaymentMethod.credit)
+                        .map((m) {
+                          return ChoiceChip(
+                            label: Text(m.label),
+                            selected: _method == m,
+                            onSelected: (_) => setState(() => _method = m),
+                          );
+                        })
+                        .toList(),
+                  ),
+                ],
               ],
               SizedBox(height: (Dimensions.height10 * 1.6)),
               // ── Date + notes ────────────────────────────────────────────
@@ -588,6 +659,33 @@ class _LoadFormPageState extends State<LoadFormPage>
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A labelled value that cannot be edited: product, unit, rate and payment
+/// state once a load exists.
+class _LockedField extends StatelessWidget {
+  const _LockedField({required this.label, required this.value, this.icon});
+
+  final String label;
+  final String value;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return InputDecorator(
+      key: ValueKey('locked-$label'),
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: icon == null ? null : Icon(icon),
+      ),
+      child: Text(
+        value,
+        style: TextStyle(color: colors.textPrimary),
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }

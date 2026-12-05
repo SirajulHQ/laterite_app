@@ -84,7 +84,7 @@ void main() {
       jsonDecode(r.body) as Map<String, dynamic>;
 
   group('updateLoad', () {
-    test('PATCHes by id with only the updatable columns', () async {
+    test('PATCHes by id with only the editable columns', () async {
       final ds = sourceAnswering((r) => json([serverRow(sentBody(r))]));
 
       final result = await ds.updateLoad(
@@ -97,22 +97,43 @@ void main() {
       expect(req.url.queryParameters['id'], 'eq.load-1');
 
       final body = sentBody(req);
+
+      // Exactly the editable columns...
       expect(body.keys.toSet(), {
         'customer_id',
         'truck_id',
-        'product_id',
         'driver_name',
         'driver_phone',
         'quantity',
-        'unit',
-        'rate',
         'total_amount',
-        'payment_status',
-        'payment_method',
-        'paid_amount',
         'notes',
         'loaded_at',
       });
+      // ...with the form's values.
+      expect(body['customer_id'], 'cust-1');
+      expect(body['truck_id'], 'truck-1');
+      expect(body['driver_name'], 'Ravi');
+      expect(body['driver_phone'], '');
+      expect(body['quantity'], 12.5);
+      expect(body['total_amount'], 13000);
+      expect(body['notes'], 'edited');
+      expect(body['loaded_at'], endsWith('Z'), reason: 'sent as UTC');
+
+      // None of the columns that are fixed once the load exists.
+      for (final locked in [
+        'product_id',
+        'unit',
+        'rate',
+        'payment_status',
+        'paid_amount',
+        'payment_method',
+      ]) {
+        expect(
+          body.containsKey(locked),
+          isFalse,
+          reason: '$locked is fixed at creation and must not be sent',
+        );
+      }
       for (final frozen in [
         'id',
         'quarry_id',
@@ -122,9 +143,6 @@ void main() {
       ]) {
         expect(body.containsKey(frozen), isFalse, reason: '$frozen is frozen');
       }
-      expect(body['total_amount'], 13000);
-      expect(body['notes'], 'edited');
-      expect(body['loaded_at'], endsWith('Z'), reason: 'sent as UTC');
 
       // The answer is the server's row in the app's shape, with the server's
       // challan number, not the one the form held.
@@ -132,6 +150,33 @@ void main() {
       expect(result['totalAmount'], 13000);
       expect(result['challanNumber'], 'LQ-2026-0007');
       expect(result.containsKey('quarry_id'), isFalse);
+    });
+
+    test('a changed rate or status on the app row still stays out of the '
+        'body', () async {
+      final ds = sourceAnswering((r) => json([serverRow(sentBody(r))]));
+
+      await ds.updateLoad({
+        ...appLoad(),
+        'rate': 2500,
+        'unit': 'tonnes',
+        'productId': 'prod-9',
+        'paymentStatus': 'paid',
+        'paymentMethod': 'cash',
+        'paidAmount': 12500,
+      });
+
+      final body = sentBody(requests.single);
+      for (final locked in [
+        'product_id',
+        'unit',
+        'rate',
+        'payment_status',
+        'paid_amount',
+        'payment_method',
+      ]) {
+        expect(body.containsKey(locked), isFalse, reason: locked);
+      }
     });
 
     test(
@@ -180,5 +225,79 @@ void main() {
         );
       },
     );
+  });
+
+  group('createLoad (unchanged by the edit lock)', () {
+    test('still sends the product, unit, rate and payment fields to the '
+        'create_load RPC', () async {
+      final ds = sourceAnswering(
+        (r) => json(
+          serverRow({
+            'customer_id': 'cust-1',
+            'truck_id': 'truck-1',
+            'product_id': 'prod-1',
+            'quantity': 12.5,
+            'unit': 'cubicFeet',
+            'rate': 1000,
+            'total_amount': 12500,
+            'payment_status': 'partial',
+            'payment_method': 'upi',
+            'paid_amount': 4000,
+            'driver_name': 'Ravi',
+            'driver_phone': '',
+            'notes': '',
+            'loaded_at': '2026-04-01T06:00:00.000000+00:00',
+          }),
+        ),
+      );
+
+      final result = await ds.createLoad(appLoad());
+
+      final req = requests.single;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/rest/v1/rpc/create_load');
+
+      final body = sentBody(req);
+      expect(body.keys.toSet(), {
+        'p_id',
+        'p_customer_id',
+        'p_truck_id',
+        'p_product_id',
+        'p_quantity',
+        'p_rate',
+        'p_total_amount',
+        'p_payment_status',
+        'p_payment_method',
+        'p_paid_amount',
+        'p_unit',
+        'p_driver_name',
+        'p_driver_phone',
+        'p_notes',
+        'p_loaded_at',
+      });
+      expect(body['p_id'], 'load-1');
+      expect(body['p_customer_id'], 'cust-1');
+      expect(body['p_truck_id'], 'truck-1');
+      expect(body['p_product_id'], 'prod-1');
+      expect(body['p_quantity'], 12.5);
+      expect(body['p_rate'], 1000);
+      expect(body['p_total_amount'], 12500);
+      expect(body['p_payment_status'], 'partial');
+      expect(body['p_payment_method'], 'upi');
+      expect(body['p_paid_amount'], 4000);
+      expect(body['p_unit'], 'cubicFeet');
+      expect(body['p_driver_name'], 'Ravi');
+      expect(body['p_loaded_at'], endsWith('Z'));
+      expect(
+        body.containsKey('p_challan_number'),
+        isFalse,
+        reason: 'the server assigns it',
+      );
+
+      expect(result['id'], 'load-1');
+      expect(result['rate'], 1000);
+      expect(result['paymentStatus'], 'partial');
+      expect(result['challanNumber'], 'LQ-2026-0007');
+    });
   });
 }

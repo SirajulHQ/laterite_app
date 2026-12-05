@@ -282,8 +282,9 @@ class SupabaseDataSource implements QuarryDataSource {
   @override
   Future<Map<String, dynamic>> updateLoad(Map<String, dynamic> row) async {
     final id = row['id'] as String;
-    // loadUpdateRow holds exactly the columns the 0006 grant lets an edit
-    // change: no id, quarry_id, created_at or challan_number. A plain
+    // loadUpdateRow holds only the columns an edit may change: no id,
+    // quarry_id, created_at or challan_number (frozen by the 0006 grant), and
+    // no product_id, unit, rate or payment columns (fixed at creation). A plain
     // .select() (a list) instead of .maybeSingle(), as for expenses: an update
     // that matches no live row answers with an empty list.
     final updated = await _client

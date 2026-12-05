@@ -197,19 +197,22 @@ class SupabaseRowMapper {
     'challanNumber': _nullToEmpty(row['challan_number']),
   };
 
+  /// The columns an edit may change, and nothing else.
+  ///
+  /// Deliberately absent, because they are fixed when the load is created:
+  ///   * product_id, unit, rate: the sale's identity and its frozen price;
+  ///   * payment_status, paid_amount, payment_method: kept in step with the
+  ///     payments table by create_load, record_payment and the payment
+  ///     soft-delete, never by a direct edit.
+  /// The server is moving to refuse updates to those columns, so a body that
+  /// carried them would be rejected with "permission denied for column".
   static Map<String, dynamic> loadUpdateRow(Map<String, dynamic> json) => {
     'customer_id': json['customerId'],
     'truck_id': json['truckId'],
-    'product_id': json['productId'],
     'driver_name': json['driverName'],
     'driver_phone': json['driverPhone'],
     'quantity': json['quantity'],
-    'unit': json['unit'],
-    'rate': json['rate'],
     'total_amount': json['totalAmount'],
-    'payment_status': json['paymentStatus'],
-    'payment_method': json['paymentMethod'],
-    'paid_amount': json['paidAmount'],
     'notes': json['notes'],
     'loaded_at': _utcIso(json['loadedAt']),
   };
