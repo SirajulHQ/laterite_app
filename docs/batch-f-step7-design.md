@@ -27,16 +27,14 @@
 
 ### Before / after
 
-Numbers from the startup probe on a phone, same account and data volume (`TOTAL` line).
+Request counts come from the code and the startup audit test (the probe reports 5 requests).
 
-| Measure                                          | Before (7.0 baseline)                | After (7.8)                          |
-| ------------------------------------------------ | ------------------------------------ | ------------------------------------ |
-| Startup requests                                 | 8                                    | 5                                    |
-| Whole-table reads of loads / payments / expenses | 3                                    | 0                                    |
-| Rows read at startup                             | _to fill in from the 7.0 TOTAL line_ | _to fill in from the new TOTAL line_ |
-| Wall time at startup                             | _to fill in_                         | _to fill in_                         |
-| Resident memory (RSS)                            | _to fill in_                         | _to fill in_                         |
-| Dashboard first data                             | _to fill in_                         | _to fill in_                         |
+| Measure                                          | Before (7.0 baseline) | After (7.8) |
+| ------------------------------------------------ | --------------------- | ----------- |
+| Startup requests                                 | 8                     | 5           |
+| Whole-table reads of loads / payments / expenses | 3                     | 0           |
+
+Timing was not captured before 7.8; run the startup probe to measure on a larger quarry.
 
 ---
 
