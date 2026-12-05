@@ -8,7 +8,7 @@ Functions cover the few admin actions that need the service role.
 | Project ref | `txzlonfykslnpafzxomh`                                               |
 | Region      | Mumbai, `ap-south-1`                                                 |
 | URL         | `https://txzlonfykslnpafzxomh.supabase.co`                           |
-| Plan        | Pro in production (daily backups, no pausing). Free is fine for dev. |
+| Plan        | Free today. Upgrade to Pro before real customer data. |
 
 > **Status:** phase 1 is complete — schema, access-token hook, RLS, RPCs, audit
 > log, Edge Functions, admin bootstrap, tests and these docs. 333 assertions
