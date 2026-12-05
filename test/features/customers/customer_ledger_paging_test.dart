@@ -274,7 +274,7 @@ void main() {
       expect(sentinel.entryId, pairedLoadId);
       expect(lastOnPage0.at, sentinel.at);
 
-      final load = repo.loads.firstWhere((l) => l.id == pairedLoadId);
+      final load = (await repo.fetchLoad(pairedLoadId))!;
       expect(lastOnPage0.loadId, pairedLoadId);
       expect(lastOnPage0.challanNumber, load.challanNumber);
       expect(sentinel.challanNumber, load.challanNumber);

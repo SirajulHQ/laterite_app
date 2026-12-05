@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -130,21 +131,21 @@ Future<List<(String, double, String)>> _stored(
 void main() {
   group('createExpense / updateExpense', () {
     test('a confirmed create adds the expense and notifies once', () async {
-      final (repo, _) = await buildFailingRepository();
+      final (repo, ds) = await buildFailingRepository();
       var notified = 0;
       repo.addListener(() => notified++);
 
       await repo.createExpense(_expense('e1', amount: 750));
 
-      expect(repo.expenses.map((e) => e.id), ['e1']);
-      expect(repo.expenseById('e1')!.amount, 750);
+      expect((await ds.readExpenses()).map((e) => e['id']), ['e1']);
+      expect((await repo.fetchExpense('e1'))!.amount, 750);
       expect(notified, 1);
     });
 
     test(
       'a confirmed update changes that expense only and notifies once',
       () async {
-        final (repo, _) = await buildFailingRepository();
+        final (repo, ds) = await buildFailingRepository();
         await repo.createExpense(_expense('e1', amount: 100));
         await repo.createExpense(_expense('e2', amount: 200));
         var notified = 0;
@@ -152,15 +153,19 @@ void main() {
 
         await repo.updateExpense(_expense('e1', amount: 999, title: 'Edited'));
 
-        expect(repo.expenses, hasLength(2), reason: 'edit must not duplicate');
-        expect(repo.expenseById('e1')!.amount, 999);
-        expect(repo.expenseById('e1')!.title, 'Edited');
-        expect(repo.expenseById('e2')!.amount, 200);
+        expect(
+          await ds.readExpenses(),
+          hasLength(2),
+          reason: 'edit must not duplicate',
+        );
+        expect((await repo.fetchExpense('e1'))!.amount, 999);
+        expect((await repo.fetchExpense('e1'))!.title, 'Edited');
+        expect((await repo.fetchExpense('e2'))!.amount, 200);
         expect(notified, 1);
       },
     );
 
-    test('memory and listeners wait for the server to confirm', () async {
+    test('listeners wait for the server to confirm', () async {
       final ds = _Gated();
       final repo = QuarryRepository(ds, canWrite: true);
       await repo.init();
@@ -169,19 +174,19 @@ void main() {
 
       final pending = repo.createExpense(_expense('e1'));
       await Future<void>.delayed(Duration.zero);
-      expect(repo.expenses, isEmpty, reason: 'nothing before confirmation');
-      expect(notified, 0);
+      expect(notified, 0, reason: 'nothing before confirmation');
+      expect(await repo.fetchExpense('e1'), isNull);
 
       ds.gate.complete();
       await pending;
-      expect(repo.expenses, hasLength(1));
+      expect(await repo.fetchExpense('e1'), isNotNull);
       expect(notified, 1);
     });
 
     test('a failed create, update and delete change nothing', () async {
       final (repo, ds) = await buildFailingRepository();
       await repo.createExpense(_expense('e1', amount: 500));
-      final before = repo.expenses.map((e) => e.toJson()).toList();
+      final before = jsonEncode(await ds.readExpenses());
       var notified = 0;
       repo.addListener(() => notified++);
 
@@ -196,7 +201,7 @@ void main() {
       );
       await expectLater(repo.deleteExpense('e1'), throwsA(isA<StateError>()));
 
-      expect(repo.expenses.map((e) => e.toJson()).toList(), before);
+      expect(jsonEncode(await ds.readExpenses()), before);
       expect(notified, 0);
     });
 
@@ -216,7 +221,7 @@ void main() {
     });
 
     test('updating a missing expense surfaces a clear message', () async {
-      final (repo, _) = await buildFailingRepository();
+      final (repo, ds) = await buildFailingRepository();
       await repo.createExpense(_expense('e1'));
       var notified = 0;
       repo.addListener(() => notified++);
@@ -230,7 +235,7 @@ void main() {
 
       expect(caught, isA<StateError>());
       expect(friendlyErrorMessage(caught!), 'This expense no longer exists');
-      expect(repo.expenses.map((e) => e.id), ['e1']);
+      expect((await ds.readExpenses()).map((e) => e['id']), ['e1']);
       expect(notified, 0);
     });
 
@@ -270,7 +275,7 @@ void main() {
     });
 
     test('Padhaar quantity and rate survive create and update', () async {
-      final (repo, _) = await buildFailingRepository();
+      final (repo, ds) = await buildFailingRepository();
 
       await repo.createExpense(
         _expense(
@@ -281,8 +286,8 @@ void main() {
           rate: 200,
         ),
       );
-      expect(repo.expenseById('p1')!.quantity, 5);
-      expect(repo.expenseById('p1')!.rate, 200);
+      expect((await repo.fetchExpense('p1'))!.quantity, 5);
+      expect((await repo.fetchExpense('p1'))!.rate, 200);
 
       await repo.updateExpense(
         _expense(
@@ -293,11 +298,11 @@ void main() {
           rate: 200,
         ),
       );
-      final saved = repo.expenseById('p1')!;
+      final saved = (await repo.fetchExpense('p1'))!;
       expect(saved.quantity, 9);
       expect(saved.rate, 200);
       expect(saved.amount, 1800);
-      expect(repo.expenses, hasLength(1));
+      expect(await ds.readExpenses(), hasLength(1));
     });
   });
 
@@ -396,7 +401,7 @@ void main() {
         _expense('s1', category: ExpenseCategory.fuel, amount: 12000),
       );
       await expectHistory('lab1', []);
-      expect(repo.expenseById('s1')!.category, ExpenseCategory.fuel);
+      expect((await repo.fetchExpense('s1'))!.category, ExpenseCategory.fuel);
     });
 
     test('switch an expense to salary', () async {
@@ -440,7 +445,7 @@ void main() {
       );
       await repo.deleteExpense('s1');
       await expectHistory('lab1', []);
-      expect(repo.expenseById('s1'), isNull);
+      expect(await repo.fetchExpense('s1'), isNull);
     });
 
     test('a manual salary payment is left alone throughout', () async {
@@ -515,8 +520,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect((ds.inserts, ds.updates), (1, 0));
-      expect(repo.expenses, hasLength(1));
-      expect(repo.expenses.single.amount, 640);
+      expect(await ds.readExpenses(), hasLength(1));
+      expect((await ds.readExpenses()).single['amount'], 640);
       await drainToasts(tester);
     });
 
@@ -530,7 +535,7 @@ void main() {
       ds
         ..inserts = 0
         ..updates = 0;
-      await openForm(tester, repo, expense: repo.expenseById('e1'));
+      await openForm(tester, repo, expense: await repo.fetchExpense('e1'));
 
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Amount *'),
@@ -540,8 +545,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect((ds.inserts, ds.updates), (0, 1));
-      expect(repo.expenses, hasLength(1));
-      expect(repo.expenseById('e1')!.amount, 750);
+      expect(await ds.readExpenses(), hasLength(1));
+      expect((await repo.fetchExpense('e1'))!.amount, 750);
       await drainToasts(tester);
     });
 
@@ -554,13 +559,13 @@ void main() {
       ds
         ..inserts = 0
         ..updates = 0;
-      await openForm(tester, repo, expense: repo.expenseById('e1'));
+      await openForm(tester, repo, expense: await repo.fetchExpense('e1'));
 
       await tester.tap(find.text('Save Changes'));
       await tester.pumpAndSettle();
 
       expect((ds.inserts, ds.updates), (0, 1));
-      expect(repo.expenses, hasLength(1));
+      expect(await ds.readExpenses(), hasLength(1));
       await drainToasts(tester);
     });
   });

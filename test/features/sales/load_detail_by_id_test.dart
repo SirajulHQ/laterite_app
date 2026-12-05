@@ -30,7 +30,6 @@ void main() {
     testWidgets('opens by id, with names from the masters', (tester) async {
       final (repo, ds) = await seeded();
       await ds.createLoad(dataSourceLoad('server-only', total: 750));
-      expect(repo.loadById('server-only'), isNull, reason: 'not in memory');
 
       await pumpOpened(
         tester,

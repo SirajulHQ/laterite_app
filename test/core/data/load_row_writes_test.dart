@@ -181,36 +181,4 @@ void main() {
       },
     );
   });
-
-  group('readPaymentsForLoad', () {
-    test('reads one load\'s payments by load_id and maps them', () async {
-      final ds = sourceAnswering(
-        (_) => json([
-          {
-            'id': 'pay-1',
-            'quarry_id': 'quarry-1',
-            'customer_id': 'cust-1',
-            'load_id': 'load-1',
-            'amount': 4000,
-            'method': 'upi',
-            'reference': null,
-            'notes': 'Collected at loading',
-            'paid_at': '2026-04-01T11:30:00.000000+00:00',
-            'created_at': '2026-04-01T11:30:01.000000+00:00',
-            'deleted_at': null,
-          },
-        ]),
-      );
-
-      final rows = await ds.readPaymentsForLoad('load-1');
-
-      final req = requests.single;
-      expect(req.url.path, '/rest/v1/payments');
-      expect(req.url.queryParameters['load_id'], 'eq.load-1');
-      expect(rows, hasLength(1));
-      expect(rows.single['loadId'], 'load-1');
-      expect(rows.single['amount'], 4000);
-      expect(rows.single['notes'], 'Collected at loading');
-    });
-  });
 }

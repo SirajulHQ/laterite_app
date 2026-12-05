@@ -31,22 +31,18 @@ class QuarryRepository extends ChangeNotifier {
 
   bool _disposed = false;
 
-  // ── In-memory collections ─────────────────────────────────────────────
+  // ── In-memory master data ─────────────────────────────────────────────
   final List<Product> _products = [];
   final List<Customer> _customers = [];
   final List<Truck> _trucks = [];
-  final List<LoadEntry> _loads = [];
-  final List<Payment> _payments = [];
-  final List<Expense> _expenses = [];
+  // Master data only. Loads, payments and expenses are never held in memory;
+  // screens read them from the server.
   final List<Labour> _labour = [];
 
   List<Product> get products => List.unmodifiable(_products);
   List<Product> get activeProducts => _products.where((p) => p.active).toList();
   List<Customer> get customers => List.unmodifiable(_customers);
   List<Truck> get trucks => List.unmodifiable(_trucks);
-  List<LoadEntry> get loads => List.unmodifiable(_loads);
-  List<Payment> get payments => List.unmodifiable(_payments);
-  List<Expense> get expenses => List.unmodifiable(_expenses);
   List<Labour> get labour => List.unmodifiable(_labour);
 
   String newId() => _uuid.v4();
@@ -80,49 +76,34 @@ class QuarryRepository extends ChangeNotifier {
   Future<void> _load([String probeTitle = 'reload']) async {
     final probe = StartupProbe.startLoad(probeTitle);
     int count(List<Map<String, dynamic>> r) => r.length;
-    final products = await probe.measure(
-      'products',
-      _dataSource.readProducts,
-      rows: count,
-    );
-    final customers = await probe.measure(
-      'customers',
-      _dataSource.readCustomers,
-      rows: count,
-    );
-    final trucks = await probe.measure(
-      'trucks',
-      _dataSource.readTrucks,
-      rows: count,
-    );
-    final loads = await probe.measure(
-      'loads',
-      _dataSource.readLoads,
-      rows: count,
-    );
-    final payments = await probe.measure(
-      'payments',
-      _dataSource.readPayments,
-      rows: count,
-    );
-    final expenses = await probe.measure(
-      'expenses',
-      _dataSource.readExpenses,
-      rows: count,
-    );
-    final labour = await probe.measure(
-      'labour+salary_payments',
-      _dataSource.readLabour,
-      // Labour rows plus the salary payments embedded in them.
-      rows: (r) =>
-          r.length +
-          r.fold<int>(
-            0,
-            (sum, l) => sum + ((l['payments'] as List?)?.length ?? 0),
-          ),
-      requests: 2,
-    );
+    // Only the master data is read: products, customers, trucks and labour
+    // (with its salary payments), in parallel, 5 requests in all. Loads,
+    // payments and expenses are never read here; screens page them from the
+    // server. Nothing is applied until all four reads have answered, so a
+    // failed read leaves the previous state untouched and its error reaches
+    // the caller unchanged.
+    final results = await Future.wait<List<Map<String, dynamic>>>([
+      probe.measure('products', _dataSource.readProducts, rows: count),
+      probe.measure('customers', _dataSource.readCustomers, rows: count),
+      probe.measure('trucks', _dataSource.readTrucks, rows: count),
+      probe.measure(
+        'labour+salary_payments',
+        _dataSource.readLabour,
+        // Labour rows plus the salary payments embedded in them.
+        rows: (r) =>
+            r.length +
+            r.fold<int>(
+              0,
+              (sum, l) => sum + ((l['payments'] as List?)?.length ?? 0),
+            ),
+        requests: 2,
+      ),
+    ]);
     probe.finish();
+    final products = results[0];
+    final customers = results[1];
+    final trucks = results[2];
+    final labour = results[3];
 
     _products
       ..clear()
@@ -133,17 +114,6 @@ class QuarryRepository extends ChangeNotifier {
     _trucks
       ..clear()
       ..addAll(trucks.map(Truck.fromJson));
-    _loads
-      ..clear()
-      ..addAll(loads.map(LoadEntry.fromJson));
-    _loads.sort((a, b) => b.loadedAt.compareTo(a.loadedAt));
-    _payments
-      ..clear()
-      ..addAll(payments.map(Payment.fromJson));
-    _expenses
-      ..clear()
-      ..addAll(expenses.map(Expense.fromJson));
-    _expenses.sort((a, b) => b.spentAt.compareTo(a.spentAt));
     _labour
       ..clear()
       ..addAll(labour.map(Labour.fromJson));
@@ -159,7 +129,6 @@ class QuarryRepository extends ChangeNotifier {
   Customer? customerById(String id) =>
       _customers.where((c) => c.id == id).firstOrNull;
   Truck? truckById(String id) => _trucks.where((t) => t.id == id).firstOrNull;
-  LoadEntry? loadById(String id) => _loads.where((l) => l.id == id).firstOrNull;
 
   // ── Products ─────────────────────────────────────────────────────────────
   Future<void> saveProduct(Product product) async {
@@ -298,149 +267,60 @@ class QuarryRepository extends ChangeNotifier {
 
     // The server creates the load, allocates the challan number, records any
     // money collected at loading and reconciles the payment status, all in one
-    // transaction. The row it returns is the truth; nothing in memory changes
-    // until it has answered.
+    // transaction. The row it returns is the truth. Loads and payments are not
+    // held in memory: screens read them from the server when this notifies.
     final createdRow = await _dataSource.createLoad(input);
     final load = LoadEntry.fromJson(createdRow);
-
-    // Money collected at loading became a payment row on the server, with a
-    // server-made id. Read the payments of this one load (not the whole
-    // table). This read comes before the memory block, and its failure must
-    // not fail the call: the load is already saved, so an error here would
-    // make the form report a failure for a saved load and a retry would
-    // create a second one. Without the read, only the in-memory payment list
-    // is stale until the next refresh.
-    List<Payment>? collected;
-    if (paidAmount > 0 && paymentMethod != PaymentMethod.credit) {
-      try {
-        final rows = await _dataSource.readPaymentsForLoad(load.id);
-        collected = rows.map(Payment.fromJson).toList();
-      } catch (_) {
-        collected = null;
-      }
-    }
-
-    // One synchronous block: no await between the changes and the notify.
-    _applyConfirmedLoad(load);
-    if (collected != null) {
-      _payments
-        ..removeWhere((p) => p.loadId == load.id)
-        ..addAll(collected);
-    }
     _notify();
     return load;
   }
 
   /// Edits a load. Throws `StateError('This load no longer exists')` when the
-  /// server has no live row with this id. Same confirm-then-apply rule as
-  /// [updateExpense]: memory and listeners change only after the server
-  /// answers, and from the row it returned, not from [load].
+  /// server has no live row with this id. Listeners are told only after the
+  /// server has answered; a failed update notifies nothing.
   Future<void> updateLoad(LoadEntry load) async {
     _requireWrite();
-    final row = await _dataSource.updateLoad(load.toJson());
-    _applyConfirmedLoad(LoadEntry.fromJson(row));
+    await _dataSource.updateLoad(load.toJson());
     _notify();
   }
 
-  /// Soft-deletes on the server (which also retires the load's payments) and
-  /// only then drops the load and its payments from memory, in one block.
+  /// Soft-deletes on the server (which also retires the load's payments), then
+  /// notifies. A failed delete notifies nothing.
   Future<void> deleteLoad(String id) async {
     _requireWrite();
     await _dataSource.softDelete(QuarryCollection.loads, id);
-    _loads.removeWhere((l) => l.id == id);
-    _payments.removeWhere((p) => p.loadId == id);
     _notify();
-  }
-
-  /// Puts a server-confirmed load into memory by id (replace or add).
-  /// Synchronous on purpose, like [_applyConfirmedExpense].
-  void _applyConfirmedLoad(LoadEntry confirmed) {
-    final i = _loads.indexWhere((l) => l.id == confirmed.id);
-    if (i >= 0) {
-      _loads[i] = confirmed;
-    } else {
-      _loads.add(confirmed);
-    }
-    _loads.sort((a, b) => b.loadedAt.compareTo(a.loadedAt));
   }
 
   // ── Payments ─────────────────────────────────────────────────────────────
   /// Records money received. The `record_payment` RPC re-syncs the linked
-  /// load's status and paid amount in the same transaction, so the load is not
-  /// recomputed here: it is read back from the server (that one load) and
-  /// replaced by id. Memory and listeners change only after the server has
-  /// answered, in one synchronous block. A failure leaves everything as it was.
+  /// load's status and paid amount in the same transaction, so nothing is
+  /// recomputed here; screens read the load back when this notifies. A failure
+  /// notifies nothing.
   Future<void> recordPayment(Payment payment) async {
     _requireWrite();
-    final createdRow = await _dataSource.recordPayment(payment.toJson());
-    final created = Payment.fromJson(createdRow);
-    final refreshed = await _readLoadAfterPaymentChange(created.loadId);
-
-    _applyConfirmedPayment(created);
-    if (refreshed != null) _replaceLoadIfPresent(refreshed);
+    await _dataSource.recordPayment(payment.toJson());
     _notify();
   }
 
-  /// Soft-deletes a payment on the server even when it is not in memory: the
-  /// server is the judge, and an already-deleted payment comes back as the
-  /// server's own error, which reaches the caller untouched. The RPC returns
-  /// the deleted payment, so the load it was against is known either way.
+  /// Soft-deletes a payment on the server (the RPC re-syncs the load in the
+  /// same transaction). The server is the judge: a payment that is missing or
+  /// already deleted comes back as the server's own error, which reaches the
+  /// caller untouched, with nothing notified.
   Future<void> deletePayment(String id) async {
     _requireWrite();
-    final deletedRow = await _dataSource.softDeletePayment(id);
-    final deleted = Payment.fromJson(deletedRow);
-    final refreshed = await _readLoadAfterPaymentChange(deleted.loadId);
-
-    _payments.removeWhere((p) => p.id == id);
-    if (refreshed != null) _replaceLoadIfPresent(refreshed);
+    await _dataSource.softDeletePayment(id);
     _notify();
   }
 
-  /// Reads the one load a payment change re-synced on the server. Never throws:
-  /// the payment change is already confirmed, so failing here would report an
-  /// error for a change that happened (and a retry would record the money
-  /// twice). If the read fails the load in memory is stale until the next
-  /// refresh. Returns null for a payment that is not against a load.
-  Future<LoadEntry?> _readLoadAfterPaymentChange(String loadId) async {
-    if (loadId.isEmpty) return null;
-    try {
-      final row = await _dataSource.fetchLoad(loadId);
-      return row == null ? null : LoadEntry.fromJson(row);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  void _applyConfirmedPayment(Payment confirmed) {
-    final i = _payments.indexWhere((p) => p.id == confirmed.id);
-    if (i >= 0) {
-      _payments[i] = confirmed;
-    } else {
-      _payments.add(confirmed);
-    }
-  }
-
-  /// Replaces a load by id; does nothing when it is not in memory.
-  void _replaceLoadIfPresent(LoadEntry load) {
-    final i = _loads.indexWhere((l) => l.id == load.id);
-    if (i >= 0) _loads[i] = load;
-  }
-
-  List<Payment> paymentsForCustomer(String customerId) =>
-      _payments.where((p) => p.customerId == customerId).toList()
-        ..sort((a, b) => b.paidAt.compareTo(a.paidAt));
-
   // ── Expenses ─────────────────────────────────────────────────────────────
-  Expense? expenseById(String id) =>
-      _expenses.where((e) => e.id == id).firstOrNull;
-
-  /// Adds a new expense. The server writes first; memory and listeners change
-  /// only after it confirms, so a failed write leaves everything untouched and
-  /// the error propagates unchanged.
+  /// Adds a new expense. The server writes first; the labour salary history
+  /// (kept in memory) and listeners change only after it confirms, so a failed
+  /// write leaves everything untouched and the error propagates unchanged.
   Future<void> createExpense(Expense expense) async {
     _requireWrite();
     final row = await _dataSource.insertExpense(expense.toJson());
-    _applyConfirmedExpense(Expense.fromJson(row));
+    _mirrorSalaryPayment(Expense.fromJson(row));
     _notify();
   }
 
@@ -450,39 +330,27 @@ class QuarryRepository extends ChangeNotifier {
   Future<void> updateExpense(Expense expense) async {
     _requireWrite();
     final row = await _dataSource.updateExpense(expense.toJson());
-    _applyConfirmedExpense(Expense.fromJson(row));
+    _mirrorSalaryPayment(Expense.fromJson(row));
     _notify();
   }
 
   Future<void> deleteExpense(String id) async {
     _requireWrite();
     await _dataSource.softDelete(QuarryCollection.expenses, id);
-    // Server confirmed; the same synchronous step updates memory and notifies.
-    _expenses.removeWhere((e) => e.id == id);
+    // Server confirmed; the same synchronous step updates the salary history
+    // and notifies.
     _removeSalaryPaymentById(id);
     _notify();
   }
 
-  /// Mirrors a server-confirmed expense into memory. Synchronous on purpose:
-  /// it runs only after the data source's future has completed, with no await
-  /// before the caller's `_notify()`, so memory can never run ahead of the
-  /// server and no listener sees a half-applied state. Uses the row the server
-  /// returned, not the form's input, so the in-memory copy equals the stored one.
-  void _applyConfirmedExpense(Expense confirmed) {
-    final i = _expenses.indexWhere((e) => e.id == confirmed.id);
-    if (i >= 0) {
-      _expenses[i] = confirmed;
-    } else {
-      _expenses.add(confirmed);
-    }
-    _expenses.sort((a, b) => b.spentAt.compareTo(a.spentAt));
-    _mirrorSalaryPayment(confirmed);
-  }
-
   /// In-memory twin of the server trigger `sync_salary_payment` (migration
-  /// 0011), which is the source of truth. The mirror shares the expense's id.
-  /// A salary expense with a labour upserts that labour's entry (moving it if
-  /// the labour changed); any other state retires the entry.
+  /// 0011), which is the source of truth. Labour and its salary history are
+  /// master data kept in memory; the expense itself is not. The mirror shares
+  /// the expense's id. A salary expense with a labour upserts that labour's
+  /// entry (moving it if the labour changed); any other state retires the
+  /// entry. Synchronous on purpose: it runs only after the server has
+  /// answered, from the row the server returned, with no await before the
+  /// caller's `_notify()`.
   void _mirrorSalaryPayment(Expense expense) {
     _removeSalaryPaymentById(expense.id);
 
@@ -519,20 +387,6 @@ class QuarryRepository extends ChangeNotifier {
     }
     return removed;
   }
-
-  /// Expenses recorded on a given day.
-  List<Expense> expensesOn(DateTime day) => _expenses.where((e) {
-    return e.spentAt.year == day.year &&
-        e.spentAt.month == day.month &&
-        e.spentAt.day == day.day;
-  }).toList();
-
-  /// Total expenses on a given day.
-  double totalExpensesOn(DateTime day) =>
-      expensesOn(day).fold(0.0, (sum, e) => sum + e.amount);
-
-  /// Grand total of all recorded expenses.
-  double get totalExpenses => _expenses.fold(0.0, (sum, e) => sum + e.amount);
 
   // ── Labour ───────────────────────────────────────────────────────────────
   Labour? labourById(String id) => _labour.where((l) => l.id == id).firstOrNull;
@@ -651,109 +505,6 @@ class QuarryRepository extends ChangeNotifier {
       actorId: actorId,
     );
     return rows.map(AuditLogEntry.fromRow).toList();
-  }
-
-  // ── Derived values ───────────────────────────────────────────────────────
-
-  /// Total billed to a customer across all loads.
-  double totalBilled(String customerId) => _loads
-      .where((l) => l.customerId == customerId)
-      .fold(0.0, (sum, l) => sum + l.totalAmount);
-
-  /// Total money received from a customer.
-  double totalCollected(String customerId) => _payments
-      .where((p) => p.customerId == customerId)
-      .fold(0.0, (sum, p) => sum + p.amount);
-
-  /// Running outstanding balance = opening + billed − collected.
-  double outstandingBalance(String customerId) {
-    final customer = customerById(customerId);
-    final opening = customer?.openingBalance ?? 0;
-    return opening + totalBilled(customerId) - totalCollected(customerId);
-  }
-
-  List<LoadEntry> loadsForCustomer(String customerId) =>
-      _loads.where((l) => l.customerId == customerId).toList();
-
-  List<LoadEntry> loadsForTruck(String truckId) =>
-      _loads.where((l) => l.truckId == truckId).toList();
-
-  List<LoadEntry> loadsOn(DateTime day) => _loads.where((l) {
-    return l.loadedAt.year == day.year &&
-        l.loadedAt.month == day.month &&
-        l.loadedAt.day == day.day;
-  }).toList();
-
-  /// Aggregate KPIs for a single day (used by the dashboard & daily report).
-  DailySummary summaryFor(DateTime day) {
-    final dayLoads = loadsOn(day);
-    final dayPayments = _payments.where((p) {
-      return p.paidAt.year == day.year &&
-          p.paidAt.month == day.month &&
-          p.paidAt.day == day.day;
-    }).toList();
-
-    final totalSales = dayLoads.fold(0.0, (sum, l) => sum + l.totalAmount);
-
-    final byProduct = <String, ProductBreakdown>{};
-    for (final l in dayLoads) {
-      final b = byProduct.putIfAbsent(
-        l.productId,
-        () => ProductBreakdown(productId: l.productId),
-      );
-      b.loads += 1;
-      b.quantity += l.quantity;
-      b.amount += l.totalAmount;
-    }
-
-    double cash = 0, upi = 0, bank = 0, cheque = 0;
-    for (final p in dayPayments) {
-      switch (p.method) {
-        case PaymentMethod.cash:
-          cash += p.amount;
-        case PaymentMethod.upi:
-          upi += p.amount;
-        case PaymentMethod.bank:
-          bank += p.amount;
-        case PaymentMethod.cheque:
-          cheque += p.amount;
-        case PaymentMethod.credit:
-          break;
-      }
-    }
-
-    final creditSales = dayLoads
-        .where((l) => l.paymentStatus != PaymentStatus.paid)
-        .fold(0.0, (sum, l) => sum + (l.totalAmount - l.paidAmount));
-
-    return DailySummary(
-      day: day,
-      totalLoads: dayLoads.length,
-      totalSales: totalSales,
-      totalExpenses: totalExpensesOn(day),
-      byProduct: byProduct,
-      cashCollected: cash,
-      upiCollected: upi,
-      bankCollected: bank,
-      chequeCollected: cheque,
-      creditOutstanding: creditSales,
-    );
-  }
-
-  /// Total outstanding across every customer.
-  double get totalOutstanding =>
-      _customers.fold(0.0, (sum, c) => sum + outstandingBalance(c.id));
-
-  /// Sales totals per day over the last [days] days (oldest → newest).
-  List<MapEntry<DateTime, double>> salesTrend(int days) {
-    final now = DateTime.now();
-    final result = <MapEntry<DateTime, double>>[];
-    for (int i = days - 1; i >= 0; i--) {
-      final day = DateTime(now.year, now.month, now.day - i);
-      final total = loadsOn(day).fold(0.0, (sum, l) => sum + l.totalAmount);
-      result.add(MapEntry(day, total));
-    }
-    return result;
   }
 
   // ── Server-side aggregate and paged reads ───────────────────────────────
@@ -978,46 +729,4 @@ class QuarryRepository extends ChangeNotifier {
     await _dataSource.writeExpenses(const []);
     await _dataSource.writeLabour(const []);
   }
-}
-
-/// Per-product aggregate for a day.
-class ProductBreakdown {
-  ProductBreakdown({required this.productId});
-  final String productId;
-  int loads = 0;
-  double quantity = 0;
-  double amount = 0;
-}
-
-/// Aggregated KPIs for a single day.
-class DailySummary {
-  DailySummary({
-    required this.day,
-    required this.totalLoads,
-    required this.totalSales,
-    required this.totalExpenses,
-    required this.byProduct,
-    required this.cashCollected,
-    required this.upiCollected,
-    required this.bankCollected,
-    required this.chequeCollected,
-    required this.creditOutstanding,
-  });
-
-  final DateTime day;
-  final int totalLoads;
-  final double totalSales;
-  final double totalExpenses;
-  final Map<String, ProductBreakdown> byProduct;
-  final double cashCollected;
-  final double upiCollected;
-  final double bankCollected;
-  final double chequeCollected;
-  final double creditOutstanding;
-
-  double get totalCollected =>
-      cashCollected + upiCollected + bankCollected + chequeCollected;
-
-  /// Sales minus expenses for the day. Can be negative on a loss day.
-  double get netProfit => totalSales - totalExpenses;
 }

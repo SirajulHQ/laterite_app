@@ -15,11 +15,13 @@ import 'package:laterite_app/features/payments/model/payment.dart';
 
 import '../../../helpers/failing_data_source.dart';
 
-/// Step 7.7c: the payment write path in the repository.
+/// The payment write path in the repository (Step 7.7c, rewritten for 7.8).
 ///
 /// record_payment and soft_delete_payment re-sync the linked load on the
-/// server. The repository applies the server's payment and reads back that
-/// one load by id; it never recomputes status itself.
+/// server. The repository holds no loads or payments: it makes the call,
+/// notifies once after the server answers, and the screens read the load and
+/// the payments back. What a write did is checked on the data source's rows or
+/// by id.
 
 /// Local data source that counts what the repository asks of it.
 class _Recording extends LocalDataSource {
@@ -30,7 +32,6 @@ class _Recording extends LocalDataSource {
   int labourRecords = 0;
   int labourDeletes = 0;
   final List<String> fetchedLoadIds = [];
-  bool failFetchLoad = false;
 
   @override
   Future<Map<String, dynamic>> recordPayment(Map<String, dynamic> input) {
@@ -59,7 +60,6 @@ class _Recording extends LocalDataSource {
   @override
   Future<Map<String, dynamic>?> fetchLoad(String id) async {
     fetchedLoadIds.add(id);
-    if (failFetchLoad) throw StateError('load read failed');
     return super.fetchLoad(id);
   }
 }
@@ -171,25 +171,41 @@ Future<(QuarryRepository, _Recording)> _localRepo({
 
 void main() {
   group('recordPayment', () {
-    test('applies the server payment and reads back the one load', () async {
+    test(
+      'the server has the payment and the load reads back re-synced',
+      () async {
+        final (repo, ds) = await _localRepo();
+        final load = await _creditLoad(repo);
+        expect(
+          (await repo.fetchLoad(load.id))!.paymentStatus,
+          PaymentStatus.credit,
+        );
+        ds.fetchedLoadIds.clear();
+        var notified = 0;
+        repo.addListener(() => notified++);
+
+        await repo.recordPayment(_payment('pay1', loadId: load.id));
+
+        expect((await ds.readPayments()).map((p) => p['id']), ['pay1']);
+        final reread = (await repo.fetchLoad(load.id))!;
+        expect(reread.paymentStatus, PaymentStatus.partial);
+        expect(reread.paidAmount, 400);
+        expect(notified, 1);
+      },
+    );
+
+    test('the repository itself reads no load back: the screens do', () async {
       final (repo, ds) = await _localRepo();
       final load = await _creditLoad(repo);
-      expect(repo.loads.single.paymentStatus, PaymentStatus.credit);
       ds.fetchedLoadIds.clear();
-      var notified = 0;
-      repo.addListener(() => notified++);
 
       await repo.recordPayment(_payment('pay1', loadId: load.id));
 
-      expect(ds.fetchedLoadIds, [load.id], reason: 'exactly that one load');
-      expect(repo.payments.map((p) => p.id), ['pay1']);
-      expect(repo.loads.single.paymentStatus, PaymentStatus.partial);
-      expect(repo.loads.single.paidAmount, 400);
-      expect(notified, 1);
+      expect(ds.fetchedLoadIds, isEmpty);
     });
 
     test(
-      'a payment settling the load, and one over it, both read back as paid',
+      'a payment settling the load, and one over it, both read as paid',
       () async {
         final (repo, _) = await _localRepo();
         final a = await _creditLoad(repo);
@@ -198,48 +214,27 @@ void main() {
         await repo.recordPayment(_payment('pa', loadId: a.id, amount: 1000));
         await repo.recordPayment(_payment('pb', loadId: b.id, amount: 1500));
 
-        expect(
-          repo.loads.firstWhere((l) => l.id == a.id).paymentStatus,
-          PaymentStatus.paid,
-        );
-        expect(
-          repo.loads.firstWhere((l) => l.id == b.id).paymentStatus,
-          PaymentStatus.paid,
-        );
+        expect((await repo.fetchLoad(a.id))!.paymentStatus, PaymentStatus.paid);
+        expect((await repo.fetchLoad(b.id))!.paymentStatus, PaymentStatus.paid);
       },
     );
 
-    test('a payment not against a load reads no load', () async {
-      final (repo, ds) = await _localRepo();
-      await _creditLoad(repo);
-      ds.fetchedLoadIds.clear();
-      var notified = 0;
-      repo.addListener(() => notified++);
-
-      await repo.recordPayment(_payment('general'));
-
-      expect(ds.fetchedLoadIds, isEmpty);
-      expect(repo.payments.map((p) => p.id), ['general']);
-      expect(notified, 1);
-    });
-
     test(
-      'a failed read-back does not fail a payment the server recorded',
+      'a payment not against a load is recorded and notifies once',
       () async {
         final (repo, ds) = await _localRepo();
-        final load = await _creditLoad(repo);
-        ds.failFetchLoad = true;
+        await _creditLoad(repo);
         var notified = 0;
         repo.addListener(() => notified++);
 
-        await repo.recordPayment(_payment('pay1', loadId: load.id));
+        await repo.recordPayment(_payment('general'));
 
-        expect(repo.payments.map((p) => p.id), ['pay1']);
+        expect((await ds.readPayments()).map((p) => p['id']), ['general']);
         expect(notified, 1);
       },
     );
 
-    test('memory and listeners wait for the server to confirm', () async {
+    test('listeners wait for the server to confirm', () async {
       final ds = _Strict();
       final repo = QuarryRepository(ds, canWrite: true);
       await repo.init();
@@ -250,54 +245,52 @@ void main() {
       ds.hold = Completer<void>();
       final pending = repo.recordPayment(_payment('pay1', loadId: load.id));
       await Future<void>.delayed(Duration.zero);
-      expect(repo.payments, isEmpty, reason: 'nothing before confirmation');
-      expect(notified, 0);
+      expect(await ds.readPayments(), isEmpty, reason: 'not yet on the server');
+      expect(notified, 0, reason: 'nothing before confirmation');
 
       ds.hold!.complete();
       await pending;
-      expect(repo.payments.map((p) => p.id), ['pay1']);
+      expect((await ds.readPayments()).map((p) => p['id']), ['pay1']);
       expect(notified, 1);
     });
   });
 
   group('deletePayment', () {
     test(
-      'removes it from memory and reads the one affected load back',
+      'removes it on the server and the load reads back moved back',
       () async {
         final (repo, ds) = await _localRepo();
         final load = await _creditLoad(repo);
         await repo.recordPayment(_payment('pay1', loadId: load.id));
-        expect(repo.loads.single.paymentStatus, PaymentStatus.partial);
-        ds.fetchedLoadIds.clear();
+        expect(
+          (await repo.fetchLoad(load.id))!.paymentStatus,
+          PaymentStatus.partial,
+        );
         var notified = 0;
         repo.addListener(() => notified++);
 
         await repo.deletePayment('pay1');
 
-        expect(repo.payments, isEmpty);
-        expect(ds.fetchedLoadIds, [load.id]);
-        expect(repo.loads.single.paymentStatus, PaymentStatus.credit);
-        expect(repo.loads.single.paidAmount, 0);
+        expect(await ds.readPayments(), isEmpty);
+        final reread = (await repo.fetchLoad(load.id))!;
+        expect(reread.paymentStatus, PaymentStatus.credit);
+        expect(reread.paidAmount, 0);
         expect(notified, 1);
       },
     );
 
-    test('a payment that is not in memory still reaches the server', () async {
+    test('a payment this session never saw still reaches the server', () async {
       final (repo, ds) = await _localRepo();
       final load = await _creditLoad(repo);
       // Recorded behind the repository's back, as from another device.
       await ds.recordPayment(_payment('elsewhere', loadId: load.id).toJson());
-      expect(repo.payments, isEmpty, reason: 'memory never saw it');
-      ds.softDeletePayments = 0;
-      ds.fetchedLoadIds.clear();
       var notified = 0;
       repo.addListener(() => notified++);
 
       await repo.deletePayment('elsewhere');
 
       expect(ds.softDeletePayments, 1, reason: 'the server was asked');
-      expect(await ds.readPaymentsForLoad(load.id), isEmpty);
-      expect(ds.fetchedLoadIds, [load.id], reason: 'the affected load, by id');
+      expect(await ds.readPayments(), isEmpty);
       expect(notified, 1);
     });
 
@@ -325,7 +318,7 @@ void main() {
       },
     );
 
-    test('memory and listeners wait for the server to confirm', () async {
+    test('listeners wait for the server to confirm', () async {
       final ds = _Strict();
       final repo = QuarryRepository(ds, canWrite: true);
       await repo.init();
@@ -337,12 +330,12 @@ void main() {
       ds.hold = Completer<void>();
       final pending = repo.deletePayment('pay1');
       await Future<void>.delayed(Duration.zero);
-      expect(repo.payments.map((p) => p.id), ['pay1']);
+      expect((await ds.readPayments()).map((p) => p['id']), ['pay1']);
       expect(notified, 0);
 
       ds.hold!.complete();
       await pending;
-      expect(repo.payments, isEmpty);
+      expect(await ds.readPayments(), isEmpty);
       expect(notified, 1);
     });
   });
@@ -405,11 +398,10 @@ void main() {
   });
 
   group('no write path uses a bulk reader or writer', () {
-    test('every repository write goes through a per-row call', () async {
-      final ds = _Strict();
+    test('startup and every repository write avoid them', () async {
+      final ds = _Strict()..armed = true;
       final repo = QuarryRepository(ds, canWrite: true);
       await repo.init();
-      ds.armed = true; // init reads at startup until 7.8; writes must not
 
       final load = await _creditLoad(repo);
       await repo.updateLoad(load.copyWith(notes: 'edited'));

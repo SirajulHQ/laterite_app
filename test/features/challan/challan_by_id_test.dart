@@ -35,7 +35,6 @@ void main() {
   ) async {
     final (repo, ds) = await seeded();
     await ds.createLoad(dataSourceLoad('server-only'));
-    expect(repo.loadById('server-only'), isNull, reason: 'not in memory');
 
     await pumpOpened(tester, repo, const ChallanPage(loadId: 'server-only'));
     await settle(tester);

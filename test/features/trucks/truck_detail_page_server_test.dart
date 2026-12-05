@@ -145,7 +145,6 @@ void main() {
         'notes': '',
         'loadedAt': DateTime(2026, 5, 1).toIso8601String(),
       });
-      expect(repo.loadsForTruck('t1'), hasLength(3), reason: 'memory is stale');
 
       await pumpDetail(tester, repo);
       await tester.pumpAndSettle();
@@ -424,12 +423,14 @@ void main() {
     testWidgets('a load deleted elsewhere leaves the header and the list', (
       tester,
     ) async {
-      final (repo, _) = await seeded(t1: 3);
+      final (repo, ds) = await seeded(t1: 3);
       await pumpDetail(tester, repo);
       await tester.pumpAndSettle();
-      final loadId = repo.loads
-          .firstWhere((l) => l.truckId == 't1' && l.totalAmount == 1002)
-          .id;
+      final loadId =
+          (await ds.readLoads()).firstWhere(
+                (l) => l['truckId'] == 't1' && l['totalAmount'] == 1002,
+              )['id']
+              as String;
 
       await repo.deleteLoad(loadId);
       await tester.pump(const Duration(seconds: 2));

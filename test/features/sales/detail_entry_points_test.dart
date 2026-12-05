@@ -26,7 +26,6 @@ void main() {
     final (repo, ds) = await buildFlakyRepository();
     await seedMasters(repo);
     await ds.createLoad(dataSourceLoad('server-only', total: 777));
-    expect(repo.loadById('server-only'), isNull, reason: 'not in memory');
     return (repo, ds);
   }
 
@@ -161,7 +160,6 @@ void main() {
   testWidgets('the expenses list opens an expense', (tester) async {
     final (repo, ds) = await buildFlakyRepository();
     await ds.writeExpenses([dataSourceExpense('server-only')]);
-    expect(repo.expenseById('server-only'), isNull, reason: 'not in memory');
     await pumpScreen(tester, repo, const ExpensesPage());
 
     await tester.tap(find.text('Diesel - 40L'));

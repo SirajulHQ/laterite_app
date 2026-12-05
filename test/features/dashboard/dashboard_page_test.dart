@@ -177,7 +177,6 @@ void main() {
         'notes': '',
         'loadedAt': now.add(const Duration(minutes: 5)).toIso8601String(),
       });
-      expect(repo.loads.map((l) => l.id), isNot(contains('behind-the-back')));
 
       await pull(tester);
 

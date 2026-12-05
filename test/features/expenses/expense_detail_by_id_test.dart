@@ -37,7 +37,6 @@ void main() {
     testWidgets('opens by id', (tester) async {
       final (repo, ds) = await buildFlakyRepository();
       await ds.writeExpenses([dataSourceExpense('server-only')]);
-      expect(repo.expenseById('server-only'), isNull, reason: 'not in memory');
 
       await pumpOpened(
         tester,

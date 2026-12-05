@@ -119,11 +119,6 @@ void main() {
         'notes': '',
         'loadedAt': DateTime(2026, 3, 1).toIso8601String(),
       });
-      expect(
-        repo.outstandingBalance('c1'),
-        500,
-        reason: 'memory is stale, which is the point of this test',
-      );
       await pumpApp(tester, repo, openFormHome('c1'));
 
       await openForm(tester);
@@ -174,17 +169,18 @@ void main() {
       expect(find.text(loaded(500)), findsOneWidget);
     });
 
-    testWidgets('a customer the server has no balance for is never shown as 0', (
-      tester,
-    ) async {
-      final (repo, _) = await seeded();
-      await pumpApp(tester, repo, openFormHome('nobody'));
-      await openForm(tester);
-      await tester.pumpAndSettle();
+    testWidgets(
+      'a customer the server has no balance for is never shown as 0',
+      (tester) async {
+        final (repo, _) = await seeded();
+        await pumpApp(tester, repo, openFormHome('nobody'));
+        await openForm(tester);
+        await tester.pumpAndSettle();
 
-      expect(find.textContaining('Outstanding: ₹'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+        expect(find.textContaining('Outstanding: ₹'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('saving works while the balance is still loading', (
       tester,

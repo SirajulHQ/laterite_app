@@ -96,7 +96,6 @@ void main() {
           ).add(Duration(hours: i)).toIso8601String(),
         });
       }
-      expect(repo.loadsForTruck('t2'), isEmpty, reason: 'memory is stale');
 
       await pumpTrucks(tester, repo);
       await tester.pumpAndSettle();

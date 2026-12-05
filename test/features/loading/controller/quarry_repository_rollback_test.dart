@@ -293,8 +293,11 @@ void main() {
   // reading the load by id (the server's state, here the failing data
   // source's) still gives the OLD values.
   group('createLoad / updateLoad / deleteLoad — failing data source', () {
-    Future<LoadEntry> seededLoad(QuarryRepository repo) async =>
-        (await repo.fetchLoad(repo.loads.first.id))!;
+    Future<LoadEntry> seededLoad(
+      QuarryRepository repo,
+      FailingDataSource ds,
+    ) async =>
+        (await repo.fetchLoad((await ds.readLoads()).first['id'] as String))!;
 
     test(
       'a failed CREATE throws, notifies nothing and stores nothing',
@@ -323,7 +326,6 @@ void main() {
         );
 
         expect(notified, 0);
-        expect(repo.loads, isEmpty);
         expect(await ds.readLoads(), isEmpty, reason: 'the server has no load');
       },
     );
@@ -332,7 +334,7 @@ void main() {
       'a failed UPDATE throws, notifies nothing and keeps the old values',
       () async {
         final (repo, ds) = await _buildSeededRepo();
-        final original = await seededLoad(repo);
+        final original = await seededLoad(repo, ds);
         expect(original.totalAmount, 1000);
         var notified = 0;
         repo.addListener(() => notified++);
@@ -361,7 +363,7 @@ void main() {
       'a failed DELETE throws, notifies nothing and keeps the load',
       () async {
         final (repo, ds) = await _buildSeededRepo();
-        final original = await seededLoad(repo);
+        final original = await seededLoad(repo, ds);
         var notified = 0;
         repo.addListener(() => notified++);
 
@@ -373,13 +375,13 @@ void main() {
 
         expect(notified, 0);
         expect(await repo.fetchLoad(original.id), isNotNull);
-        expect(repo.loads, hasLength(1), reason: 'and memory still lists it');
+        expect(await ds.readLoads(), hasLength(1));
       },
     );
 
     test('a confirmed edit is visible by id and notifies once', () async {
-      final (repo, _) = await _buildSeededRepo();
-      final original = await seededLoad(repo);
+      final (repo, ds) = await _buildSeededRepo();
+      final original = await seededLoad(repo, ds);
       var notified = 0;
       repo.addListener(() => notified++);
 
@@ -387,8 +389,7 @@ void main() {
 
       expect(notified, 1);
       expect((await repo.fetchLoad(original.id))!.totalAmount, 1500);
-      expect(repo.loads.single.totalAmount, 1500);
-      expect(repo.loads, hasLength(1), reason: 'an edit never adds a row');
+      expect(await ds.readLoads(), hasLength(1), reason: 'an edit never adds');
     });
   });
 
@@ -410,7 +411,7 @@ void main() {
       'a failed RECORD throws, notifies nothing and stores nothing',
       () async {
         final (repo, ds) = await _buildSeededRepo();
-        final loadId = repo.loads.first.id;
+        final loadId = (await ds.readLoads()).first['id'] as String;
         var notified = 0;
         repo.addListener(() => notified++);
 
@@ -421,8 +422,7 @@ void main() {
         );
 
         expect(notified, 0);
-        expect(await ds.readPaymentsForLoad(loadId), isEmpty);
-        expect(repo.payments, isEmpty);
+        expect(await ds.readPayments(), isEmpty);
         expect((await repo.fetchLoad(loadId))!.paidAmount, 0);
       },
     );
@@ -431,7 +431,7 @@ void main() {
       'a failed DELETE throws, notifies nothing and keeps the payment',
       () async {
         final (repo, ds) = await _buildSeededRepo();
-        final loadId = repo.loads.first.id;
+        final loadId = (await ds.readLoads()).first['id'] as String;
         await repo.recordPayment(payment(loadId));
         var notified = 0;
         repo.addListener(() => notified++);
@@ -444,11 +444,10 @@ void main() {
 
         expect(notified, 0);
         expect(
-          (await ds.readPaymentsForLoad(loadId)).map((p) => p['id']),
+          (await ds.readPayments()).map((p) => p['id']),
           ['pay1'],
           reason: 'the server still has the payment',
         );
-        expect(repo.payments.map((p) => p.id), ['pay1']);
       },
     );
 
@@ -456,7 +455,7 @@ void main() {
       'deleting a payment the server no longer has gives its own error, once',
       () async {
         final (repo, ds) = await _buildSeededRepo();
-        final loadId = repo.loads.first.id;
+        final loadId = (await ds.readLoads()).first['id'] as String;
         await repo.recordPayment(payment(loadId));
         await repo.deletePayment('pay1');
         var notified = 0;
@@ -475,7 +474,7 @@ void main() {
           'Payment not found in this quarry, or already deleted',
         );
         expect(notified, 0);
-        expect(await ds.readPaymentsForLoad(loadId), isEmpty);
+        expect(await ds.readPayments(), isEmpty);
       },
     );
   });
@@ -518,7 +517,7 @@ void main() {
         createdAt: _now,
       );
       await repo.createExpense(e);
-      final saved = repo.expenseById('e2')!;
+      final saved = (await repo.fetchExpense('e2'))!;
       expect(saved.quantity, 5);
       expect(saved.rate, 200);
       expect(saved.amount, 1000);
@@ -549,11 +548,6 @@ void main() {
       );
 
       // Lists must be unchanged (still populated from the successful init).
-      expect(
-        repo2.expenses.length,
-        greaterThan(0),
-        reason: 'expenses must not be cleared by a failed refresh',
-      );
       expect(
         repo2.customers.length,
         greaterThan(0),
@@ -683,9 +677,6 @@ class FailingReadDataSource implements QuarryDataSource {
   @override
   Future<Map<String, dynamic>> updateLoad(Map<String, dynamic> row) =>
       _inner.updateLoad(row);
-  @override
-  Future<List<Map<String, dynamic>>> readPaymentsForLoad(String loadId) =>
-      _inner.readPaymentsForLoad(loadId);
   @override
   Future<Map<String, dynamic>> recordLabourPayment(
     Map<String, dynamic> input,

@@ -205,7 +205,7 @@ void main() {
   });
 
   group('the wrappers are read-only', () {
-    test('they never touch the in-memory lists and never notify', () async {
+    test('they never notify', () async {
       final (repo, _) = await buildFailingRepository(canWrite: true);
       var notified = 0;
       repo.addListener(() => notified++);
@@ -218,9 +218,6 @@ void main() {
       await repo.fetchDashboardTotals();
 
       expect(notified, 0);
-      expect(repo.loads, isEmpty);
-      expect(repo.payments, isEmpty);
-      expect(repo.expenses, isEmpty);
     });
   });
 }

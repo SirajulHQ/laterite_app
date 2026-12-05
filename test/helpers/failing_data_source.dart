@@ -171,10 +171,6 @@ class FailingDataSource implements QuarryDataSource {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> readPaymentsForLoad(String loadId) async =>
-      _payments.where((p) => p['loadId'] == loadId).toList();
-
-  @override
   Future<Map<String, dynamic>> recordLabourPayment(
     Map<String, dynamic> input,
   ) async {

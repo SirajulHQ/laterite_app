@@ -62,8 +62,8 @@ Labour _labour(
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 void main() {
-  group('quarry_dashboard() parity — LocalDataSource vs in-memory repo', () {
-    test('totals match in-memory calculations on seeded data', () async {
+  group('quarry_dashboard() totals against the raw rows', () {
+    test('totals match sums over the raw rows on seeded data', () async {
       final (repo, ds) = await buildFailingRepository(canWrite: true);
       ds.shouldFail = false;
 
@@ -132,15 +132,21 @@ void main() {
         ),
       );
 
-      // ── In-memory computed values (the old way) ──
-      final inMemoryTotalOutstanding = repo.totalOutstanding;
-      final inMemoryTotalExpenses = repo.totalExpenses;
-      final inMemoryTotalLoads = repo.loads.length;
-      final inMemoryTotalSales = repo.loads.fold(
-        0.0,
-        (s, l) => s + l.totalAmount,
-      );
-      final inMemoryTotalLabourPay = repo.totalLabourPay;
+      // ── Independent oracle: sums over the raw rows the data source holds ──
+      double sum(List<Map<String, dynamic>> rows, String key) =>
+          rows.fold(0.0, (s, r) => s + ((r[key] as num?)?.toDouble() ?? 0));
+      final rawLoads = await ds.readLoads();
+      final rawPayments = await ds.readPayments();
+      final rawExpenses = await ds.readExpenses();
+      final rawCustomers = await ds.readCustomers();
+      final expectedOutstanding =
+          sum(rawCustomers, 'openingBalance') +
+          sum(rawLoads, 'totalAmount') -
+          sum(rawPayments, 'amount');
+      final expectedExpenses = sum(rawExpenses, 'amount');
+      final expectedLoads = rawLoads.length;
+      final expectedSales = sum(rawLoads, 'totalAmount');
+      final expectedLabourPay = repo.totalLabourPay;
 
       // ── Server-computed values (the new way via LocalDataSource) ──
       final serverTotals = await repo.fetchDashboardTotals();
@@ -158,23 +164,23 @@ void main() {
       // Totals must agree to the nearest rupee.
       expect(
         serverOutstanding,
-        closeTo(inMemoryTotalOutstanding, 0.5),
+        closeTo(expectedOutstanding, 0.5),
         reason: 'total_outstanding mismatch',
       );
       expect(
         serverExpenses,
-        closeTo(inMemoryTotalExpenses, 0.5),
+        closeTo(expectedExpenses, 0.5),
         reason: 'total_expenses mismatch',
       );
-      expect(serverLoads, inMemoryTotalLoads, reason: 'total_loads mismatch');
+      expect(serverLoads, expectedLoads, reason: 'total_loads mismatch');
       expect(
         serverSales,
-        closeTo(inMemoryTotalSales, 0.5),
+        closeTo(expectedSales, 0.5),
         reason: 'total_sales mismatch',
       );
       expect(
         serverLabourPay,
-        closeTo(inMemoryTotalLabourPay, 0.5),
+        closeTo(expectedLabourPay, 0.5),
         reason: 'total_labour_pay mismatch',
       );
     });
@@ -191,7 +197,7 @@ void main() {
     });
 
     test(
-      'customer balances from server match in-memory outstandingBalance',
+      'customer balances from the server match opening + billed - collected',
       () async {
         final (repo, _) = await buildFailingRepository(canWrite: true);
         await repo.saveCustomer(_customer('c1', opening: 200));
@@ -220,14 +226,16 @@ void main() {
             .where((r) => r['customer_id'] == 'c2')
             .firstOrNull;
 
+        // Independent expectation: c1 owes 200 opening + 800 billed, c2 only
+        // its 50 opening balance.
         expect(
           (c1Server?['outstanding'] as num?)?.toDouble(),
-          closeTo(repo.outstandingBalance('c1'), 0.5),
+          closeTo(1000, 0.5),
           reason: 'c1 outstanding mismatch',
         );
         expect(
           (c2Server?['outstanding'] as num?)?.toDouble(),
-          closeTo(repo.outstandingBalance('c2'), 0.5),
+          closeTo(50, 0.5),
           reason: 'c2 outstanding mismatch',
         );
       },
@@ -255,8 +263,7 @@ void main() {
       final (repo, ds) = await buildFailingRepository(canWrite: true);
       await repo.saveCustomer(_customer('c1'));
 
-      // createLoad adds to _loads; then soft-delete removes it.
-      await repo.createLoad(
+      final createdLoad = await repo.createLoad(
         customerId: 'c1',
         truckId: 't1',
         productId: 'p1',
@@ -270,15 +277,14 @@ void main() {
         paymentMethod: PaymentMethod.cash,
         paidAmount: 0,
       );
-      expect(repo.loads, hasLength(1));
+      expect(await ds.readLoads(), hasLength(1));
 
-      final createdLoad = repo.loads.first;
       final fixture = _load(createdLoad.id, 'c1', 500);
       expect(fixture.totalAmount, 500); // confirms the helper is correct
 
       // Soft-delete the load.
       await repo.deleteLoad(createdLoad.id);
-      expect(repo.loads, isEmpty);
+      expect(await ds.readLoads(), isEmpty);
 
       final totals = await repo.fetchDashboardTotals();
       expect(

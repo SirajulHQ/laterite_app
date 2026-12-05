@@ -146,13 +146,6 @@ class RemoteDataSource implements QuarryDataSource {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> readPaymentsForLoad(String loadId) {
-    throw UnimplementedError(
-      'RemoteDataSource.readPaymentsForLoad is not implemented.',
-    );
-  }
-
-  @override
   Future<Map<String, dynamic>> recordLabourPayment(Map<String, dynamic> input) {
     throw UnimplementedError(
       'RemoteDataSource.recordLabourPayment is not implemented.',

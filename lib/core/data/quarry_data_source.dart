@@ -57,11 +57,6 @@ abstract class QuarryDataSource {
   /// exists')` when no row comes back (missing or soft-deleted).
   Future<Map<String, dynamic>> updateLoad(Map<String, dynamic> row);
 
-  /// The live payments recorded against one load. Used after `createLoad` to
-  /// pick up the payment the server records for money collected at loading,
-  /// without re-reading every payment.
-  Future<List<Map<String, dynamic>>> readPaymentsForLoad(String loadId);
-
   Future<Map<String, dynamic>> recordLabourPayment(Map<String, dynamic> input);
 
   Future<void> deleteLabourPayment(String labourId, String paymentId);

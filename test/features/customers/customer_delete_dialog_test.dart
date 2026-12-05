@@ -131,11 +131,6 @@ void main() {
             ).add(Duration(hours: i)).toIso8601String(),
           });
         }
-        expect(
-          repo.loadsForCustomer('c1'),
-          hasLength(1),
-          reason: 'memory is stale',
-        );
 
         await openDeleteDialog(tester, repo);
         await tester.pumpAndSettle();

@@ -33,20 +33,18 @@ class SupabaseDataSource implements QuarryDataSource {
 
   // ── Reads ───────────────────────────────────────────────────────────────
 
-  /// Reads a whole table. Only the small master-data tables keep a snapshot
-  /// ([snapshot]) so their bulk writes can skip unchanged rows; loads,
-  /// payments and expenses are written per row and keep none.
+  /// Reads a whole master-data table (products, customers, trucks) and keeps a
+  /// snapshot so their bulk writes can skip unchanged rows.
   Future<List<Map<String, dynamic>>> _read(
     QuarryCollection collection,
-    Map<String, dynamic> Function(Map<String, dynamic>) fromRow, {
-    bool snapshot = true,
-  }) async {
+    Map<String, dynamic> Function(Map<String, dynamic>) fromRow,
+  ) async {
     final rows = await _client.from(collection.key).select();
-    final cache = snapshot ? (_cacheFor(collection)..clear()) : null;
+    final cache = _cacheFor(collection)..clear();
     final mapped = <Map<String, dynamic>>[];
     for (final raw in rows) {
       final row = Map<String, dynamic>.from(raw as Map);
-      cache?[row['id'] as String] = row;
+      cache[row['id'] as String] = row;
       mapped.add(fromRow(row));
     }
     return mapped;
@@ -64,29 +62,24 @@ class SupabaseDataSource implements QuarryDataSource {
   Future<List<Map<String, dynamic>>> readTrucks() =>
       _read(QuarryCollection.trucks, SupabaseRowMapper.truckFromRow);
 
-  // TEMPORARY (removed in 7.8): the three unbounded reads stay allowed only
-  // because QuarryRepository._load() still reads them at startup. They are
-  // read-only and keep no snapshot. Every write path is per row now.
-  @override
-  Future<List<Map<String, dynamic>>> readLoads() => _read(
-    QuarryCollection.loads,
-    SupabaseRowMapper.loadFromRow,
-    snapshot: false,
-  );
+  // Loads, payments and expenses can grow without bound, so they are never read
+  // as a whole table from the server: screens use the paged reads, the
+  // summaries and the by-id reads. The methods stay on the interface for
+  // LocalDataSource (dev mode).
+  static const String _unboundedReadMessage =
+      'unbounded read is not allowed against the server';
 
   @override
-  Future<List<Map<String, dynamic>>> readPayments() => _read(
-    QuarryCollection.payments,
-    SupabaseRowMapper.paymentFromRow,
-    snapshot: false,
-  );
+  Future<List<Map<String, dynamic>>> readLoads() async =>
+      throw UnsupportedError(_unboundedReadMessage);
 
   @override
-  Future<List<Map<String, dynamic>>> readExpenses() => _read(
-    QuarryCollection.expenses,
-    SupabaseRowMapper.expenseFromRow,
-    snapshot: false,
-  );
+  Future<List<Map<String, dynamic>>> readPayments() async =>
+      throw UnsupportedError(_unboundedReadMessage);
+
+  @override
+  Future<List<Map<String, dynamic>>> readExpenses() async =>
+      throw UnsupportedError(_unboundedReadMessage);
 
   @override
   Future<List<Map<String, dynamic>>> readLabour() async {
@@ -304,20 +297,6 @@ class SupabaseDataSource implements QuarryDataSource {
     return SupabaseRowMapper.loadFromRow(
       Map<String, dynamic>.from(updated.first),
     );
-  }
-
-  @override
-  Future<List<Map<String, dynamic>>> readPaymentsForLoad(String loadId) async {
-    final rows = await _client
-        .from('payments')
-        .select()
-        .eq('load_id', loadId)
-        .order('paid_at')
-        .order('id');
-    return [
-      for (final row in rows)
-        SupabaseRowMapper.paymentFromRow(Map<String, dynamic>.from(row)),
-    ];
   }
 
   @override
