@@ -11,8 +11,11 @@ Functions cover the few admin actions that need the service role.
 | Plan        | Pro in production (daily backups, no pausing). Free is fine for dev. |
 
 > **Status:** phase 1 is complete — schema, access-token hook, RLS, RPCs, audit
-> log, Edge Functions, admin bootstrap, tests and these docs. 152 assertions
-> passing across two suites (see §13). Phase 2 is the Flutter auth layer.
+> log, Edge Functions, admin bootstrap, tests and these docs. 333 assertions
+> passing across two suites (54 structural, 279 behavioural; see §13). Phase 2
+> is the Flutter auth layer. Batch F Step 7 (server-side reads, per-row writes,
+> masters-only startup) is closed; §6 and §13 describe what the app now calls,
+> and `docs/batch-f-step7-design.md` has the full design.
 
 ---
 
@@ -89,24 +92,34 @@ regardless of the confirmation setting.
 
 ### Migration files
 
-| File                         | Contents                                                         |
-| ---------------------------- | ---------------------------------------------------------------- |
-| `0001_foundations.sql`       | `private` schema, `app_role` + domain enums, `touch_updated_at`  |
-| `0002_tenancy.sql`           | `quarries`, `profiles`, `quarry_counters`                        |
-| `0003_domain_tables.sql`     | the eight operational tables, FKs, indexes                       |
-| `0004_access_token_hook.sql` | `custom_access_token_hook` and its grants                        |
-| `0005_rls_helpers.sql`       | `private.*` helper functions                                     |
-| `0006_grants.sql`            | revoke-everything-then-grant-precisely                           |
-| `0007_rls_policies.sql`      | RLS enabled and policies on every table                          |
-| `0008_audit_log.sql`         | `audit_log`, its policies, the trigger on all eight tables       |
-| `0009_challan_numbering.sql` | counter allocation and the BEFORE INSERT trigger                 |
-| `0010_write_rpcs.sql`        | `create_load`, `record_payment`, the payment-sync helper         |
-| `0011_salary_mirror.sql`     | salary expense ⇄ salary history trigger, `record_labour_payment` |
-| `0012_soft_delete_rpcs.sql`  | sixteen `soft_delete_*` / `restore_*` functions                  |
-| `0013_reporting.sql`         | dashboard and report views, `sales_trend`                        |
-| `0014_admin_surface.sql`     | admin-only quarry overview, session revocation                   |
-| `0015_recently_deleted.sql`  | drops the OR-ed deleted-rows policy, adds `recently_deleted()`   |
-| `0016_close_grant_gaps.sql`  | revokes leftover default grants, hardens default privileges      |
+| File                                   | Contents                                                                 |
+| -------------------------------------- | ------------------------------------------------------------------------ |
+| `0001_foundations.sql`                 | `private` schema, `app_role` + domain enums, `touch_updated_at`          |
+| `0002_tenancy.sql`                     | `quarries`, `profiles`, `quarry_counters`                                |
+| `0003_domain_tables.sql`               | the eight operational tables, FKs, indexes                               |
+| `0004_access_token_hook.sql`           | `custom_access_token_hook` and its grants                                |
+| `0005_rls_helpers.sql`                 | `private.*` helper functions                                             |
+| `0006_grants.sql`                      | revoke-everything-then-grant-precisely                                   |
+| `0007_rls_policies.sql`                | RLS enabled and policies on every table                                  |
+| `0008_audit_log.sql`                   | `audit_log`, its policies, the trigger on all eight tables               |
+| `0009_challan_numbering.sql`           | counter allocation and the BEFORE INSERT trigger                         |
+| `0010_write_rpcs.sql`                  | `create_load`, `record_payment`, the payment-sync helper                 |
+| `0011_salary_mirror.sql`               | salary expense ⇄ salary history trigger, `record_labour_payment`         |
+| `0012_soft_delete_rpcs.sql`            | sixteen `soft_delete_*` / `restore_*` functions                          |
+| `0013_reporting.sql`                   | dashboard and report views, `sales_trend`                                |
+| `0014_admin_surface.sql`               | admin-only quarry overview, session revocation                           |
+| `0015_recently_deleted.sql`            | drops the OR-ed deleted-rows policy, adds `recently_deleted()`           |
+| `0016_close_grant_gaps.sql`            | revokes leftover default grants, hardens default privileges              |
+| `0017_padhaar_enum.sql`                | adds `padhaar` to `expense_category`                                     |
+| `0018_padhaar_columns.sql`             | `expenses.quantity` / `rate` (positive when present), UPDATE grant       |
+| `0019_dashboard_totals.sql`            | `quarry_dashboard()` RPC                                                 |
+| `0020_loads_search_index.sql`          | loads trigram search index and `(quarry_id, loaded_at, id)` paging index |
+| `0021_move_pg_trgm_to_extensions.sql`  | moves `pg_trgm` out of `public`, recreates the index                     |
+| `0022_payments_search_and_summary.sql` | payments paging and search indexes, `payments_summary()`                 |
+| `0023_expenses_search_and_summary.sql` | expenses paging and search indexes, `expenses_summary()`                 |
+| `0024_customer_ledger.sql`             | `customer_ledger()` RPC: merged, ordered, paged, with running balance    |
+| `0025_truck_stats.sql`                 | `v_truck_stats` view                                                     |
+| `0026_dashboard_overdue_customers.sql` | adds `overdue_customers` to `quarry_dashboard()`                         |
 
 ### Edge Functions
 
@@ -431,6 +444,46 @@ profile and for a deactivated quarry.
 caller's profile, so nothing a client sends can redirect a load into another
 quarry. `challan_number` is likewise not an argument and not settable.
 
+`create_load` returns the created load (server-set challan number and reconciled
+`payment_status` / `paid_amount`); `record_payment` returns the payment. The app
+uses those rows as the answer and does not re-read.
+
+### Direct table writes the app makes (Step 7)
+
+Edits of loads and expenses are plain PostgREST updates filtered by id, asking
+for the row back (`Prefer: return=representation`, no single-object `Accept`).
+Expense inserts are plain inserts with `quarry_id`. All of it runs as the user,
+so RLS and the column grants from `0006`/`0018` apply.
+
+| Table      | App writes                            | Columns an UPDATE may set (grant)                                                                                                                                 | Never settable by the app                                                     |
+| ---------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `loads`    | `create_load`; update by id           | `customer_id, truck_id, product_id, driver_name, driver_phone, quantity, unit, rate, total_amount, payment_status, payment_method, paid_amount, notes, loaded_at` | `id`, `quarry_id`, `created_at`, `challan_number`, `deleted_at`, `deleted_by` |
+| `expenses` | insert with `quarry_id`; update by id | `category, title, amount, hours, hourly_rate, notes, bill_image_path, spent_at, labour_id, ot_hours, quantity, rate`                                              | `id`, `quarry_id`, `created_at`, `deleted_at`, `deleted_by`                   |
+
+How the app reads the answers:
+
+- An UPDATE that matches no live row (missing id, soft-deleted row, or another
+  quarry's row) answers **200 with an empty list**, not an error. A read-only
+  user's update is either refused or matches nothing; either way nothing
+  changes. The app treats the empty list as "This load / expense no longer
+  exists". It deliberately does not use `maybeSingle()`, because for an update
+  that asks PostgREST for a single object, and a "no rows" answer then depends
+  on the server's error wording.
+- Touching a column that is not granted (for example `challan_number` or
+  `quarry_id`) is refused with **403 / `42501`**, and nothing changes.
+- **A direct update of a load does not re-derive `paid_amount`,
+  `payment_status` or `payment_method`.** Only `create_load`, `record_payment`
+  and the payment soft-delete (through `private.sync_load_payment_state`) do. The
+  column values are stored as sent, while `v_customer_balances` ignores them and
+  uses `total_amount` against the `payments` table. See the known gaps.
+- `rate` and `unit` **are updatable** (they are in the grant). "Frozen at the
+  time of sale" means copied onto the row at creation, so repricing a product
+  does not rewrite old loads; it does not stop an edit.
+- An UPDATE that changes nothing writes **no audit entry**: the audit trigger
+  returns early when `to_jsonb(old) = to_jsonb(new)`.
+- Editing a load never touches the challan counter; the next load gets the next
+  number.
+
 ### Soft delete and restore
 
 `soft_delete_<entity>(p_id)` and `restore_<entity>(p_id)` for all eight
@@ -529,6 +582,35 @@ soft-deletes it: "no hard deletes" applies to the salary history too.
 | `v_daily_summary`           | per-day loads, sales, expenses, collections by method, credit outstanding, net profit |
 | `v_product_daily_breakdown` | loads / quantity / amount per product per day                                         |
 | `sales_trend(p_days)`       | RPC, zero-filled daily totals, oldest first                                           |
+| `quarry_dashboard()`        | RPC, one row: outstanding, expenses, labour pay, loads, sales, overdue customers      |
+| `payments_summary(...)`     | RPC, filtered total and count for the Payments screen                                 |
+| `expenses_summary(...)`     | RPC, filtered total and count for the Expenses screen                                 |
+| `customer_ledger(...)`      | RPC, one customer's loads and payments merged, ordered, paged, with running balance   |
+| `v_truck_stats`             | live load count and sales total per truck (trucks with at least one live load)        |
+
+### What the app reads (Step 7)
+
+**At startup**: five requests, in parallel, master data only: `products`,
+`customers`, `trucks`, `labour` and `salary_payments`. The app never reads the
+whole `loads`, `payments` or `expenses` table, and holds none of them in memory.
+
+**On screens**, per request:
+
+| Screen / need                   | Server object                                                                                                   |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Dashboard                       | `quarry_dashboard()`, `v_daily_summary`, `v_product_daily_breakdown`, `sales_trend`, and a page of recent loads |
+| Reports                         | `v_daily_summary`, `v_product_daily_breakdown`                                                                  |
+| Sales history, truck history    | `loads` pages of 20, `order by loaded_at desc, id desc`, filters and search server-side                         |
+| Payments, Expenses              | `payments` / `expenses` pages of 20 plus `payments_summary()` / `expenses_summary()`                            |
+| Customers list, payments picker | `v_customer_balances` (every customer, one call)                                                                |
+| Customer detail                 | `customer_ledger()` pages, `v_customer_balances` for one customer                                               |
+| Trucks                          | `v_truck_stats`                                                                                                 |
+| Load, challan, expense detail   | one row by id                                                                                                   |
+| Delete-customer dialog          | exact `count` of `loads` and `payments` for the customer, no rows                                               |
+| CSV export                      | keyset pages of loads / payments / expenses (`date desc, id desc`) and an exact count                           |
+
+Pages use `limit + 1` rows to detect the end without a count. Offset paging is
+not stable against deletes between page fetches; see the known gaps.
 
 Two things make these correct rather than merely convenient:
 
@@ -951,11 +1033,17 @@ on the hosted project — do not set them as secrets by hand.
 Two suites. They are split by what they can honestly prove, not by taste.
 
 ```powershell
-supabase test db                      # 29 structural assertions (pgTAP)
-node scripts/test-security.mjs        # 123 behavioural assertions
+supabase test db                      # 54 structural assertions (pgTAP)
+node scripts/test-security.mjs        # 279 behavioural assertions
 ```
 
-Both must be green. Current state: **152 passing, 0 failing.**
+Both must be green. Current state: **333 passing, 0 failing, 0 skipped** (the
+behavioural run with `supabase functions serve` running).
+
+The Flutter side has its own suite (`flutter test`, 704 tests at the close of
+Step 7) with mocked-HTTP tests for every request shape, rollback and gate tests
+for every write, and `startup_audit_test.dart`, which fails if the app ever
+reads loads, payments or expenses at startup again.
 
 **`supabase/tests/database/01_structure.sql`** asserts the _shape_ of the
 schema against the catalog, which is legitimate work for `postgres` because it
@@ -994,6 +1082,15 @@ What it proves:
 | Concurrency       | 16 simultaneous `create_load` calls, no duplicate challan numbers, counter advances by exactly the number of successes; a client-supplied challan number is overwritten                                                                                                                  |
 | Edge Functions    | admin gate holds for superuser and `user`; duplicate phone refused with no auth user created; a drifted auth user yields 409 not 500; `create-quarry` rolls the quarry back when the first superuser fails; no account created during the run lacks a profile                            |
 
+Groups added for Batch F Step 7, each against the exact request the app sends:
+
+| Group                            | Assertions                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reads (dashboard through export) | dashboard, summaries, balances, ledger paging, truck stats, keyset export, counts; tenant isolation and soft-delete exclusion on each                                                                                                                                                                                                                          |
+| 21. Expense row writes           | insert with `quarry_id`; update without `id`/`quarry_id`/`created_at`; missing and soft-deleted rows answer no row; read-only and other-quarry refused; frozen columns refused; Padhaar `quantity`/`rate` survive; no-op update writes no audit entry; salary mirror equals an independent model through create, edit, move, category switch, clear and delete |
+| 22. Load row writes              | update returns the row; frozen columns refused; missing and soft-deleted rows answer no row; read-only and other-quarry refused; no-op update writes no audit entry; challan counter untouched by edits; `create_load` returns the reconciled status; a direct edit stores status as sent and does not move balances; soft delete cascades to payments         |
+| 23. Payment writes               | `record_payment` moves a load credit → partial → paid (overpayment and the 0.5 tolerance included); `soft_delete_payment` moves it back and returns the payment; already-deleted and unknown ids give `P0002`; read-only and other-quarry refused; a mirrored salary payment cannot be deleted directly and the message says why                               |
+
 Notes on the deactivation and compensation groups:
 
 - The deactivation test deliberately **does not** call
@@ -1029,6 +1126,25 @@ serve` surfaces errors on first request, and `deno check` covers it locally,
   skipped rather than failed, so a green run with skips is not a full pass —
   check the `skipped` count.
 - Nothing yet tests the hosted project. Both suites target local only.
+- **Rate and unit of a load are editable after creation.** `0006` grants UPDATE
+  on `loads.rate` and `loads.unit`, and the edit form changes them. Freezing them
+  needs a migration (revoke the column grants) and a form that locks the fields.
+- **A load's status columns can disagree with its payments.** A direct edit
+  stores `payment_status`, `paid_amount` and `payment_method` as sent and does
+  not reconcile them with the load's payment rows; balances ignore those columns
+  and use `total_amount` against `payments`. Either lock those fields on edit
+  and settle through payments, or reconcile on update.
+- **Padhaar `amount = quantity × rate` is not enforced.** `0018` only requires
+  `quantity` and `rate` to be positive when present.
+- **The product name is not frozen on loads.** `unit` and `rate` are copied onto
+  the load; the ledger joins the product name from `products`, so a rename shows
+  in old rows and a deleted product shows a generic "Load".
+- **Offset paging can skip a row** that is deleted between two page fetches of
+  the same list (loads, payments, expenses, the customer ledger) until the list
+  is reloaded. Export uses keyset paging and is not affected.
+- **Labour and its salary history load fully at startup**, and the customers
+  list, the payments customer picker and `v_truck_stats` each read every row in
+  one call. Fine at current size; page them if a quarry grows well past hundreds.
 
 ---
 
