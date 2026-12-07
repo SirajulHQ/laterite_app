@@ -358,7 +358,6 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
 
   Widget _loadTile(BuildContext context, QuarryRepository repo, LoadEntry l) {
     final colors = context.colors;
-    final product = repo.productById(l.productId);
     final customer = repo.customerById(l.customerId);
     return Padding(
       padding: EdgeInsets.only(bottom: (Dimensions.height10 * 0.8)),
@@ -387,7 +386,7 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      product?.name ?? 'Product',
+                      l.productName,
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
                         color: colors.textPrimary,

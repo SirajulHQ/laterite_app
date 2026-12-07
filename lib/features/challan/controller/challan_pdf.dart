@@ -9,7 +9,6 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/pdf_fonts.dart';
 import '../../customers/model/customer.dart';
 import '../../loading/model/load_entry.dart';
-import '../../products/model/product.dart';
 import '../../trucks/model/truck.dart';
 
 /// Builds a printable / shareable delivery challan PDF for a load.
@@ -20,7 +19,6 @@ class ChallanPdf {
     required LoadEntry load,
     Customer? customer,
     Truck? truck,
-    Product? product,
   }) async {
     final unit = MeasurementUnit.fromName(load.unit);
     final balance = load.totalAmount - load.paidAmount;
@@ -154,7 +152,9 @@ class ChallanPdf {
                   ),
                   pw.TableRow(
                     children: [
-                      _cell(product?.name ?? '-'),
+                      // The name frozen on the load, so a reprint of an old
+                      // challan never changes with the product's name.
+                      _cell(load.productName.isEmpty ? '-' : load.productName),
                       _cell(
                         '${Fmt.qty(load.quantity)} ${unit.shortLabel}',
                         align: pw.TextAlign.right,

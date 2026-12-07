@@ -771,7 +771,6 @@ class LoadListTile extends StatelessWidget {
     final colors = context.colors;
     final customer = repo.customerById(load.customerId);
     final truck = repo.truckById(load.truckId);
-    final product = repo.productById(load.productId);
     final unit = MeasurementUnit.fromName(load.unit);
 
     return InkWell(
@@ -817,7 +816,7 @@ class LoadListTile extends StatelessWidget {
                   ),
                   SizedBox(height: (Dimensions.height10 * 0.3)),
                   Text(
-                    '${product?.name ?? ''} · ${Fmt.qty(load.quantity)} ${unit.shortLabel} · ${truck?.number ?? ''}',
+                    '${load.productName} · ${Fmt.qty(load.quantity)} ${unit.shortLabel} · ${truck?.number ?? ''}',
                     style: TextStyle(
                       color: colors.textSecondary,
                       fontSize: (Dimensions.font16 * 0.78125),

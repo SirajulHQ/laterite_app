@@ -36,6 +36,12 @@ class LoadEntry {
   /// Auto-generated delivery challan / document number.
   final String challanNumber;
 
+  /// The product's name when this load was created (`loads.product_name`).
+  /// Frozen like [unit] and [rate]: a renamed or soft-deleted product never
+  /// changes what an old load shows. Always set by the server; empty only for
+  /// a row built without it.
+  final String productName;
+
   const LoadEntry({
     required this.id,
     required this.customerId,
@@ -53,6 +59,7 @@ class LoadEntry {
     this.notes = '',
     required this.loadedAt,
     this.challanNumber = '',
+    this.productName = '',
   });
 
   LoadEntry copyWith({
@@ -89,6 +96,8 @@ class LoadEntry {
       notes: notes ?? this.notes,
       loadedAt: loadedAt ?? this.loadedAt,
       challanNumber: challanNumber ?? this.challanNumber,
+      // Not a copyWith parameter: the name is frozen at creation.
+      productName: productName,
     );
   }
 
@@ -109,6 +118,7 @@ class LoadEntry {
     'notes': notes,
     'loadedAt': loadedAt.toIso8601String(),
     'challanNumber': challanNumber,
+    'productName': productName,
   };
 
   factory LoadEntry.fromJson(Map<String, dynamic> json) => LoadEntry(
@@ -129,5 +139,6 @@ class LoadEntry {
     loadedAt:
         DateTime.tryParse(json['loadedAt'] as String? ?? '') ?? DateTime.now(),
     challanNumber: json['challanNumber'] as String? ?? '',
+    productName: json['productName'] as String? ?? '',
   );
 }

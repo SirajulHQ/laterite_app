@@ -516,8 +516,10 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
   Widget _ledgerTile(BuildContext context, LedgerEntry e) {
     final colors = context.colors;
     final detail = _detailFor(e);
+    // A load row always carries the name frozen on the load (loads.product_name
+    // is NOT NULL), so there is no generic fallback.
     final title = e.isLoad
-        ? (e.productName.isEmpty ? 'Load' : e.productName)
+        ? e.productName
         : 'Payment · ${e.method?.label ?? ''}';
     return Padding(
       padding: EdgeInsets.only(bottom: (Dimensions.height10 * 0.8)),

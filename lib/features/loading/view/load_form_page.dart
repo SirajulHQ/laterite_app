@@ -405,7 +405,7 @@ class _LoadFormPageState extends State<LoadFormPage>
                 _LockedField(
                   label: 'Material / quality',
                   icon: Icons.category_outlined,
-                  value: repo.productById(_productId ?? '')?.name ?? 'Product',
+                  value: widget.editing!.productName,
                 )
               else
                 _PickerField<Product>(

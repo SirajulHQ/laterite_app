@@ -195,6 +195,7 @@ class SupabaseRowMapper {
     'notes': _nullToEmpty(row['notes']),
     'loadedAt': _localIso(row['loaded_at']),
     'challanNumber': _nullToEmpty(row['challan_number']),
+    'productName': _nullToEmpty(row['product_name']),
   };
 
   /// The columns an edit may change, and nothing else.

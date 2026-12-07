@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:laterite_app/core/data/supabase_data_source.dart';
+import 'package:laterite_app/features/loading/model/load_entry.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Request shapes and answers for the per-row load write (Step 7.7b), with a
@@ -223,6 +224,82 @@ void main() {
           ds.updateLoad(appLoad()),
           throwsA(isA<PostgrestException>()),
         );
+      },
+    );
+  });
+
+  group('product_name is read on every load read (0027)', () {
+    Map<String, dynamic> row({String? name = 'Laterite 6 inch'}) => {
+      'id': 'load-1',
+      'quarry_id': 'quarry-1',
+      'customer_id': 'cust-1',
+      'truck_id': 'truck-1',
+      'product_id': 'prod-1',
+      'product_name': name,
+      'driver_name': 'Ravi',
+      'driver_phone': '',
+      'quantity': 12.5,
+      'unit': 'cubicFeet',
+      'rate': 1000,
+      'total_amount': 12500,
+      'payment_status': 'partial',
+      'payment_method': 'upi',
+      'paid_amount': 4000,
+      'notes': '',
+      'loaded_at': '2026-04-01T06:00:00.000000+00:00',
+      'challan_number': 'LQ-2026-0007',
+    };
+
+    test('the create_load result', () async {
+      final ds = sourceAnswering((_) => json(row()));
+      final result = await ds.createLoad(appLoad());
+      expect(result['productName'], 'Laterite 6 inch');
+      expect(LoadEntry.fromJson(result).productName, 'Laterite 6 inch');
+    });
+
+    test('the by-id read', () async {
+      final ds = sourceAnswering((_) => json(row()));
+      final result = await ds.fetchLoad('load-1');
+      expect(result!['productName'], 'Laterite 6 inch');
+      expect(LoadEntry.fromJson(result).productName, 'Laterite 6 inch');
+    });
+
+    test('the paged list', () async {
+      final ds = sourceAnswering((_) => json([row(), row()]));
+      final page = await ds.readLoadsPage(offset: 0, limit: 20);
+      expect(page.map((r) => r['productName']), [
+        'Laterite 6 inch',
+        'Laterite 6 inch',
+      ]);
+    });
+
+    test('the answer to an update', () async {
+      final ds = sourceAnswering((_) => json([row()]));
+      final result = await ds.updateLoad(appLoad());
+      expect(result['productName'], 'Laterite 6 inch');
+    });
+
+    test('a null product_name reads as empty rather than failing', () async {
+      final ds = sourceAnswering((_) => json(row(name: null)));
+      final result = await ds.fetchLoad('load-1');
+      expect(result!['productName'], '');
+    });
+
+    test(
+      'the name is never sent: not by create_load, not by an update',
+      () async {
+        final ds = sourceAnswering((_) => json(row()));
+        await ds.createLoad({...appLoad(), 'productName': 'Forged'});
+        expect(sentBody(requests.last).containsKey('p_product_name'), isFalse);
+        expect(
+          sentBody(requests.last).values.contains('Forged'),
+          isFalse,
+          reason: 'the name the app holds is not an argument at all',
+        );
+
+        final ds2 = sourceAnswering((r) => json([row()]));
+        await ds2.updateLoad({...appLoad(), 'productName': 'Forged'});
+        expect(sentBody(requests.single).containsKey('product_name'), isFalse);
       },
     );
   });

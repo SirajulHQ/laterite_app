@@ -275,13 +275,29 @@ class QuarryRepository extends ChangeNotifier {
     return load;
   }
 
-  /// Edits a load. Throws `StateError('This load no longer exists')` when the
-  /// server has no live row with this id. Listeners are told only after the
-  /// server has answered; a failed update notifies nothing.
-  Future<void> updateLoad(LoadEntry load) async {
+  /// Edits a load and returns it as the server now holds it.
+  ///
+  /// Throws `StateError('This load no longer exists')` when the server has no
+  /// live row with this id. A failed update notifies nothing.
+  ///
+  /// The row the update itself answers with is NOT used. When an edit changes
+  /// the quantity or total, a database trigger then re-derives the load's
+  /// payment status from its payments, and that happens after the statement
+  /// has built its answer, so the answer can still show the old status. The
+  /// load is therefore read again by id, and that row is what is returned.
+  /// Listeners are told once, after the re-read. If the re-read itself fails
+  /// the edit has been saved, so listeners are still told (screens refresh
+  /// from the server) and the error is passed on.
+  Future<LoadEntry> updateLoad(LoadEntry load) async {
     _requireWrite();
     await _dataSource.updateLoad(load.toJson());
-    _notify();
+    try {
+      final row = await _dataSource.fetchLoad(load.id);
+      if (row == null) throw StateError('This load no longer exists');
+      return LoadEntry.fromJson(row);
+    } finally {
+      _notify();
+    }
   }
 
   /// Soft-deletes on the server (which also retires the load's payments), then

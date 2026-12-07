@@ -5,16 +5,38 @@ import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
 import '../../../core/widgets/by_id_loader.dart';
+import '../../customers/model/customer.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../../loading/model/load_entry.dart';
+import '../../trucks/model/truck.dart';
 import '../controller/challan_pdf.dart';
 
+/// Builds the challan PDF for a load. [ChallanPdf.build] in the app.
+typedef ChallanPdfBuilder =
+    Future<Uint8List> Function({
+      required LoadEntry load,
+      Customer? customer,
+      Truck? truck,
+    });
+
 /// Delivery challan preview with print and share (PDF) actions.
+///
+/// Everything printed about the product comes from the load itself (its
+/// frozen name, unit and rate), never from the live product list, so an old
+/// challan reprints exactly as it was issued.
 class ChallanPage extends StatelessWidget {
-  const ChallanPage({super.key, required this.loadId, this.initial});
+  const ChallanPage({
+    super.key,
+    required this.loadId,
+    this.initial,
+    this.pdfBuilder = ChallanPdf.build,
+  });
 
   final String loadId;
   final LoadEntry? initial;
+
+  /// Replaced in tests to see what the challan is built from.
+  final ChallanPdfBuilder pdfBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -28,14 +50,9 @@ class ChallanPage extends StatelessWidget {
         final repo = RepositoryScope.of(context);
         final customer = repo.customerById(load.customerId);
         final truck = repo.truckById(load.truckId);
-        final product = repo.productById(load.productId);
 
-        Future<Uint8List> buildPdf() => ChallanPdf.build(
-          load: load,
-          customer: customer,
-          truck: truck,
-          product: product,
-        );
+        Future<Uint8List> buildPdf() =>
+            pdfBuilder(load: load, customer: customer, truck: truck);
 
         return Scaffold(
           appBar: AppBar(

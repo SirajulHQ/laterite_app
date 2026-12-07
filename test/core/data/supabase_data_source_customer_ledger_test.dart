@@ -136,7 +136,7 @@ void main() {
     test('null and missing optional columns become empty values', () {
       final e = parse(loadRow(challan: null, product: null, notes: null));
       expect(e.challanNumber, '');
-      expect(e.productName, '', reason: 'a deleted product reads as empty');
+      expect(e.productName, '', reason: 'a null product_name reads as empty');
       expect(e.notes, '');
     });
 

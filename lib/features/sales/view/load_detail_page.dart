@@ -41,7 +41,6 @@ class LoadDetailPage extends StatelessWidget {
     final canWrite = Permissions.of(context).canWrite;
     final customer = repo.customerById(load.customerId);
     final truck = repo.truckById(load.truckId);
-    final product = repo.productById(load.productId);
     final unit = MeasurementUnit.fromName(load.unit);
     final balance = load.totalAmount - load.paidAmount;
     final colors = context.colors;
@@ -104,7 +103,7 @@ class LoadDetailPage extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          product?.name ?? 'Product',
+                          load.productName,
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: (Dimensions.font16 * 1.0625),

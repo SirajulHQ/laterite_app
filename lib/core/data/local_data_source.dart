@@ -104,6 +104,12 @@ class LocalDataSource implements QuarryDataSource {
       ...input,
       'challanNumber': 'LQ-$year-${seq.toString().padLeft(4, '0')}',
     };
+    // Freeze the product's name on the load, as the server does (0027).
+    final products = await readProducts();
+    final product = products
+        .where((p) => p['id'] == created['productId'])
+        .firstOrNull;
+    created['productName'] = product?['name'] as String? ?? '';
     final loads = await readLoads();
     loads.insert(0, created);
     await writeLoads(loads);
@@ -196,11 +202,12 @@ class LocalDataSource implements QuarryDataSource {
     if (index < 0) {
       throw StateError('This load no longer exists');
     }
-    // The challan number is assigned once at creation and never changes.
+    // The challan number and the product name are fixed at creation.
     final updated = <String, dynamic>{
       ...loads[index],
       ...row,
       'challanNumber': loads[index]['challanNumber'],
+      'productName': loads[index]['productName'],
     };
     loads[index] = updated;
     await writeLoads(loads);
@@ -871,6 +878,11 @@ class LocalDataSource implements QuarryDataSource {
       DateTime.tryParse(row['entryAt'] as String? ?? '') ??
       DateTime.fromMillisecondsSinceEpoch(0);
 
+  static String? _frozenName(Map<String, dynamic> load) {
+    final name = load['productName'] as String?;
+    return (name == null || name.isEmpty) ? null : name;
+  }
+
   Future<List<Map<String, dynamic>>> _fullCustomerLedger(
     String customerId,
   ) async {
@@ -898,7 +910,10 @@ class LocalDataSource implements QuarryDataSource {
           'amount': _num(l['totalAmount']),
           'challanNumber': l['challanNumber'] ?? '',
           'loadId': '',
-          'productName': productNames[l['productId']] ?? '',
+          // The name frozen on the load, as the server's customer_ledger
+          // returns it. Local rows saved before the name was frozen fall back
+          // to the live product.
+          'productName': _frozenName(l) ?? productNames[l['productId']] ?? '',
           'quantity': l['quantity'],
           'unit': l['unit'],
           'rate': l['rate'],
