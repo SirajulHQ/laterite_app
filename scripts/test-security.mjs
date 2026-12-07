@@ -5898,14 +5898,14 @@ async function testExpenseRowWrites() {
 // back. "This load no longer exists" rests on an update that matches no live
 // row answering 200 with an empty list.
 //
-// What the grants really say (0006), which differs from the design note:
-// rate, unit, total_amount, payment_status, payment_method and paid_amount ARE
-// updatable (the edit form changes them). Only id, quarry_id, created_at,
-// challan_number and deleted_at/deleted_by are frozen. A direct update does
-// NOT re-derive paid_amount / payment_status from the payments (only
-// create_load, record_payment and the payment soft-delete do), and
-// v_customer_balances ignores those columns: it is total_amount against the
-// payments table.
+// What the grants say since 0031: an edit may change customer_id, truck_id,
+// driver_name, driver_phone, quantity, total_amount, notes and loaded_at, and
+// nothing else. product_id, rate, unit, payment_status, paid_amount and
+// payment_method are refused (42501), as are id, quarry_id, created_at,
+// challan_number, product_name and deleted_at/deleted_by. The payment columns
+// are re-derived from the payments by create_load, record_payment, the payment
+// soft-delete and, since 0030, by an edit of quantity or total. Group 25 holds
+// the refusals; the tests here use the shape the app really sends.
 
 async function testLoadRowWrites() {
   group("Load row writes, exactly as the app sends them (Step 7.7b)");
@@ -5950,16 +5950,10 @@ async function testLoadRowWrites() {
     return {
       customer_id: row.customer_id,
       truck_id: row.truck_id,
-      product_id: row.product_id,
       driver_name: row.driver_name,
       driver_phone: row.driver_phone,
       quantity: Number(row.quantity),
-      unit: row.unit,
-      rate: Number(row.rate),
       total_amount: Number(row.total_amount),
-      payment_status: row.payment_status,
-      payment_method: row.payment_method,
-      paid_amount: Number(row.paid_amount),
       notes: row.notes,
       loaded_at: row.loaded_at,
       ...over,
@@ -6059,7 +6053,7 @@ async function testLoadRowWrites() {
   );
 
   await t(
-    "rate and unit are editable by the grant (the edit form changes them)",
+    "rate and unit are no longer editable (0031): refused, and nothing changes",
     async () => {
       const load = await newLoad(aToken, a);
       const before = await stored(load.id);
@@ -6072,9 +6066,8 @@ async function testLoadRowWrites() {
           total_amount: 1500,
         }),
       );
-      eq(res.status, 200, `update refused: ${res.raw}`);
-      close(res.body[0].rate, 150, "rate");
-      eq(res.body[0].unit, "cubicFeet", "unit");
+      denied(res, "rate and unit are frozen after creation");
+      eq(await stored(load.id), before, "the row is exactly as it was");
     },
   );
 
@@ -6303,7 +6296,7 @@ async function testLoadRowWrites() {
   // ── payment state after an edit ──────────────────────────────────────────
 
   await t(
-    "an edit that sends the status back unchanged leaves it consistent with the payments and the balance",
+    "an edit of the total leaves the status consistent with the payments and the balance",
     async () => {
       const customer = await newCustomer("Edit consistency");
       const load = await newLoad(aToken, { ...a, customer });
@@ -6323,15 +6316,16 @@ async function testLoadRowWrites() {
       eq(current.payment_status, "partial", "reconciled by record_payment");
       close(current.paid_amount, 400, "paid amount");
 
-      // The form edits the total and sends the status it was showing.
+      // The form edits the total and sends nothing about payment.
       const res = await appUpdate(
         aToken,
         load.id,
         updateShape(current, { total_amount: 2000 }),
       );
       eq(res.status, 200, `edit failed: ${res.raw}`);
-      eq(res.body[0].payment_status, "partial", "status as sent");
-      close(res.body[0].paid_amount, 400, "paid amount as sent");
+      const after = await stored(load.id);
+      eq(after.payment_status, "partial", "still partial");
+      close(after.paid_amount, 400, "paid amount untouched");
       eq(
         await balance(customer.id),
         { billed: 2000, collected: 400, outstanding: 1600 },
@@ -6342,14 +6336,14 @@ async function testLoadRowWrites() {
       });
       close(
         paid.body.reduce((s, p) => s + Number(p.amount), 0),
-        Number(res.body[0].paid_amount),
+        Number(after.paid_amount),
         "paid_amount still equals the sum of the load's payments",
       );
     },
   );
 
   await t(
-    "a direct edit does not re-derive payment state: the columns store what was sent",
+    "a direct edit of the payment columns is refused (0031): nothing is stored and the balance does not move",
     async () => {
       const customer = await newCustomer("Edit does not reconcile");
       const load = await newLoad(aToken, { ...a, customer });
@@ -6364,14 +6358,12 @@ async function testLoadRowWrites() {
           payment_method: "cash",
         }),
       );
-      eq(res.status, 200, `edit failed: ${res.raw}`);
-      eq(res.body[0].payment_status, "paid", "stored as sent");
-      close(res.body[0].paid_amount, 1000, "stored as sent");
-      // The balance reads payments, not these columns, so it is unchanged.
+      denied(res, "payment_status, paid_amount and payment_method are frozen");
+      eq(await stored(load.id), current, "the row is exactly as it was");
       eq(
         await balance(customer.id),
         { billed: 1000, collected: 0, outstanding: 1000 },
-        "the balance is not moved by the load's own status columns",
+        "and the balance is untouched",
       );
     },
   );
@@ -7542,6 +7534,426 @@ async function testBatchHIntegrity() {
   });
 }
 
+// ── 25. The 0031 lock: loads and payments columns a client cannot edit ───────
+//
+// product_id, rate, unit, payment_status, paid_amount and payment_method can no
+// longer be PATCHed on a load, and a payment cannot be PATCHed at all. Every
+// refusal is the real API answering 403 with SQLSTATE 42501, and the row is
+// checked afterwards to be exactly as it was. The other half is just as
+// important: the editable columns, create_load, record_payment, the payment
+// soft-delete and restore, restore_load and an edit of the total must all keep
+// working, because they reach the locked columns through DEFINER code.
+
+async function testLockedColumns() {
+  group("0031: locked loads columns and read-only payments, through the API");
+
+  const QA = fx.quarries.a.id;
+  const aToken = fx.tokens.aSuper;
+  const bToken = fx.tokens.bSuper;
+  const readerToken = fx.tokens.aReader;
+  const a = fx.data.a;
+  const b = fx.data.b;
+
+  async function newLoad(token, d, over = {}) {
+    const res = await rpc(
+      "create_load",
+      {
+        p_id: randomUUID(),
+        p_customer_id: d.customer.id,
+        p_truck_id: d.truck.id,
+        p_product_id: d.product.id,
+        p_quantity: 10,
+        p_rate: 100,
+        p_total_amount: 1000,
+        p_payment_status: "credit",
+        p_payment_method: "cash",
+        p_paid_amount: 0,
+        p_unit: "truckLoad",
+        p_driver_name: "Ravi",
+        p_driver_phone: "",
+        p_notes: "",
+        p_loaded_at: "2026-04-01T06:00:00.000000Z",
+        ...over,
+      },
+      token,
+    );
+    assert(res.status < 300, `create_load failed: ${res.status} ${res.raw}`);
+    return res.row;
+  }
+
+  async function newCustomer(name) {
+    const res = await rest("/customers", {
+      token: aToken,
+      method: "POST",
+      prefer: "return=representation",
+      body: { quarry_id: QA, name: `${TAG} L ${name}`, opening_balance: 0 },
+    });
+    assert(res.status < 300, `customer insert failed: ${res.raw}`);
+    return res.body[0];
+  }
+
+  async function newProduct(name) {
+    const res = await rest("/products", {
+      token: aToken,
+      method: "POST",
+      prefer: "return=representation",
+      body: {
+        quarry_id: QA,
+        name: `${TAG} L ${name}`,
+        unit: "truckLoad",
+        default_rate: 100,
+      },
+    });
+    assert(res.status < 300, `product insert failed: ${res.raw}`);
+    return res.body[0];
+  }
+
+  const stored = async (id) =>
+    (await sql(`/loads?id=eq.${id}&select=*`))[0] ?? null;
+  const storedPayment = async (id) =>
+    (await sql(`/payments?id=eq.${id}&select=*`))[0] ?? null;
+
+  const patch = (table, token, id, body) =>
+    rest(`/${table}?id=eq.${id}`, {
+      token,
+      method: "PATCH",
+      prefer: "return=representation",
+      body,
+    });
+
+  const pay = (token, customerId, loadId, amount, method = "cash") =>
+    rpc(
+      "record_payment",
+      {
+        p_customer_id: customerId,
+        p_amount: amount,
+        p_method: method,
+        p_load_id: loadId,
+      },
+      token,
+    );
+
+  const otherProduct = await newProduct("Other product");
+
+  // ── loads: each locked column is refused, one by one ─────────────────────
+
+  const locked = [
+    ["product_id", otherProduct.id],
+    ["rate", 999],
+    ["unit", "tonnes"],
+    ["payment_status", "paid"],
+    ["paid_amount", 1],
+    ["payment_method", "upi"],
+  ];
+  for (const [column, value] of locked) {
+    await t(`a direct PATCH of loads.${column} is refused`, async () => {
+      const load = await newLoad(aToken, a);
+      const before = await stored(load.id);
+      denied(
+        await patch("loads", aToken, load.id, { [column]: value }),
+        `${column} is frozen after creation`,
+      );
+      eq(await stored(load.id), before, "the row is exactly as it was");
+    });
+  }
+
+  await t("the same refusals hold for a reader, another quarry and anon", async () => {
+    const load = await newLoad(aToken, a);
+    const before = await stored(load.id);
+    for (const [column, value] of locked) {
+      for (const [who, token] of [
+        ["reader", readerToken],
+        ["another quarry", bToken],
+        ["anon", ANON_KEY],
+      ]) {
+        const res = await patch("loads", token, load.id, { [column]: value });
+        assert(
+          res.status >= 400,
+          `${who} PATCH of ${column} must fail: ${res.status} ${res.raw}`,
+        );
+      }
+    }
+    eq(await stored(load.id), before, "nothing changed");
+  });
+
+  await t("an older app build that sends the full edit shape is refused as a whole", async () => {
+    const load = await newLoad(aToken, a);
+    const before = await stored(load.id);
+    const res = await patch("loads", aToken, load.id, {
+      customer_id: before.customer_id,
+      truck_id: before.truck_id,
+      product_id: before.product_id,
+      driver_name: "Sunil",
+      driver_phone: "",
+      quantity: 12,
+      unit: before.unit,
+      rate: Number(before.rate),
+      total_amount: 1200,
+      payment_status: before.payment_status,
+      payment_method: before.payment_method,
+      paid_amount: Number(before.paid_amount),
+      notes: "edited",
+      loaded_at: before.loaded_at,
+    });
+    denied(res, "a body naming a locked column is refused, editable ones too");
+    eq(await stored(load.id), before, "even the editable columns were not applied");
+  });
+
+  await t("the columns that were already frozen still are", async () => {
+    const load = await newLoad(aToken, a);
+    const before = await stored(load.id);
+    for (const [column, value] of [
+      ["product_name", "Forged"],
+      ["challan_number", "LQ-0000-0000"],
+      ["quarry_id", fx.quarries.b.id],
+      ["created_at", "2001-01-01T00:00:00Z"],
+      ["id", randomUUID()],
+      ["deleted_at", "2026-01-01T00:00:00Z"],
+      ["deleted_by", fx.users.aSuper.id],
+    ]) {
+      denied(
+        await patch("loads", aToken, load.id, { [column]: value }),
+        `${column} is frozen`,
+      );
+    }
+    eq(await stored(load.id), before, "the row is exactly as it was");
+  });
+
+  // ── loads: the editable columns still work ───────────────────────────────
+
+  await t("all eight editable columns can still be changed in one edit", async () => {
+    const customer2 = await newCustomer("Moved to");
+    const load = await newLoad(aToken, a);
+    const before = await stored(load.id);
+    const res = await patch("loads", aToken, load.id, {
+      customer_id: customer2.id,
+      truck_id: before.truck_id,
+      driver_name: "Sunil",
+      driver_phone: "9000000000",
+      quantity: 12.5,
+      total_amount: 1250,
+      notes: "edited",
+      loaded_at: "2026-04-02T07:00:00.000000Z",
+    });
+    eq(res.status, 200, `edit refused: ${res.raw}`);
+    const row = await stored(load.id);
+    eq(row.customer_id, customer2.id, "customer");
+    eq(row.driver_name, "Sunil", "driver");
+    eq(row.driver_phone, "9000000000", "phone");
+    close(row.quantity, 12.5, "quantity");
+    close(row.total_amount, 1250, "total");
+    eq(row.notes, "edited", "notes");
+    eq(Date.parse(row.loaded_at), Date.parse("2026-04-02T07:00:00Z"), "date");
+    eq(
+      [row.product_id, row.product_name, row.rate, row.unit, row.challan_number],
+      [before.product_id, before.product_name, before.rate, before.unit, before.challan_number],
+      "product, name, rate, unit and challan are untouched",
+    );
+  });
+
+  await t("an edit of the total still re-derives the status, as before the lock", async () => {
+    const customer = await newCustomer("Edit flips");
+    const load = await newLoad(aToken, { ...a, customer }, {
+      p_payment_status: "paid",
+      p_payment_method: "upi",
+      p_paid_amount: 1000,
+    });
+    eq(load.payment_status, "paid", "paid at loading");
+    const res = await patch("loads", aToken, load.id, {
+      quantity: 15,
+      total_amount: 1500,
+    });
+    eq(res.status, 200, `edit refused: ${res.raw}`);
+    const row = await stored(load.id);
+    eq([row.payment_status, Number(row.paid_amount)], ["partial", 1000], "partial");
+    await patch("loads", aToken, load.id, { total_amount: 1000 });
+    eq((await stored(load.id)).payment_status, "paid", "and paid again");
+  });
+
+  // ── the writers that reach the locked columns still work ─────────────────
+
+  await t("create_load: collected money, a pinned unit and a corrected status all still work", async () => {
+    const customer = await newCustomer("Create");
+    const partial = await newLoad(aToken, { ...a, customer }, {
+      p_payment_status: "partial",
+      p_payment_method: "upi",
+      p_paid_amount: 250,
+      p_unit: "cubicFeet",
+      p_rate: 40,
+      p_total_amount: 1000,
+    });
+    eq(partial.payment_status, "partial", "partial");
+    close(partial.paid_amount, 250, "paid amount");
+    eq(partial.unit, "cubicFeet", "unit pinned at creation");
+    close(partial.rate, 40, "rate set at creation");
+    eq(partial.product_name, a.product.name, "named");
+
+    const corrected = await newLoad(aToken, { ...a, customer }, {
+      p_payment_status: "paid",
+      p_paid_amount: 0,
+    });
+    eq(corrected.payment_status, "credit", "'paid' with nothing collected is corrected");
+  });
+
+  await t("record_payment, soft_delete_payment and restore_payment still move the status", async () => {
+    const customer = await newCustomer("Payments");
+    const load = await newLoad(aToken, { ...a, customer });
+
+    const p1 = await pay(aToken, customer.id, load.id, 300, "upi");
+    assert(p1.status < 300, `record_payment failed: ${p1.raw}`);
+    let row = await stored(load.id);
+    eq([row.payment_status, Number(row.paid_amount)], ["partial", 300], "partial");
+
+    const p2 = await pay(aToken, customer.id, load.id, 700, "cash");
+    assert(p2.status < 300, `record_payment failed: ${p2.raw}`);
+    row = await stored(load.id);
+    eq([row.payment_status, Number(row.paid_amount)], ["paid", 1000], "paid");
+
+    const del = await rpc("soft_delete_payment", { p_id: p2.row.id }, aToken);
+    assert(del.status < 300, `soft_delete_payment failed: ${del.raw}`);
+    row = await stored(load.id);
+    eq([row.payment_status, Number(row.paid_amount)], ["partial", 300], "back to partial");
+
+    const back = await rpc("restore_payment", { p_id: p2.row.id }, aToken);
+    assert(back.status < 300, `restore_payment failed: ${back.raw}`);
+    row = await stored(load.id);
+    eq([row.payment_status, Number(row.paid_amount)], ["paid", 1000], "paid again");
+  });
+
+  await t("soft_delete_load and restore_load still retire and bring back the payments and status", async () => {
+    const customer = await newCustomer("Load restore");
+    const load = await newLoad(aToken, { ...a, customer }, {
+      p_payment_status: "paid",
+      p_payment_method: "cash",
+      p_paid_amount: 1000,
+    });
+    const del = await rpc("soft_delete_load", { p_id: load.id }, aToken);
+    assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
+    const live = await sql(`/payments?load_id=eq.${load.id}&deleted_at=is.null&select=id`);
+    eq(live, [], "its payments are retired with it");
+
+    const back = await rpc("restore_load", { p_id: load.id }, aToken);
+    assert(back.status < 300, `restore_load failed: ${back.raw}`);
+    const row = await stored(load.id);
+    eq([row.payment_status, Number(row.paid_amount)], ["paid", 1000], "reconciled on restore");
+    eq(row.deleted_at, null, "live again");
+  });
+
+  // ── payments: nothing can be edited in place ─────────────────────────────
+
+  await t("a direct PATCH of any payments column is refused, and the payment is unchanged", async () => {
+    const customer = await newCustomer("Payment edit");
+    const customer2 = await newCustomer("Payment edit other");
+    const load = await newLoad(aToken, { ...a, customer });
+    const p = await pay(aToken, customer.id, load.id, 400, "upi");
+    assert(p.status < 300, `record_payment failed: ${p.raw}`);
+    const before = await storedPayment(p.row.id);
+
+    for (const [column, value] of [
+      ["amount", 1],
+      ["load_id", null],
+      ["customer_id", customer2.id],
+      ["method", "cash"],
+      ["reference", "forged"],
+      ["notes", "forged"],
+      ["paid_at", "2001-01-01T00:00:00Z"],
+      ["deleted_at", "2026-01-01T00:00:00Z"],
+      ["deleted_by", fx.users.aSuper.id],
+      ["quarry_id", fx.quarries.b.id],
+      ["created_at", "2001-01-01T00:00:00Z"],
+    ]) {
+      denied(
+        await patch("payments", aToken, p.row.id, { [column]: value }),
+        `payments.${column} must not be editable`,
+      );
+    }
+    eq(await storedPayment(p.row.id), before, "the payment is exactly as it was");
+    const row = await stored(load.id);
+    eq([row.payment_status, Number(row.paid_amount)], ["partial", 400], "and so is its load");
+  });
+
+  await t("a reader, another quarry and anon cannot PATCH a payment either", async () => {
+    const customer = await newCustomer("Payment edit others");
+    const load = await newLoad(aToken, { ...a, customer });
+    const p = await pay(aToken, customer.id, load.id, 100);
+    assert(p.status < 300, `record_payment failed: ${p.raw}`);
+    const before = await storedPayment(p.row.id);
+    for (const [who, token] of [
+      ["reader", readerToken],
+      ["another quarry", bToken],
+      ["anon", ANON_KEY],
+    ]) {
+      const res = await patch("payments", token, p.row.id, { amount: 1 });
+      assert(res.status >= 400, `${who} must be refused: ${res.status} ${res.raw}`);
+    }
+    eq(await storedPayment(p.row.id), before, "nothing changed");
+  });
+
+  await t("payments can still be read, listed and counted", async () => {
+    const customer = await newCustomer("Payment read");
+    const load = await newLoad(aToken, { ...a, customer });
+    await pay(aToken, customer.id, load.id, 100);
+    const res = await rest(
+      `/payments?customer_id=eq.${customer.id}&select=*&order=paid_at.desc,id.desc`,
+      { token: aToken },
+    );
+    eq(res.status, 200, `read failed: ${res.raw}`);
+    eq(res.body.length, 1, "one payment");
+    const summary = await rpc("payments_summary", { p_customer_id: customer.id }, aToken);
+    eq(summary.status, 200, `payments_summary failed: ${summary.raw}`);
+  });
+
+  // ── who is refused stays the same ────────────────────────────────────────
+
+  await t("a read-only user is still refused every write", async () => {
+    const customer = await newCustomer("Reader");
+    const load = await newLoad(aToken, { ...a, customer });
+    const before = await stored(load.id);
+    denied(
+      await rpc("record_payment", { p_customer_id: customer.id, p_amount: 100, p_load_id: load.id }, readerToken),
+      "record_payment",
+    );
+    assert(
+      (await rpc("create_load", {
+        p_customer_id: customer.id, p_truck_id: a.truck.id, p_product_id: a.product.id,
+        p_quantity: 1, p_rate: 1, p_total_amount: 1,
+      }, readerToken)).status >= 400,
+      "create_load must be refused",
+    );
+    const edit = await patch("loads", readerToken, load.id, { total_amount: 1 });
+    assert(
+      edit.status >= 400 || (Array.isArray(edit.body) && edit.body.length === 0),
+      `edit appeared to succeed: ${edit.status} ${edit.raw}`,
+    );
+    eq(await stored(load.id), before, "nothing changed");
+  });
+
+  await t("another quarry is still refused: no payment, no edit, no restore", async () => {
+    const customer = await newCustomer("Other quarry");
+    const load = await newLoad(aToken, { ...a, customer }, {
+      p_payment_status: "paid",
+      p_paid_amount: 1000,
+    });
+    const before = await stored(load.id);
+
+    const payRes = await pay(bToken, b.customer.id, load.id, 100);
+    assert(payRes.status >= 400, `payment against another quarry's load: ${payRes.status} ${payRes.raw}`);
+
+    const edit = await patch("loads", bToken, load.id, { total_amount: 1 });
+    eq(edit.body ?? [], [], "an edit matches no row");
+
+    const del = await rpc("soft_delete_load", { p_id: load.id }, bToken);
+    assert(del.status >= 400, `soft_delete_load across quarries: ${del.status} ${del.raw}`);
+
+    eq(await stored(load.id), before, "the load is exactly as it was");
+    eq(
+      (await sql(`/payments?load_id=eq.${load.id}&select=id`)).length,
+      1,
+      "and has only its own payment",
+    );
+  });
+}
+
 async function main() {
   console.log(`# target ${URL_BASE}`);
   await setUp();
@@ -7570,6 +7982,7 @@ async function main() {
   await testLoadRowWrites();
   await testPaymentWrites();
   await testBatchHIntegrity();
+  await testLockedColumns();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);

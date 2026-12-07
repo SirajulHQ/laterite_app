@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(54);
+select plan(57);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -190,15 +190,46 @@ select is(
   'deleted_at, deleted_by, quarry_id, created_at and id are not updatable by authenticated'
 );
 
+-- Everything on a load that is fixed once it exists: the number (0006), the
+-- product, its name, the frozen price and unit, and the payment snapshot that
+-- only sync_load_payment_state may write (0027, 0029, 0031).
 select is(
   (select count(*)::int from information_schema.column_privileges
    where table_schema = 'public'
      and table_name = 'loads'
      and grantee = 'authenticated'
      and privilege_type = 'UPDATE'
-     and column_name = 'challan_number'),
+     and column_name in (
+       'challan_number', 'product_id', 'product_name', 'rate', 'unit',
+       'payment_status', 'paid_amount', 'payment_method')),
   0,
-  'loads.challan_number is frozen after assignment'
+  'loads: challan_number, product_id, product_name, rate, unit, payment_status, paid_amount and payment_method are frozen'
+);
+
+-- The full list, so a column added to the grant later fails here rather than
+-- passing unnoticed. These are exactly the columns the edit form sends.
+select set_eq(
+  $$select column_name::text from information_schema.column_privileges
+    where table_schema = 'public'
+      and table_name = 'loads'
+      and grantee = 'authenticated'
+      and privilege_type = 'UPDATE'$$,
+  array['customer_id', 'truck_id', 'driver_name', 'driver_phone',
+        'quantity', 'total_amount', 'notes', 'loaded_at'],
+  'authenticated can UPDATE exactly the eight editable columns of loads'
+);
+
+-- Money received is recorded and retired only through the RPCs (0031).
+select ok(
+  not has_table_privilege('authenticated', 'public.payments', 'UPDATE')
+  and not has_any_column_privilege('authenticated', 'public.payments', 'UPDATE'),
+  'authenticated has no UPDATE on payments, at table or column level'
+);
+
+select ok(
+  not has_any_column_privilege('anon', 'public.payments', 'UPDATE')
+  and not has_any_column_privilege('anon', 'public.loads', 'UPDATE'),
+  'anon has no UPDATE on payments or loads'
 );
 
 

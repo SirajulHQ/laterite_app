@@ -8,9 +8,9 @@
 -- transaction (rolled back at the end, so nothing is left behind). The HTTP
 -- end of the same behaviour is in scripts/test-security.mjs.
 --
--- Part 3 repeats the payment flows with UPDATE on the five columns 0031 will
--- lock revoked from `authenticated`, so the next migration is known to be safe
--- before it exists.
+-- Part 3 states the 0031 lock (UPDATE revoked on the six locked loads columns
+-- and on payments) and repeats the payment flows under it. Because 0031 is a
+-- real migration, the whole file runs under the lock.
 -- ============================================================================
 
 begin;
@@ -18,7 +18,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(73);
+select plan(78);
 
 
 -- ── Fixtures (as postgres) ──────────────────────────────────────────────────
@@ -719,25 +719,41 @@ reset role;
 
 
 -- ============================================================================
--- Part 3 — the same flows with the 0031 lock already in place
+-- Part 3 — the 0031 lock, as the migration really left it
 -- ----------------------------------------------------------------------------
--- 0031 will revoke UPDATE on these five columns. Doing it here, inside the
--- transaction, shows that nothing 0029 was meant to protect depends on them.
+-- Nothing here changes a grant: 0031 has already revoked UPDATE on the six
+-- locked loads columns and on payments, and the whole file above ran under it
+-- too. This part states it outright, and repeats the payment flows to show
+-- that nothing 0029 was meant to protect depends on the revoked grants. (The
+-- catalog assertion of the exact grant list is in 01_structure.sql.)
 -- ============================================================================
-revoke update (payment_status, paid_amount, payment_method, rate, unit)
-  on public.loads from authenticated;
-
-select is(
-  (select count(*)::int from information_schema.column_privileges
-   where table_schema = 'public' and table_name = 'loads'
-     and grantee = 'authenticated' and privilege_type = 'UPDATE'
-     and column_name in ('payment_status', 'paid_amount', 'payment_method', 'rate', 'unit')),
-  0,
-  'with the lock applied, authenticated holds UPDATE on none of the five columns'
-);
-
 select public.zz_login('aaaaaaaa-0000-0000-0000-0000000000a1');
 set local role authenticated;
+
+select throws_ok(
+  $$update public.loads set product_id = 'aaaaaaaa-0000-0000-0000-0000000000c2'
+    where id = (select v from ids where k = 'L5')$$,
+  '42501', null,
+  'a direct edit of product_id is refused'
+);
+
+select throws_ok(
+  $$update public.loads set rate = 1 where id = (select v from ids where k = 'L5')$$,
+  '42501', null,
+  'a direct edit of rate is refused'
+);
+
+select throws_ok(
+  $$update public.loads set unit = 'tonnes' where id = (select v from ids where k = 'L5')$$,
+  '42501', null,
+  'a direct edit of unit is refused'
+);
+
+select throws_ok(
+  $$update public.loads set payment_status = 'credit' where id = (select v from ids where k = 'L5')$$,
+  '42501', null,
+  'a direct edit of payment_status is refused'
+);
 
 select throws_ok(
   $$update public.loads set paid_amount = 1 where id = (select v from ids where k = 'L5')$$,
@@ -746,9 +762,21 @@ select throws_ok(
 );
 
 select throws_ok(
-  $$update public.loads set rate = 1 where id = (select v from ids where k = 'L5')$$,
+  $$update public.loads set payment_method = 'upi' where id = (select v from ids where k = 'L5')$$,
   '42501', null,
-  'a direct edit of rate is refused'
+  'a direct edit of payment_method is refused'
+);
+
+select throws_ok(
+  $$update public.payments set amount = 1 where id = (select v from ids where k = 'P1')$$,
+  '42501', null,
+  'a direct edit of a payment''s amount is refused'
+);
+
+select throws_ok(
+  $$update public.payments set load_id = null where id = (select v from ids where k = 'P1')$$,
+  '42501', null,
+  'a direct edit of a payment''s load link is refused'
 );
 
 insert into ids
