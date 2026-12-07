@@ -7954,6 +7954,332 @@ async function testLockedColumns() {
   });
 }
 
+// ── 26. The server owns a Padhaar amount (0032) ─────────────────────────────
+//
+// For a padhaar expense with a quantity and a rate, the server stores
+// amount = round(quantity * rate, 2), whatever the client sent, and returns that
+// stored row. Every request below is the real API, shaped like the app's
+// insertExpense / updateExpense. The pgTAP file 03_padhaar_amount.sql holds the
+// catalog checks and the CHECK constraint on its own.
+
+async function testPadhaarAmountRule() {
+  group("0032: the server computes a Padhaar amount, whatever the client sends");
+
+  const QA = fx.quarries.a.id;
+  const QB = fx.quarries.b.id;
+  const aToken = fx.tokens.aSuper;
+  const bToken = fx.tokens.bSuper;
+  const readerToken = fx.tokens.aReader;
+  const SINGLE = "application/vnd.pgrst.object+json";
+  const MARK = `padhaar-rule-${TAG}`;
+
+  function insertShape(id, over = {}) {
+    return {
+      id,
+      quarry_id: QA,
+      category: "padhaar",
+      title: MARK,
+      amount: 0,
+      hours: 0,
+      hourly_rate: 0,
+      notes: "",
+      bill_image_path: "",
+      spent_at: "2026-04-02T05:15:00.000000Z",
+      labour_id: null,
+      ot_hours: 0,
+      quantity: null,
+      rate: null,
+      ...over,
+    };
+  }
+
+  const appInsert = (token, row) =>
+    rest("/expenses", {
+      token,
+      method: "POST",
+      prefer: "return=representation",
+      accept: SINGLE,
+      body: row,
+    });
+
+  const appUpdate = (token, id, payload) =>
+    rest(`/expenses?id=eq.${id}`, {
+      token,
+      method: "PATCH",
+      prefer: "return=representation",
+      body: payload,
+    });
+
+  const stored = async (id) =>
+    (await sql(`/expenses?id=eq.${id}&select=*`))[0] ?? null;
+
+  /** Inserts a padhaar and returns its id, after checking it was stored. */
+  async function makePadhaar(over = {}) {
+    const id = randomUUID();
+    const res = await appInsert(aToken, insertShape(id, over));
+    assert(res.status === 201, `insert failed: ${res.status} ${res.raw}`);
+    return { id, res };
+  }
+
+  async function auditCount(id) {
+    const res = await rest(`/audit_log?record_id=eq.${id}&select=id`, {
+      token: aToken,
+    });
+    eq(res.status, 200, `audit read failed: ${res.raw}`);
+    return (res.body ?? []).length;
+  }
+
+  // ── insert: what is stored, and what the client reads back ───────────────
+
+  await t("2.5 x 10.55 = 26.375 is stored as 26.38, and the insert answers with it", async () => {
+    const { id, res } = await makePadhaar({
+      amount: 1, // a wrong client amount
+      quantity: 2.5,
+      rate: 10.55,
+    });
+    close(res.body.amount, 26.38, "the row the insert returns", 0.0001);
+    close((await stored(id)).amount, 26.38, "the stored row", 0.0001);
+  });
+
+  await t("0.009 x 15 = 0.135 (0.13499999999999998 in float) is stored as 0.14", async () => {
+    const { id, res } = await makePadhaar({
+      amount: 0.13, // what a raw float round gives
+      quantity: 0.009,
+      rate: 15,
+    });
+    close(res.body.amount, 0.14, "returned", 0.0001);
+    close((await stored(id)).amount, 0.14, "stored", 0.0001);
+  });
+
+  await t("3.3333 x 3 = 9.9999 is stored as 10.00", async () => {
+    const { id } = await makePadhaar({ amount: 9.99, quantity: 3.3333, rate: 3 });
+    close((await stored(id)).amount, 10, "stored", 0.0001);
+  });
+
+  await t("a correct amount, and a large one, are stored exactly", async () => {
+    const small = await makePadhaar({ amount: 1000, quantity: 5, rate: 200 });
+    close((await stored(small.id)).amount, 1000, "5 x 200", 0.0001);
+    const big = await makePadhaar({ amount: 5, quantity: 1234.5678, rate: 99.99 });
+    close((await stored(big.id)).amount, 123444.43, "1234.5678 x 99.99", 0.0001);
+  });
+
+  await t("an amount the app's old float arithmetic would have sent is corrected", async () => {
+    // 2.5 x 10.55 as a float, rounded down by toStringAsFixed-style code.
+    const { id } = await makePadhaar({ amount: 26.37, quantity: 2.5, rate: 10.55 });
+    close((await stored(id)).amount, 26.38, "stored", 0.0001);
+  });
+
+  // ── update: the app's update shape ───────────────────────────────────────
+
+  await t("an update that changes the quantity or the rate recomputes the amount", async () => {
+    const { id } = await makePadhaar({ amount: 26.38, quantity: 2.5, rate: 10.55 });
+
+    let res = await appUpdate(aToken, id, { quantity: 4 });
+    eq(res.status, 200, `update refused: ${res.raw}`);
+    close(res.body[0].amount, 42.2, "returned after a quantity change", 0.0001);
+    close((await stored(id)).amount, 42.2, "stored", 0.0001);
+
+    res = await appUpdate(aToken, id, { rate: 20 });
+    close(res.body[0].amount, 80, "returned after a rate change", 0.0001);
+    close((await stored(id)).amount, 80, "stored", 0.0001);
+  });
+
+  await t("an update that writes a wrong amount is put back", async () => {
+    const { id } = await makePadhaar({ amount: 80, quantity: 4, rate: 20 });
+    const res = await appUpdate(aToken, id, { amount: 5 });
+    eq(res.status, 200, `update refused: ${res.raw}`);
+    close(res.body[0].amount, 80, "returned", 0.0001);
+    close((await stored(id)).amount, 80, "stored", 0.0001);
+  });
+
+  await t("the whole app update body, with a stale amount, stores the right one", async () => {
+    const { id } = await makePadhaar({ amount: 80, quantity: 4, rate: 20 });
+    // Quantity changed, amount left as it was: an old build, or a stale form.
+    const res = await appUpdate(aToken, id, {
+      category: "padhaar",
+      title: MARK,
+      amount: 80,
+      hours: 0,
+      hourly_rate: 0,
+      notes: "edited",
+      bill_image_path: "",
+      spent_at: "2026-04-02T05:15:00.000000Z",
+      labour_id: null,
+      ot_hours: 0,
+      quantity: 6,
+      rate: 20,
+    });
+    eq(res.status, 200, `update refused: ${res.raw}`);
+    close((await stored(id)).amount, 120, "6 x 20", 0.0001);
+  });
+
+  // ── other categories are untouched ───────────────────────────────────────
+
+  await t("fuel, tipper and plain expenses keep the amount they were given", async () => {
+    const fuel = await makePadhaar({
+      category: "fuel",
+      amount: 500,
+      quantity: 3,
+      rate: 7, // present, but not a padhaar: no 3 x 7
+    });
+    close((await stored(fuel.id)).amount, 500, "fuel with a quantity and rate", 0.0001);
+
+    const tipper = await makePadhaar({
+      category: "tipper",
+      amount: 200,
+      hours: 2,
+      hourly_rate: 100,
+    });
+    close((await stored(tipper.id)).amount, 200, "tipper", 0.0001);
+
+    const res = await appUpdate(aToken, fuel.id, { amount: 777 });
+    close((await stored(fuel.id)).amount, 777, "a fuel amount can still be edited", 0.0001);
+    eq(res.status, 200, "update ok");
+  });
+
+  await t("switching category keeps each side's own amount", async () => {
+    const { id } = await makePadhaar({ amount: 20, quantity: 2, rate: 10 });
+
+    await appUpdate(aToken, id, {
+      category: "fuel",
+      quantity: null,
+      rate: null,
+      amount: 150,
+    });
+    close((await stored(id)).amount, 150, "padhaar -> fuel keeps 150", 0.0001);
+
+    await appUpdate(aToken, id, {
+      category: "padhaar",
+      quantity: 3,
+      rate: 5,
+      amount: 1,
+    });
+    close((await stored(id)).amount, 15, "fuel -> padhaar takes 3 x 5", 0.0001);
+  });
+
+  // ── without a quantity or a rate: as 0018 left it ────────────────────────
+
+  await t("a padhaar without a quantity, or without a rate, keeps its amount", async () => {
+    const neither = await makePadhaar({ amount: 123 });
+    close((await stored(neither.id)).amount, 123, "neither", 0.0001);
+
+    const noRate = await makePadhaar({ amount: 77, quantity: 2 });
+    close((await stored(noRate.id)).amount, 77, "quantity only", 0.0001);
+
+    const noQty = await makePadhaar({ amount: 55, rate: 11 });
+    close((await stored(noQty.id)).amount, 55, "rate only", 0.0001);
+
+    await appUpdate(aToken, noRate.id, { rate: 10 });
+    close((await stored(noRate.id)).amount, 20, "once both are there, the rule applies", 0.0001);
+  });
+
+  await t("a zero quantity or rate is still refused by 0018", async () => {
+    for (const over of [
+      { quantity: 0, rate: 10 },
+      { quantity: 2, rate: 0 },
+    ]) {
+      const res = await appInsert(aToken, insertShape(randomUUID(), { amount: 0, ...over }));
+      assert(res.status === 400 || res.status === 409, `must be refused: ${res.status} ${res.raw}`);
+      eq(res.body?.code, "23514", "a check violation");
+    }
+  });
+
+  // ── audit ────────────────────────────────────────────────────────────────
+
+  await t("audit: a no-op, a netted wrong amount and a repeat of the right one write nothing; a real change writes one", async () => {
+    const { id } = await makePadhaar({ amount: 80, quantity: 4, rate: 20 });
+    const start = await auditCount(id);
+    eq(start, 1, "the insert is the only entry");
+
+    await appUpdate(aToken, id, { title: MARK });
+    eq(await auditCount(id), start, "an update that changes nothing");
+
+    await appUpdate(aToken, id, { amount: 1 });
+    eq(await auditCount(id), start, "a wrong amount the server puts back");
+
+    await appUpdate(aToken, id, { amount: 80 });
+    eq(await auditCount(id), start, "the right amount sent again");
+
+    await appUpdate(aToken, id, { notes: "a real change" });
+    eq(await auditCount(id), start + 1, "a real change: one entry");
+  });
+
+  // ── what reads the amount ────────────────────────────────────────────────
+
+  await t("totals use the server's amount, not the client's", async () => {
+    const tag = `${MARK}-sum`;
+    // Two rows with deliberately wrong client amounts.
+    await makePadhaar({ title: tag, amount: 1, quantity: 2.5, rate: 10.55 }); // 26.38
+    await makePadhaar({ title: tag, amount: 999999, quantity: 0.009, rate: 15 }); // 0.14
+
+    const res = await http("/rest/v1/rpc/expenses_summary", {
+      method: "POST",
+      token: aToken,
+      body: { p_category: "padhaar", p_search: tag },
+    });
+    eq(res.status, 200, `summary failed: ${res.raw}`);
+    const row = Array.isArray(res.body) ? res.body[0] : res.body;
+    eq(Number(row.total_count), 2, "two rows");
+    close(row.total_amount, 26.52, "26.38 + 0.14", 0.0001);
+  });
+
+  await t("the salary mirror still follows a salary expense", async () => {
+    const { id } = await makePadhaar({
+      category: "salary",
+      title: "Mirror check",
+      amount: 12000,
+      labour_id: fx.data.a.labour.id,
+    });
+    const mirror = await sql(`/salary_payments?id=eq.${id}&select=amount,deleted_at`);
+    eq(mirror.length, 1, "the mirror exists");
+    close(mirror[0].amount, 12000, "same amount", 0.0001);
+
+    await appUpdate(aToken, id, { amount: 13000 });
+    close(
+      (await sql(`/salary_payments?id=eq.${id}&select=amount`))[0].amount,
+      13000,
+      "and follows an edit",
+      0.0001,
+    );
+  });
+
+  await t("soft delete and restore leave a padhaar amount alone", async () => {
+    const { id } = await makePadhaar({ amount: 1000, quantity: 5, rate: 200 });
+    const del = await rpc("soft_delete_expense", { p_id: id }, aToken);
+    assert(del.status < 300, `soft_delete_expense failed: ${del.raw}`);
+    const gone = await stored(id);
+    assert(gone.deleted_at, "deleted");
+    close(gone.amount, 1000, "amount unchanged", 0.0001);
+
+    const back = await rpc("restore_expense", { p_id: id }, aToken);
+    assert(back.status < 300, `restore_expense failed: ${back.raw}`);
+    const live = await stored(id);
+    eq(live.deleted_at, null, "live again");
+    close(live.amount, 1000, "amount unchanged", 0.0001);
+  });
+
+  // ── who is refused stays the same ────────────────────────────────────────
+
+  await t("a read-only user cannot write a padhaar, and another quarry cannot touch it", async () => {
+    const id = randomUUID();
+    denied(
+      await appInsert(readerToken, insertShape(id, { amount: 1, quantity: 2, rate: 3 })),
+      "read-only insert",
+    );
+    eq(await stored(id), null, "nothing was written");
+
+    const { id: mine } = await makePadhaar({ amount: 20, quantity: 2, rate: 10 });
+    const asB = await appUpdate(bToken, mine, { quantity: 99 });
+    eq(asB.body ?? [], [], "another quarry matches no row");
+    close((await stored(mine)).amount, 20, "unchanged", 0.0001);
+
+    denied(
+      await appInsert(aToken, insertShape(randomUUID(), { quarry_id: QB, quantity: 2, rate: 3 })),
+      "an insert stamped with another quarry",
+    );
+  });
+}
+
 async function main() {
   console.log(`# target ${URL_BASE}`);
   await setUp();
@@ -7983,6 +8309,7 @@ async function main() {
   await testPaymentWrites();
   await testBatchHIntegrity();
   await testLockedColumns();
+  await testPadhaarAmountRule();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);
