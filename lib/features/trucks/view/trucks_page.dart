@@ -6,15 +6,17 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/list_filter_bar.dart';
 import '../model/truck.dart';
 import '../model/truck_stats.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_controller.dart';
 import '../../loading/controller/repository_provider.dart';
 import 'truck_detail_page.dart';
+import 'truck_filters.dart';
 import 'truck_form_page.dart';
 
-/// Reusable truck & driver records.
+/// Reusable truck & driver records, with search and a load filter.
 class TrucksPage extends StatefulWidget {
   const TrucksPage({super.key});
 
@@ -25,7 +27,10 @@ class TrucksPage extends StatefulWidget {
 class _TrucksPageState extends State<TrucksPage> {
   static const _repoChangeWindow = Duration(seconds: 1);
 
+  final _search = TextEditingController();
   String _query = '';
+  TruckFilter _filter = TruckFilter.all;
+
   List<TruckStats>? _stats;
   bool _statsFailed = false;
   int _statsSeq = 0;
@@ -58,6 +63,7 @@ class _TrucksPageState extends State<TrucksPage> {
   void dispose() {
     _reloadOnChange.dispose();
     _repository?.removeListener(_onRepositoryChanged);
+    _search.dispose();
     super.dispose();
   }
 
@@ -102,20 +108,32 @@ class _TrucksPageState extends State<TrucksPage> {
     return _statsFailed ? '— loads' : '… loads';
   }
 
+  void _clearFilters() {
+    _search.clear();
+    setState(() {
+      _query = '';
+      _filter = TruckFilter.all;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
     final canWrite = Permissions.of(context).canWrite;
-    final q = _query.trim().toLowerCase();
-    final trucks = repo.trucks.where((t) {
-      if (q.isEmpty) return true;
-      return t.number.toLowerCase().contains(q) ||
-          t.driverName.toLowerCase().contains(q);
-    }).toList()..sort((a, b) => a.number.compareTo(b.number));
+    final all = repo.trucks;
+    final stats = _stats;
+    final trucks = TruckFilters.apply(
+      trucks: all,
+      stats: stats,
+      query: _query,
+      filter: _filter,
+    );
+
+    final statsTip = _statsFailed ? 'Stats unavailable' : 'Stats loading';
 
     return Scaffold(
       appBar: AppBar(title: const Text('Trucks & Drivers')),
-      floatingActionButton: (!canWrite || repo.trucks.isEmpty)
+      floatingActionButton: (!canWrite || all.isEmpty)
           ? null
           : FloatingActionButton.extended(
               heroTag: 'fab_add_truck',
@@ -128,26 +146,39 @@ class _TrucksPageState extends State<TrucksPage> {
             ),
       body: Column(
         children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              (Dimensions.width10 * 1.6),
-              (Dimensions.height10 * 0.8),
-              (Dimensions.width10 * 1.6),
-              (Dimensions.height10 * 0.8),
+          if (all.isNotEmpty)
+            ListFilterBar<TruckFilter>(
+              searchHint: 'Search number, driver, phone or owner',
+              query: _query,
+              searchController: _search,
+              onSearchChanged: (v) => setState(() => _query = v),
+              options: [
+                const FilterOption(value: TruckFilter.all, label: 'All'),
+                FilterOption(
+                  value: TruckFilter.withLoads,
+                  label: 'With loads',
+                  enabled: stats != null,
+                  disabledTooltip: statsTip,
+                ),
+                FilterOption(
+                  value: TruckFilter.noLoads,
+                  label: 'No loads',
+                  enabled: stats != null,
+                  disabledTooltip: statsTip,
+                ),
+              ],
+              selected: _filter,
+              allValue: TruckFilter.all,
+              onSelected: (v) => setState(() => _filter = v),
+              onClear: _clearFilters,
+              shownCount: trucks.length,
+              totalCount: all.length,
             ),
-            child: TextField(
-              decoration: const InputDecoration(
-                hintText: 'Search truck number or driver',
-                prefixIcon: Icon(Icons.search),
-              ),
-              onChanged: (v) => setState(() => _query = v),
-            ),
-          ),
           Expanded(
-            child: trucks.isEmpty
-                ? RefreshIndicator(
-                    onRefresh: _refresh,
-                    child: ListView(
+            child: RefreshIndicator(
+              onRefresh: _refresh,
+              child: all.isEmpty
+                  ? ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
                         EmptyState(
@@ -170,11 +201,22 @@ class _TrucksPageState extends State<TrucksPage> {
                               : null,
                         ),
                       ],
-                    ),
-                  )
-                : RefreshIndicator(
-                    onRefresh: _refresh,
-                    child: ListView.separated(
+                    )
+                  : trucks.isEmpty
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        NoMatchesState(
+                          message: TruckFilters.noMatchesMessage(
+                            _query,
+                            _filter,
+                          ),
+                          onClear: _clearFilters,
+                        ),
+                      ],
+                    )
+                  : ListView.separated(
+                      physics: const AlwaysScrollableScrollPhysics(),
                       padding: EdgeInsets.fromLTRB(
                         (Dimensions.width10 * 1.6),
                         (Dimensions.height10 * 0.4),
@@ -189,7 +231,7 @@ class _TrucksPageState extends State<TrucksPage> {
                         loadCountLabel: _countLabel(trucks[i].id),
                       ),
                     ),
-                  ),
+            ),
           ),
         ],
       ),
