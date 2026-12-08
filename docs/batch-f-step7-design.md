@@ -137,10 +137,10 @@ Every list reader below was deleted from `QuarryRepository` (`loads`, `payments`
 
 ### Loads (7.7b)
 
-- `updateLoad(row)`: `update ... eq id ... select`, empty list throws `StateError('This load no longer exists')` (no more silent return). The body holds the columns migration 0006 lets an edit change and never `id`, `quarry_id`, `created_at` or `challan_number`.
+- `updateLoad(row)`: `update ... eq id ... select`, empty list throws `StateError('This load no longer exists')` (no more silent return). The body holds only the eight columns an edit may change (`customer_id`, `truck_id`, `driver_name`, `driver_phone`, `quantity`, `total_amount`, `notes`, `loaded_at`) and never `id`, `quarry_id`, `created_at`, `challan_number`, `product_id`, `unit`, `rate` or the payment columns. (Batch H: this was the whole 0006 grant of fourteen columns in 7.7b.) Since H.2b the repository re-reads the load by id after a successful update and returns that row, because the answer to the update can carry a payment status that a trigger changes a moment later.
 - `createLoad` returns the row from the `create_load` RPC (server-set challan number and reconciled payment status). Money collected at loading is recorded by the server in the same transaction; nothing is re-read afterwards. The challan page opened after saving still receives the created row.
 - `deleteLoad`: soft-delete RPC, the server cascades to the load's payments.
-- A direct edit does **not** re-derive `paid_amount`, `payment_status` or `payment_method`; only `create_load`, `record_payment` and the payment soft-delete do. See follow-ups.
+- A load's `paid_amount`, `payment_status` and `payment_method` are never edited directly (Batch H, migration 0031 revokes the grants). They are derived from the payments by `create_load`, `record_payment`, the payment soft-delete and restore, `restore_load` and, since 0030, by an edit of `quantity` or `total_amount`. See `docs/batch-h-integrity.md`. (In 7.7b a direct edit stored them as sent.)
 
 ### Payments (7.7c)
 
@@ -207,7 +207,7 @@ Every list reader below was deleted from `QuarryRepository` (`loads`, `payments`
 
 1. **Keyset vs Offset Paging**: Keyset for export (stable, efficient); offset for the on-screen lists and the ledger (simpler, and fine for what a person scrolls). See known limits.
 
-2. **Load Columns an Edit Can Change**: Migration 0006 grants UPDATE on `customer_id, truck_id, product_id, driver_name, driver_phone, quantity, unit, rate, total_amount, payment_status, payment_method, paid_amount, notes, loaded_at`. Frozen: `id`, `quarry_id`, `created_at`, `challan_number` and `deleted_at/deleted_by`. **`rate` and `unit` are not frozen after creation**: the edit form changes them, and "frozen at the time of sale" only means they are copied onto the row so repricing a product later does not rewrite old loads. An earlier version of this document said they were frozen server-side; that was wrong.
+2. **Load Columns an Edit Can Change**: since Batch H (migration 0031) UPDATE is granted on exactly `customer_id, truck_id, driver_name, driver_phone, quantity, total_amount, notes, loaded_at`. **`product_id`, `rate`, `unit`, `payment_status`, `paid_amount` and `payment_method` are fixed after creation**, as are `id`, `quarry_id`, `created_at`, `challan_number`, `product_name` and `deleted_at/deleted_by`; the edit form shows the fixed ones read-only. A wrong product or rate is fixed by deleting the load and entering it again. Payments cannot be updated at all. See `docs/batch-h-integrity.md` and `docs/backend.md` §5. (Until Batch H, migration 0006 granted UPDATE on `product_id`, `unit`, `rate`, `payment_status`, `payment_method` and `paid_amount` as well, so "frozen at the time of sale" only meant that rate and unit were copied onto the row; an edit could still change them.)
 
 3. **Overdue Customers**: Part of `quarry_dashboard()` (not a separate call).
 
@@ -272,10 +272,10 @@ Step 7.7 to 7.9 added no migration. All migrations preserve RLS policies, soft-d
 
 ## Follow-ups still open
 
-Not done in Step 7, none blocking:
+Not done in Step 7, none blocking. The four load and Padhaar items below were **closed in Batch H** (migrations 0027 to 0032, app steps H.1 and H.2b); see `docs/batch-h-integrity.md`. They are kept here, marked, so the history of the decision stays readable.
 
-- **Rate and unit of a load are editable after the fact.** Migration 0006 grants UPDATE on `rate` and `unit`, and the edit form lets the user change them, so an old load's price can be rewritten. If loads should be frozen at the time of sale, that needs a migration (revoke the column grants) and a form that locks those fields.
-- **The load form can set a status that does not follow the payments.** A direct edit stores `payment_status`, `paid_amount` and `payment_method` as sent and does not reconcile them with the load's payment rows, while balances are computed from `total_amount` and the payments table. A load edited to "paid" with no payment shows Paid but still owes. Options: make those fields read-only on edit and settle through payments, or reconcile on update.
-- **Padhaar `amount = quantity x rate` is not enforced.** Migration 0018 only requires `quantity` and `rate` to be positive when present; the form computes the total and the server trusts it.
-- **The product name is not frozen on loads.** Loads freeze `unit` and `rate` only; the customer ledger joins the product name from `products`, so renaming a product renames it in old ledger rows, and a soft-deleted product shows a generic "Load".
+- **DONE in Batch H: rate and unit of a load were editable after the fact.** Migration 0031 revokes UPDATE on `loads.product_id`, `rate` and `unit` from `authenticated`, and the edit form (H.1) shows them read-only. A wrong product or rate is fixed by deleting the load and entering it again.
+- **DONE in Batch H: the load form could set a status that did not follow the payments.** `payment_status`, `paid_amount` and `payment_method` can no longer be edited at all (0031); `private.sync_load_payment_state` (DEFINER since 0029) is their only writer, and an edit of `quantity` or `total_amount` re-derives them (0030). Payments are recorded through `record_payment` and cannot be updated in place.
+- **DONE in Batch H: Padhaar `amount = quantity x rate` was not enforced.** The form rounds to the column precision and computes with decimal arithmetic (H.1); migration 0032 adds a `BEFORE INSERT OR UPDATE` trigger that sets `amount = round(quantity * rate, 2)` and the check `expenses_padhaar_amount_ck`, validated in production. Padhaar rows without a quantity or a rate keep behaving as 0018 left them.
+- **DONE in Batch H: the product name was not frozen on loads.** `loads.product_name` (0027) is copied at creation and never changes; `customer_ledger()` reads it (0028) and the challan, load detail and history tiles show it (H.2b), so a rename or a soft-deleted product no longer reaches old loads and the generic "Load" is gone.
 - **Sales History**: reviewed (paged loads list with filters and search, opened by id); no follow-up needed.

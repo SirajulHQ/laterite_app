@@ -3,19 +3,23 @@
 Supabase only. No custom server. Postgres holds the data and the rules; Edge
 Functions cover the few admin actions that need the service role.
 
-|             |                                                                      |
-| ----------- | -------------------------------------------------------------------- |
-| Project ref | `txzlonfykslnpafzxomh`                                               |
-| Region      | Mumbai, `ap-south-1`                                                 |
-| URL         | `https://txzlonfykslnpafzxomh.supabase.co`                           |
+|             |                                                       |
+| ----------- | ----------------------------------------------------- |
+| Project ref | `txzlonfykslnpafzxomh`                                |
+| Region      | Mumbai, `ap-south-1`                                  |
+| URL         | `https://txzlonfykslnpafzxomh.supabase.co`            |
 | Plan        | Free today. Upgrade to Pro before real customer data. |
 
 > **Status:** phase 1 is complete — schema, access-token hook, RLS, RPCs, audit
-> log, Edge Functions, admin bootstrap, tests and these docs. 333 assertions
-> passing across two suites (54 structural, 279 behavioural; see §13). Phase 2
+> log, Edge Functions, admin bootstrap, tests and these docs. 506 assertions
+> passing across two suites (171 structural, 335 behavioural; see §13). Phase 2
 > is the Flutter auth layer. Batch F Step 7 (server-side reads, per-row writes,
 > masters-only startup) is closed; §6 and §13 describe what the app now calls,
-> and `docs/batch-f-step7-design.md` has the full design.
+> and `docs/batch-f-step7-design.md` has the full design. Batch H (data
+> integrity, migrations 0027 to 0032) is closed and live: a load's product, rate,
+> unit and payment state are fixed after creation, payments cannot be edited in
+> place, and the server owns a Padhaar total. See §3, §5 and §6, and
+> `docs/batch-h-integrity.md` for the decisions and the shipping order.
 
 ---
 
@@ -92,34 +96,40 @@ regardless of the confirmation setting.
 
 ### Migration files
 
-| File                                   | Contents                                                                 |
-| -------------------------------------- | ------------------------------------------------------------------------ |
-| `0001_foundations.sql`                 | `private` schema, `app_role` + domain enums, `touch_updated_at`          |
-| `0002_tenancy.sql`                     | `quarries`, `profiles`, `quarry_counters`                                |
-| `0003_domain_tables.sql`               | the eight operational tables, FKs, indexes                               |
-| `0004_access_token_hook.sql`           | `custom_access_token_hook` and its grants                                |
-| `0005_rls_helpers.sql`                 | `private.*` helper functions                                             |
-| `0006_grants.sql`                      | revoke-everything-then-grant-precisely                                   |
-| `0007_rls_policies.sql`                | RLS enabled and policies on every table                                  |
-| `0008_audit_log.sql`                   | `audit_log`, its policies, the trigger on all eight tables               |
-| `0009_challan_numbering.sql`           | counter allocation and the BEFORE INSERT trigger                         |
-| `0010_write_rpcs.sql`                  | `create_load`, `record_payment`, the payment-sync helper                 |
-| `0011_salary_mirror.sql`               | salary expense ⇄ salary history trigger, `record_labour_payment`         |
-| `0012_soft_delete_rpcs.sql`            | sixteen `soft_delete_*` / `restore_*` functions                          |
-| `0013_reporting.sql`                   | dashboard and report views, `sales_trend`                                |
-| `0014_admin_surface.sql`               | admin-only quarry overview, session revocation                           |
-| `0015_recently_deleted.sql`            | drops the OR-ed deleted-rows policy, adds `recently_deleted()`           |
-| `0016_close_grant_gaps.sql`            | revokes leftover default grants, hardens default privileges              |
-| `0017_padhaar_enum.sql`                | adds `padhaar` to `expense_category`                                     |
-| `0018_padhaar_columns.sql`             | `expenses.quantity` / `rate` (positive when present), UPDATE grant       |
-| `0019_dashboard_totals.sql`            | `quarry_dashboard()` RPC                                                 |
-| `0020_loads_search_index.sql`          | loads trigram search index and `(quarry_id, loaded_at, id)` paging index |
-| `0021_move_pg_trgm_to_extensions.sql`  | moves `pg_trgm` out of `public`, recreates the index                     |
-| `0022_payments_search_and_summary.sql` | payments paging and search indexes, `payments_summary()`                 |
-| `0023_expenses_search_and_summary.sql` | expenses paging and search indexes, `expenses_summary()`                 |
-| `0024_customer_ledger.sql`             | `customer_ledger()` RPC: merged, ordered, paged, with running balance    |
-| `0025_truck_stats.sql`                 | `v_truck_stats` view                                                     |
-| `0026_dashboard_overdue_customers.sql` | adds `overdue_customers` to `quarry_dashboard()`                         |
+| File                                       | Contents                                                                                                                           |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `0001_foundations.sql`                     | `private` schema, `app_role` + domain enums, `touch_updated_at`                                                                    |
+| `0002_tenancy.sql`                         | `quarries`, `profiles`, `quarry_counters`                                                                                          |
+| `0003_domain_tables.sql`                   | the eight operational tables, FKs, indexes                                                                                         |
+| `0004_access_token_hook.sql`               | `custom_access_token_hook` and its grants                                                                                          |
+| `0005_rls_helpers.sql`                     | `private.*` helper functions                                                                                                       |
+| `0006_grants.sql`                          | revoke-everything-then-grant-precisely                                                                                             |
+| `0007_rls_policies.sql`                    | RLS enabled and policies on every table                                                                                            |
+| `0008_audit_log.sql`                       | `audit_log`, its policies, the trigger on all eight tables                                                                         |
+| `0009_challan_numbering.sql`               | counter allocation and the BEFORE INSERT trigger                                                                                   |
+| `0010_write_rpcs.sql`                      | `create_load`, `record_payment`, the payment-sync helper                                                                           |
+| `0011_salary_mirror.sql`                   | salary expense ⇄ salary history trigger, `record_labour_payment`                                                                   |
+| `0012_soft_delete_rpcs.sql`                | sixteen `soft_delete_*` / `restore_*` functions                                                                                    |
+| `0013_reporting.sql`                       | dashboard and report views, `sales_trend`                                                                                          |
+| `0014_admin_surface.sql`                   | admin-only quarry overview, session revocation                                                                                     |
+| `0015_recently_deleted.sql`                | drops the OR-ed deleted-rows policy, adds `recently_deleted()`                                                                     |
+| `0016_close_grant_gaps.sql`                | revokes leftover default grants, hardens default privileges                                                                        |
+| `0017_padhaar_enum.sql`                    | adds `padhaar` to `expense_category`                                                                                               |
+| `0018_padhaar_columns.sql`                 | `expenses.quantity` / `rate` (positive when present), UPDATE grant                                                                 |
+| `0019_dashboard_totals.sql`                | `quarry_dashboard()` RPC                                                                                                           |
+| `0020_loads_search_index.sql`              | loads trigram search index and `(quarry_id, loaded_at, id)` paging index                                                           |
+| `0021_move_pg_trgm_to_extensions.sql`      | moves `pg_trgm` out of `public`, recreates the index                                                                               |
+| `0022_payments_search_and_summary.sql`     | payments paging and search indexes, `payments_summary()`                                                                           |
+| `0023_expenses_search_and_summary.sql`     | expenses paging and search indexes, `expenses_summary()`                                                                           |
+| `0024_customer_ledger.sql`                 | `customer_ledger()` RPC: merged, ordered, paged, with running balance                                                              |
+| `0025_truck_stats.sql`                     | `v_truck_stats` view                                                                                                               |
+| `0026_dashboard_overdue_customers.sql`     | adds `overdue_customers` to `quarry_dashboard()`                                                                                   |
+| `0027_loads_product_name.sql`              | `loads.product_name` (backfilled, NOT NULL, no UPDATE grant), BEFORE INSERT freeze trigger, `create_load` copies the name          |
+| `0028_customer_ledger_frozen_name.sql`     | `customer_ledger()` reads `loads.product_name`, no join on `products`                                                              |
+| `0029_sync_load_payment_state_definer.sql` | `private.sync_load_payment_state` becomes SECURITY DEFINER with an authorization check                                             |
+| `0030_loads_resync_on_total_change.sql`    | AFTER UPDATE OF `quantity`, `total_amount` trigger re-derives payment status                                                       |
+| `0031_lock_load_and_payment_columns.sql`   | revokes UPDATE on `loads` `product_id`, `rate`, `unit`, `payment_status`, `paid_amount`, `payment_method` and on all of `payments` |
+| `0032_padhaar_amount_server_rule.sql`      | BEFORE INSERT OR UPDATE trigger sets a Padhaar `amount`, plus `expenses_padhaar_amount_ck`                                         |
 
 ### Edge Functions
 
@@ -190,22 +200,30 @@ grants and no policies: unreachable from the API. Only `create_load` touches it.
 
 ### Operational
 
-| Table             | Mirrors         | Notable columns                                                                                                                                                                                               |
-| ----------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `products`        | `Product`       | `name`, `unit`, `default_rate`, `active`                                                                                                                                                                      |
-| `customers`       | `Customer`      | `name`, `phone`, `address`, `company`, `gst_number`, `opening_balance`                                                                                                                                        |
-| `trucks`          | `Truck`         | `number`, `owner_name`, `driver_name`, `driver_phone`, `truck_type`, `capacity`                                                                                                                               |
-| `labour`          | `Labour`        | `name`, `phone`, `salary`, `ot_hours`, `ot_rate`                                                                                                                                                              |
-| `salary_payments` | `SalaryPayment` | `labour_id`, `amount`, `paid_at`, `note`                                                                                                                                                                      |
-| `loads`           | `LoadEntry`     | `customer_id`, `truck_id`, `product_id`, `driver_name`, `driver_phone`, `quantity`, `unit`, `rate`, `total_amount`, `payment_status`, `payment_method`, `paid_amount`, `notes`, `loaded_at`, `challan_number` |
-| `payments`        | `Payment`       | `customer_id`, `load_id`, `amount`, `method`, `reference`, `notes`, `paid_at`                                                                                                                                 |
-| `expenses`        | `Expense`       | `category`, `title`, `amount`, `hours`, `hourly_rate`, `notes`, `bill_image_path`, `spent_at`, `labour_id`, `ot_hours`                                                                                        |
+| Table             | Mirrors         | Notable columns                                                                                                                                                                                                                      |
+| ----------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `products`        | `Product`       | `name`, `unit`, `default_rate`, `active`                                                                                                                                                                                             |
+| `customers`       | `Customer`      | `name`, `phone`, `address`, `company`, `gst_number`, `opening_balance`                                                                                                                                                               |
+| `trucks`          | `Truck`         | `number`, `owner_name`, `driver_name`, `driver_phone`, `truck_type`, `capacity`                                                                                                                                                      |
+| `labour`          | `Labour`        | `name`, `phone`, `salary`, `ot_hours`, `ot_rate`                                                                                                                                                                                     |
+| `salary_payments` | `SalaryPayment` | `labour_id`, `amount`, `paid_at`, `note`                                                                                                                                                                                             |
+| `loads`           | `LoadEntry`     | `customer_id`, `truck_id`, `product_id`, `driver_name`, `driver_phone`, `quantity`, `unit`, `rate`, `total_amount`, `payment_status`, `payment_method`, `paid_amount`, `notes`, `loaded_at`, `challan_number`, `product_name` (0027) |
+| `payments`        | `Payment`       | `customer_id`, `load_id`, `amount`, `method`, `reference`, `notes`, `paid_at`                                                                                                                                                        |
+| `expenses`        | `Expense`       | `category`, `title`, `amount`, `hours`, `hourly_rate`, `notes`, `bill_image_path`, `spent_at`, `labour_id`, `ot_hours`, `quantity`, `rate` (Padhaar, 0018)                                                                           |
 
 ### Domain rules held in the schema
 
-- **Rate and unit are frozen on the load.** `loads.rate` and `loads.unit` are
-  copied from the product at the time of sale, so repricing a product never
-  rewrites history.
+- **Product, name, rate and unit are frozen on the load.** `loads.rate`,
+  `loads.unit` and (0027) `loads.product_name` are copied from the product at
+  the time of sale, so repricing, renaming or soft-deleting a product never
+  rewrites history. Since 0031 this is enforced, not just a copy: `product_id`,
+  `rate` and `unit` cannot be updated by a client (see "Locked columns" in §5),
+  and `product_name` was never in an UPDATE grant.
+- **A load's payment state is derived, never edited.** `payment_status`,
+  `paid_amount` and `payment_method` always equal what the load's live payments
+  say, and the only writer is `private.sync_load_payment_state` (§6).
+- **A Padhaar total belongs to the server.** For `category = 'padhaar'` with a
+  quantity and a rate, `amount = round(quantity * rate, 2)` (§6).
 - **Customer balance stays derived**: `opening_balance + billed − collected`.
   Only `opening_balance` is stored. It may be negative when the customer is in
   advance.
@@ -242,13 +260,13 @@ apply when the link is absent (a general balance payment, a non-salary expense).
 Postgres columns are `snake_case`; the Dart models are `camelCase`.
 `SupabaseDataSource` maps between them. Three cases need care:
 
-| Concern        | Dart                                                    | Postgres                      | Mapper must                                                                                                                                            |
-| -------------- | ------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Field names    | `openingBalance`                                        | `opening_balance`             | convert both ways                                                                                                                                      |
-| Absent link    | `loadId = ''`, `labourId = ''`                          | `null`                        | translate `''` ⇄ `null`                                                                                                                                |
-| Timestamps     | `toIso8601String()` on a local `DateTime` emits no zone | `timestamptz`                 | send `.toUtc().toIso8601String()`, or the value is read as UTC and drifts by 5h30m                                                                     |
-| Frozen columns | `LoadEntry.toJson()` includes `challanNumber`           | not in the UPDATE grant       | strip `challan_number`, `quarry_id`, `created_at`, `deleted_at`, `deleted_by` from update payloads, or Postgres returns _permission denied for column_ |
-| Embedded list  | `Labour.payments`                                       | `salary_payments` child table | read with a nested select and fold into the model                                                                                                      |
+| Concern        | Dart                                                                                                             | Postgres                      | Mapper must                                                                                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Field names    | `openingBalance`                                                                                                 | `opening_balance`             | convert both ways                                                                                                                                    |
+| Absent link    | `loadId = ''`, `labourId = ''`                                                                                   | `null`                        | translate `''` ⇄ `null`                                                                                                                              |
+| Timestamps     | `toIso8601String()` on a local `DateTime` emits no zone                                                          | `timestamptz`                 | send `.toUtc().toIso8601String()`, or the value is read as UTC and drifts by 5h30m                                                                   |
+| Frozen columns | `LoadEntry.toJson()` includes `challanNumber`, `productId`, `unit`, `rate`, the payment fields and `productName` | not in the UPDATE grant       | send only the eight editable load columns (`SupabaseRowMapper.loadUpdateRow`), or Postgres refuses the whole update with _permission denied_ (42501) |
+| Embedded list  | `Labour.payments`                                                                                                | `salary_payments` child table | read with a nested select and fold into the model                                                                                                    |
 
 `numeric` comes back from PostgREST as a JSON number, so the existing
 `(json['x'] as num).toDouble()` parsing works unchanged. Enum values are the
@@ -422,6 +440,43 @@ produces an immediate, obvious _permission denied_ on first use; the previous
 default meant forgetting a `REVOKE` left a table readable and writable by
 anyone holding the anon key, with nothing to notice it.
 
+### Locked columns on `loads` and `payments` (0031)
+
+`0006` was generous with UPDATE on `loads` and `payments`. `0031` narrows it to
+what the app really needs, because every column it removes could otherwise leave
+the books inconsistent.
+
+**`loads`: eight columns remain updatable by `authenticated`**, exactly the ones
+the edit form sends (`SupabaseRowMapper.loadUpdateRow`):
+
+`customer_id`, `truck_id`, `driver_name`, `driver_phone`, `quantity`,
+`total_amount`, `notes`, `loaded_at`.
+
+Revoked by 0031: `product_id`, `rate`, `unit`, `payment_status`, `paid_amount`,
+`payment_method`. Never granted: `id`, `quarry_id`, `created_at`,
+`challan_number`, `product_name`, `deleted_at`, `deleted_by`.
+
+| Locked                                            | Why                                                                                                                    |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `product_id`, `rate`, `unit`                      | the identity and frozen price of the sale; a wrong product or rate is fixed by deleting the load and entering it again |
+| `payment_status`, `paid_amount`, `payment_method` | a snapshot of the payments table; only `private.sync_load_payment_state` may write it                                  |
+
+**`payments`: no UPDATE at all** (table and column level). Money received is
+recorded by `record_payment` and retired or brought back by
+`soft_delete_payment` / `restore_payment`, all of which run as definer or insert
+only. The app never updated payments directly. The `payments_update_superuser`
+policy from 0007 is left in place: with no grant it cannot be reached, and it
+means a grant added by mistake still meets a policy.
+
+A request whose body names any locked column is refused **as a whole** with
+**403 / `42501`**, so an app build older than H.1 (which sent all fourteen
+columns) cannot save a load edit; see `docs/batch-h-integrity.md`. `0031` ends
+with a `DO` block that raises, and so rolls the migration back, if a locked
+column is still updatable or an editable one was lost.
+
+`01_structure.sql` asserts the exact set: the eight editable columns of `loads`
+are the only ones `authenticated` can UPDATE, and `payments` has none.
+
 ---
 
 ## 6. RPCs
@@ -434,11 +489,11 @@ profile and for a deactivated quarry.
 
 ### Writes
 
-| Function                     | Mode    | What it does in one transaction                                                                                                                    |
-| ---------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create_load(...)`           | invoker | allocates the challan number, freezes rate and unit, inserts the load, records money taken at loading as a real payment, reconciles payment status |
-| `record_payment(...)`        | invoker | inserts the payment and re-reconciles the linked load's status                                                                                     |
-| `record_labour_payment(...)` | invoker | adds to a labour's salary history without going through an expense                                                                                 |
+| Function                     | Mode    | What it does in one transaction                                                                                                                                      |
+| ---------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create_load(...)`           | invoker | allocates the challan number, freezes the product name, rate and unit, inserts the load, records money taken at loading as a real payment, reconciles payment status |
+| `record_payment(...)`        | invoker | inserts the payment and re-reconciles the linked load's status                                                                                                       |
+| `record_labour_payment(...)` | invoker | adds to a labour's salary history without going through an expense                                                                                                   |
 
 `create_load` has **no `p_quarry_id` argument**. The tenant comes from the
 caller's profile, so nothing a client sends can redirect a load into another
@@ -446,7 +501,12 @@ quarry. `challan_number` is likewise not an argument and not settable.
 
 `create_load` returns the created load (server-set challan number and reconciled
 `payment_status` / `paid_amount`); `record_payment` returns the payment. The app
-uses those rows as the answer and does not re-read.
+uses those rows as the answer and does not re-read. `create_load` keeps its 15
+parameters: the product name is copied from the product row in the same lookup
+that validates the product, and is not an argument.
+
+An **edit** of a load is the opposite case: the app re-reads the load by id
+after the update and uses that row (see "Direct table writes").
 
 ### Direct table writes the app makes (Step 7)
 
@@ -455,10 +515,10 @@ for the row back (`Prefer: return=representation`, no single-object `Accept`).
 Expense inserts are plain inserts with `quarry_id`. All of it runs as the user,
 so RLS and the column grants from `0006`/`0018` apply.
 
-| Table      | App writes                            | Columns an UPDATE may set (grant)                                                                                                                                 | Never settable by the app                                                     |
-| ---------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `loads`    | `create_load`; update by id           | `customer_id, truck_id, product_id, driver_name, driver_phone, quantity, unit, rate, total_amount, payment_status, payment_method, paid_amount, notes, loaded_at` | `id`, `quarry_id`, `created_at`, `challan_number`, `deleted_at`, `deleted_by` |
-| `expenses` | insert with `quarry_id`; update by id | `category, title, amount, hours, hourly_rate, notes, bill_image_path, spent_at, labour_id, ot_hours, quantity, rate`                                              | `id`, `quarry_id`, `created_at`, `deleted_at`, `deleted_by`                   |
+| Table      | App writes                            | Columns an UPDATE may set (grant)                                                                                    | Never settable by the app                                                                                                                                                      |
+| ---------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `loads`    | `create_load`; update by id           | `customer_id, truck_id, driver_name, driver_phone, quantity, total_amount, notes, loaded_at` (0031)                  | `id`, `quarry_id`, `created_at`, `challan_number`, `product_name`, `product_id`, `rate`, `unit`, `payment_status`, `paid_amount`, `payment_method`, `deleted_at`, `deleted_by` |
+| `expenses` | insert with `quarry_id`; update by id | `category, title, amount, hours, hourly_rate, notes, bill_image_path, spent_at, labour_id, ot_hours, quantity, rate` | `id`, `quarry_id`, `created_at`, `deleted_at`, `deleted_by`                                                                                                                    |
 
 How the app reads the answers:
 
@@ -469,20 +529,144 @@ How the app reads the answers:
   exists". It deliberately does not use `maybeSingle()`, because for an update
   that asks PostgREST for a single object, and a "no rows" answer then depends
   on the server's error wording.
-- Touching a column that is not granted (for example `challan_number` or
-  `quarry_id`) is refused with **403 / `42501`**, and nothing changes.
-- **A direct update of a load does not re-derive `paid_amount`,
-  `payment_status` or `payment_method`.** Only `create_load`, `record_payment`
-  and the payment soft-delete (through `private.sync_load_payment_state`) do. The
-  column values are stored as sent, while `v_customer_balances` ignores them and
-  uses `total_amount` against the `payments` table. See the known gaps.
-- `rate` and `unit` **are updatable** (they are in the grant). "Frozen at the
-  time of sale" means copied onto the row at creation, so repricing a product
-  does not rewrite old loads; it does not stop an edit.
+- Touching a column that is not granted (for example `challan_number`,
+  `quarry_id`, `rate` or `payment_status`) is refused with **403 / `42501`**,
+  and nothing changes: the whole request fails, including any editable columns
+  in the same body.
+- **A load's payment columns cannot be edited, only derived.** `payment_status`,
+  `paid_amount` and `payment_method` are written by
+  `private.sync_load_payment_state` alone, reached from `create_load`,
+  `record_payment`, the payment soft-delete and restore, `restore_load` and,
+  since 0030, from an edit of `quantity` or `total_amount` (see "Load payment
+  state" below). `rate`, `unit` and `product_id` cannot be changed after
+  creation either; to fix a wrong product or rate, soft-delete the load and
+  enter it again.
+- **Do not trust the answer to a load UPDATE for payment status.** The 0030
+  trigger re-derives the status _after_ the statement has built the row it
+  returns, so a `return=representation` answer can still carry the old status.
+  The app therefore re-reads the load by id after a successful update
+  (`QuarryRepository.updateLoad`) and returns that row; it notifies once, after
+  the re-read.
 - An UPDATE that changes nothing writes **no audit entry**: the audit trigger
   returns early when `to_jsonb(old) = to_jsonb(new)`.
 - Editing a load never touches the challan counter; the next load gets the next
   number.
+
+### Load payment state (0010, 0029, 0030)
+
+`private.sync_load_payment_state(p_quarry_id, p_load_id)` recomputes a load's
+`paid_amount`, `payment_status` and `payment_method` from its **live** payments
+(`deleted_at is null`): paid when the sum is within 0.5 rupee of the total,
+partial above 0.5, credit otherwise; once paid, a lingering `credit` method is
+replaced by the method of the latest payment. It skips its UPDATE when nothing
+changes, so it adds no audit noise. It is the **only UPDATE** in the schema that
+writes those three columns (`create_load` sets them on the INSERT, and sync
+corrects them straight after).
+
+**Since 0029 it is `SECURITY DEFINER` with `set search_path = ''`.** Until then
+it was a plain invoker function, which meant `create_load` and `record_payment`
+(both invoker) ran its UPDATE as `authenticated` and needed UPDATE on the three
+columns, the very grant 0031 removes. A definer function stops relying on the
+caller's rights, so it checks them itself, before reading or writing anything:
+
+- an **authenticated** caller (`auth.uid() is not null`) must pass
+  `private.can_write_quarry(p_quarry_id)`: the quarry is the caller's own **and**
+  the caller is a superuser, both read live from `profiles`. A read-only `user`,
+  an admin, a deactivated user or quarry, and a superuser of another quarry get
+  **42501**;
+- a caller with **no `auth.uid()`** is a trusted backend (`service_role`, or an
+  operator in SQL) and is allowed;
+- the load is looked up with `quarry_id = p_quarry_id`, so naming another
+  quarry's load finds nothing and changes nothing.
+
+It stays unreachable from the API: `private` is not an exposed schema
+(`config.toml`), PostgREST answers 404 or 406 whatever role or `Content-Profile`
+header is used, and `anon` and `PUBLIC` have no `EXECUTE`. `authenticated` keeps
+`EXECUTE` only because the invoker callers need it. One difference from before:
+it is no longer filtered by the loads policies, so it could update a
+soft-deleted load; no caller does (`record_payment` demands a live load and
+`restore_load` calls it after un-deleting).
+
+**Since 0030, an edit of `quantity` or `total_amount` re-derives the status.**
+`loads_resync_payment_state` is an `AFTER UPDATE OF quantity, total_amount` row
+trigger with `WHEN (old.quantity is distinct from new.quantity or
+old.total_amount is distinct from new.total_amount)`. It calls sync, so a paid
+load whose total goes up becomes partial, and lowering the total back to what was
+paid makes it paid again, whichever app build made the edit. There is no
+recursion: sync's own UPDATE sets only the three payment columns, which are not
+in the trigger's column list, so it cannot re-fire it. An edit that changes
+neither value does not run it, and sync skips an UPDATE that would change
+nothing. The pgTAP suite counts the UPDATEs one edit produces (two when the
+status really moves, one otherwise).
+
+### The product name is frozen on the load (0027, 0028)
+
+`loads.product_name` is copied from the product when the load is created and
+never changes, so renaming a product or soft-deleting it leaves old loads, old
+challans and old ledger rows showing the name they were sold under.
+
+- Added with a backfill from `products` (a load's product is never hard-deleted:
+  `loads_product_fk` is `ON DELETE RESTRICT`), then `NOT NULL` with a non-blank
+  check. The backfill ran with the audit trigger switched off for that one
+  statement, so it wrote no audit entries.
+- No UPDATE grant. Readable like every other column.
+- `create_load` copies it in the same lookup that validates the product and
+  freezes the unit. The signature is unchanged (15 parameters, one overload),
+  which matters for 0016 and for older app builds.
+- A `BEFORE INSERT` trigger (`loads_freeze_product_name`) overwrites whatever name
+  an insert carries, the way `loads_assign_challan_number` does for the challan
+  number, because `INSERT` is table-level and a superuser could otherwise
+  insert a load directly with any name. A product the caller cannot see (another
+  quarry's, or soft-deleted) is refused with `P0002`, the same error
+  `create_load` gives.
+- `customer_ledger()` (0028) reads `l.product_name` and no longer joins
+  `products`, so a ledger row never loses its name and the app has no generic
+  "Load" fallback.
+- Reports, the dashboard and filters still group by `product_id` and show the
+  live product name; only per-load displays (challan PDF, load detail, history
+  tiles, truck tiles, ledger) use the frozen one.
+
+### The Padhaar amount belongs to the server (0032)
+
+For `category = 'padhaar'` with both `quantity` and `rate` present,
+
+```
+amount = round(quantity * rate, 2)
+```
+
+in **numeric** arithmetic (`quantity` is `numeric(14,4)`, `rate` and `amount`
+`numeric(14,2)`), half-up: 2.5 × 10.55 = 26.375 → 26.38 and 0.009 × 15 =
+0.135 → 0.14. The app computes the same number with decimal arithmetic (H.1), so
+the server normally changes nothing.
+
+- **Trigger `expenses_padhaar_amount`**, `BEFORE INSERT OR UPDATE`, no column
+  list, overwrites `NEW.amount` whatever the client sent, so the row an insert or
+  update returns is the stored one. It has no column list on purpose: see
+  "legacy rows" below.
+- **Check `expenses_padhaar_amount_ck`** states the same rule as a second layer
+  that still holds if the trigger is dropped or skipped (a restore with
+  `session_replication_role = replica` skips triggers, not checks):
+  `category <> 'padhaar' or quantity is null or rate is null or amount =
+round(quantity * rate, 2)`. It was added `NOT VALID` by 0032 so that existing
+  rows could not make the migration fail, and **has been validated by hand in
+  production** after a pre-flight query (`alter table public.expenses validate
+constraint expenses_padhaar_amount_ck`). A database built from the migrations
+  alone, such as a fresh `supabase db reset`, still has it `NOT VALID`, but it is
+  enforced for every insert and update either way.
+- **Padhaar without a quantity or a rate** is exactly what 0018 left: both
+  columns are nullable and must be positive when present, and with either one
+  missing the amount is whatever was entered. The trigger and the check step
+  aside for those rows. (Requiring both would be a separate decision: the check
+  would block any edit of such a legacy row, soft-deleting it included.) The
+  app's form already requires both.
+- **Legacy rows.** A `NOT VALID` check is evaluated on every UPDATE of a row, so
+  a legacy row with a wrong amount would be refused on its next write, even a
+  soft delete. The trigger runs first and corrects the amount, so such a row is
+  repaired the first time anything writes to it. That is a real change and is
+  audited.
+- Other categories are returned untouched, the audit trigger still skips an
+  UPDATE that changes nothing (a wrong amount the trigger puts back nets out to
+  no change), and the salary mirror only concerns `category = 'salary'`.
 
 ### Soft delete and restore
 
@@ -990,7 +1174,7 @@ export", recovered by re-keying from the challan book.
 ```powershell
 supabase stop
 supabase start
-supabase db reset          # re-runs all 14 migrations from scratch
+supabase db reset          # re-runs all 32 migrations from scratch
 ```
 
 `supabase db reset` applying cleanly means the SQL is valid, but it proves
@@ -1033,15 +1217,23 @@ on the hosted project — do not set them as secrets by hand.
 Two suites. They are split by what they can honestly prove, not by taste.
 
 ```powershell
-supabase test db                      # 54 structural assertions (pgTAP)
-node scripts/test-security.mjs        # 279 behavioural assertions
+supabase test db                      # 171 pgTAP assertions
+node scripts/test-security.mjs        # 335 behavioural assertions
 ```
 
-Both must be green. Current state: **333 passing, 0 failing, 0 skipped** (the
+Both must be green. Current state: **506 passing, 0 failing, 0 skipped** (the
 behavioural run with `supabase functions serve` running).
 
-The Flutter side has its own suite (`flutter test`, 704 tests at the close of
-Step 7) with mocked-HTTP tests for every request shape, rollback and gate tests
+The pgTAP count is three files: `01_structure.sql` (57, catalog-wide shape
+including the exact set of updatable `loads` columns and the `payments` revoke),
+`02_batch_h_integrity.sql` (78, frozen product name, DEFINER sync and its
+authorization check, resync without recursion, the 0031 lock, all run as
+`authenticated` with claims set inside one rolled-back transaction) and
+`03_padhaar_amount.sql` (36, the Padhaar trigger and check, legacy rows,
+`VALIDATE`).
+
+The Flutter side has its own suite (`flutter test`, 761 tests at the close of
+Batch H) with mocked-HTTP tests for every request shape, rollback and gate tests
 for every write, and `startup_audit_test.dart`, which fails if the app ever
 reads loads, payments or expenses at startup again.
 
@@ -1084,12 +1276,15 @@ What it proves:
 
 Groups added for Batch F Step 7, each against the exact request the app sends:
 
-| Group                            | Assertions                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Reads (dashboard through export) | dashboard, summaries, balances, ledger paging, truck stats, keyset export, counts; tenant isolation and soft-delete exclusion on each                                                                                                                                                                                                                          |
-| 21. Expense row writes           | insert with `quarry_id`; update without `id`/`quarry_id`/`created_at`; missing and soft-deleted rows answer no row; read-only and other-quarry refused; frozen columns refused; Padhaar `quantity`/`rate` survive; no-op update writes no audit entry; salary mirror equals an independent model through create, edit, move, category switch, clear and delete |
-| 22. Load row writes              | update returns the row; frozen columns refused; missing and soft-deleted rows answer no row; read-only and other-quarry refused; no-op update writes no audit entry; challan counter untouched by edits; `create_load` returns the reconciled status; a direct edit stores status as sent and does not move balances; soft delete cascades to payments         |
-| 23. Payment writes               | `record_payment` moves a load credit → partial → paid (overpayment and the 0.5 tolerance included); `soft_delete_payment` moves it back and returns the payment; already-deleted and unknown ids give `P0002`; read-only and other-quarry refused; a mirrored salary payment cannot be deleted directly and the message says why                               |
+| Group                                | Assertions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Reads (dashboard through export)     | dashboard, summaries, balances, ledger paging, truck stats, keyset export, counts; tenant isolation and soft-delete exclusion on each                                                                                                                                                                                                                                                                                                                                                      |
+| 21. Expense row writes               | insert with `quarry_id`; update without `id`/`quarry_id`/`created_at`; missing and soft-deleted rows answer no row; read-only and other-quarry refused; frozen columns refused; Padhaar `quantity`/`rate` survive; no-op update writes no audit entry; salary mirror equals an independent model through create, edit, move, category switch, clear and delete                                                                                                                             |
+| 22. Load row writes                  | update returns the row; frozen columns refused; missing and soft-deleted rows answer no row; read-only and other-quarry refused; no-op update writes no audit entry; challan counter untouched by edits; `create_load` returns the reconciled status; an edit in the app's eight-column shape works, and a direct edit of `rate`, `unit` or the payment columns is refused (0031); soft delete cascades to payments                                                                        |
+| 23. Payment writes                   | `record_payment` moves a load credit → partial → paid (overpayment and the 0.5 tolerance included); `soft_delete_payment` moves it back and returns the payment; already-deleted and unknown ids give `P0002`; read-only and other-quarry refused; a mirrored salary payment cannot be deleted directly and the message says why                                                                                                                                                           |
+| 24. Batch H integrity (0027 to 0030) | `create_load` stores the product name; a rename or a soft delete of the product leaves old loads and ledger rows unchanged; `product_name` cannot be edited or planted by a direct insert; the payment RPCs behave as before with the DEFINER sync; `sync_load_payment_state` is unreachable through the API (404 or 406 for every role and header); raising a paid load's total makes it partial and lowering it settles it again; audit counts for a flip, a note-only edit and a repeat |
+| 25. Locked columns (0031)            | a direct PATCH of each of `product_id`, `rate`, `unit`, `payment_status`, `paid_amount`, `payment_method` is refused with 42501 and the row is unchanged; the same for a reader, another quarry and anon; an old-build full edit body is refused as a whole; the eight editable columns still work together; `create_load`, `record_payment`, the payment soft-delete and restore, `soft_delete_load` / `restore_load` and a total edit still work; every column of `payments` refused     |
+| 26. Padhaar amount (0032)            | the server stores `round(quantity * rate, 2)` whatever the client sent (26.375 → 26.38, 0.009 × 15 → 0.14), on insert and on update; other categories untouched; category switches; padhaar without quantity or rate keeps its amount; zero quantity or rate still refused; audit rows for a no-op, a netted wrong amount and a real change; `expenses_summary` sums the server's amounts; salary mirror and soft delete unaffected                                                        |
 
 Notes on the deactivation and compensation groups:
 
@@ -1126,19 +1321,18 @@ serve` surfaces errors on first request, and `deno check` covers it locally,
   skipped rather than failed, so a green run with skips is not a full pass —
   check the `skipped` count.
 - Nothing yet tests the hosted project. Both suites target local only.
-- **Rate and unit of a load are editable after creation.** `0006` grants UPDATE
-  on `loads.rate` and `loads.unit`, and the edit form changes them. Freezing them
-  needs a migration (revoke the column grants) and a form that locks the fields.
-- **A load's status columns can disagree with its payments.** A direct edit
-  stores `payment_status`, `paid_amount` and `payment_method` as sent and does
-  not reconcile them with the load's payment rows; balances ignore those columns
-  and use `total_amount` against `payments`. Either lock those fields on edit
-  and settle through payments, or reconcile on update.
-- **Padhaar `amount = quantity × rate` is not enforced.** `0018` only requires
-  `quantity` and `rate` to be positive when present.
-- **The product name is not frozen on loads.** `unit` and `rate` are copied onto
-  the load; the ledger joins the product name from `products`, so a rename shows
-  in old rows and a deleted product shows a generic "Load".
+- **App builds older than H.1 cannot save a load edit.** They send the six
+  locked columns in the update body, and since 0031 the server refuses the whole
+  request (403, `42501`). The fix is updating the app; there is no minimum
+  version gate. See `docs/batch-h-integrity.md`.
+- **A load's `total_amount` is not forced to `quantity × rate`.** The form
+  proposes a whole-rupee total and the owner may type a load price instead, so
+  the server stores what it is sent (it only requires `>= 0`). Editing the
+  quantity or the total re-derives the payment status (0030), but nothing
+  recomputes the total itself.
+- **The CSV export of loads has no `product_name` column**, only `product_id`.
+- **The `payments_update_superuser` policy is still defined** although no role
+  can UPDATE `payments` any more. Harmless, kept on purpose.
 - **Offset paging can skip a row** that is deleted between two page fetches of
   the same list (loads, payments, expenses, the customer ledger) until the list
   is reloaded. Export uses keyset paging and is not affected.
@@ -1155,8 +1349,8 @@ Target: `txzlonfykslnpafzxomh` (Mumbai, `ap-south-1`). Run the steps in order.
 **Pre-flight.** Both suites green locally and the functions type-check:
 
 ```powershell
-supabase test db                      # 29/29
-node scripts/test-security.mjs        # 123 passed, 0 failed, 0 skipped
+supabase test db                      # 171 passing
+node scripts/test-security.mjs        # 335 passed, 0 failed, 0 skipped
 deno check supabase/functions/**/*.ts
 supabase link --project-ref txzlonfykslnpafzxomh
 ```
@@ -1170,7 +1364,7 @@ supabase db push
 ```
 
 Lists the pending migrations and asks to confirm. On a fresh project this
-applies all sixteen, `0001` → `0016`.
+applies all thirty-two, `0001` → `0032`.
 
 This pushes **migrations only**. It does not carry over any auth setting:
 `supabase/config.toml` configures the _local_ stack, and a hosted project takes
