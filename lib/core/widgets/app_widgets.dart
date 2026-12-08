@@ -215,6 +215,40 @@ class EmptyState extends StatelessWidget {
   }
 }
 
+/// Shown when a list has rows but a search or filter hides all of them.
+///
+/// Unlike [EmptyState] for a list with no data, it never offers to add a
+/// record: the way out is to clear the search or filter.
+class NoMatchesState extends StatelessWidget {
+  const NoMatchesState({
+    super.key,
+    this.title = 'No matches',
+    this.message,
+    required this.onClear,
+  });
+
+  final String title;
+
+  /// Says what is applied, for example "No customer owes anything.".
+  final String? message;
+
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return EmptyState(
+      icon: Icons.search_off,
+      title: title,
+      message: message,
+      action: OutlinedButton(
+        key: const ValueKey('no-matches-clear'),
+        onPressed: onClear,
+        child: const Text('Clear filters'),
+      ),
+    );
+  }
+}
+
 /// A small labelled key/value row used in detail screens.
 class DetailRow extends StatelessWidget {
   const DetailRow({
