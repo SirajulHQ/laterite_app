@@ -6,22 +6,45 @@ import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/list_filter_bar.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/labour.dart';
 import 'labour_detail_page.dart';
+import 'labour_filters.dart';
 import 'labour_form_page.dart';
 
-/// Labour / workers list with a pay total and search, grouped under "More".
+/// Labour / workers list with a pay total, search and filter chips, grouped
+/// under "More".
 class LabourPage extends StatefulWidget {
-  const LabourPage({super.key});
+  const LabourPage({super.key, this.clock});
+
+  /// The current time, for the "Not paid this month" chip. Defaults to the
+  /// device clock; tests pass their own.
+  final DateTime Function()? clock;
 
   @override
   State<LabourPage> createState() => _LabourPageState();
 }
 
 class _LabourPageState extends State<LabourPage> {
+  final _search = TextEditingController();
   String _query = '';
+  LabourFilter _filter = LabourFilter.all;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _clearFilters() {
+    _search.clear();
+    setState(() {
+      _query = '';
+      _filter = LabourFilter.all;
+    });
+  }
 
   /// Pull-to-refresh. A failed reload keeps the list on screen (the repository
   /// only swaps its data in once everything has been read) and shows ONE toast.
@@ -39,13 +62,12 @@ class _LabourPageState extends State<LabourPage> {
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
     final canWrite = Permissions.of(context).canWrite;
-    final q = _query.trim().toLowerCase();
-    final labour = repo.labour.where((l) {
-      if (q.isEmpty) return true;
-      return l.name.toLowerCase().contains(q) ||
-          l.phone.toLowerCase().contains(q);
-    }).toList();
-    final colors = context.colors;
+    final labour = LabourFilters.apply(
+      workers: repo.labour,
+      query: _query,
+      filter: _filter,
+      now: (widget.clock ?? DateTime.now)(),
+    );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Labour')),
@@ -137,20 +159,28 @@ class _LabourPageState extends State<LabourPage> {
                     ],
                   ),
                 ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    (Dimensions.width10 * 1.6),
-                    (Dimensions.height10 * 1.0),
-                    (Dimensions.width10 * 1.6),
-                    (Dimensions.height10 * 0.4),
-                  ),
-                  child: TextField(
-                    decoration: const InputDecoration(
-                      hintText: 'Search name or number',
-                      prefixIcon: Icon(Icons.search),
+                ListFilterBar<LabourFilter>(
+                  searchHint: 'Search name or number',
+                  query: _query,
+                  searchController: _search,
+                  onSearchChanged: (v) => setState(() => _query = v),
+                  options: const [
+                    FilterOption(value: LabourFilter.all, label: 'All'),
+                    FilterOption(
+                      value: LabourFilter.hasOvertime,
+                      label: 'Has overtime',
                     ),
-                    onChanged: (v) => setState(() => _query = v),
-                  ),
+                    FilterOption(
+                      value: LabourFilter.notPaidThisMonth,
+                      label: 'Not paid this month',
+                    ),
+                  ],
+                  selected: _filter,
+                  allValue: LabourFilter.all,
+                  onSelected: (v) => setState(() => _filter = v),
+                  onClear: _clearFilters,
+                  shownCount: labour.length,
+                  totalCount: repo.labour.length,
                 ),
                 Expanded(
                   child: labour.isEmpty
@@ -159,12 +189,12 @@ class _LabourPageState extends State<LabourPage> {
                           child: ListView(
                             physics: const AlwaysScrollableScrollPhysics(),
                             children: [
-                              SizedBox(height: (Dimensions.height10 * 4)),
-                              Center(
-                                child: Text(
-                                  'No matches',
-                                  style: TextStyle(color: colors.textSecondary),
+                              NoMatchesState(
+                                message: LabourFilters.noMatchesMessage(
+                                  _query,
+                                  _filter,
                                 ),
+                                onClear: _clearFilters,
                               ),
                             ],
                           ),
@@ -172,6 +202,7 @@ class _LabourPageState extends State<LabourPage> {
                       : RefreshIndicator(
                           onRefresh: _refresh,
                           child: ListView.separated(
+                            physics: const AlwaysScrollableScrollPhysics(),
                             padding: EdgeInsets.fromLTRB(
                               (Dimensions.width10 * 1.6),
                               (Dimensions.height10 * 0.4),
