@@ -796,6 +796,9 @@ whole `loads`, `payments` or `expenses` table, and holds none of them in memory.
 Pages use `limit + 1` rows to detect the end without a count. Offset paging is
 not stable against deletes between page fetches; see the known gaps.
 
+The search and chips on the Customers, Trucks, Products and Labour lists filter
+data already in memory and add no request; see `docs/batch-f-step5-filters.md`.
+
 Two things make these correct rather than merely convenient:
 
 **`with (security_invoker = true)` on every view.** A plain Postgres view runs
