@@ -130,6 +130,7 @@ regardless of the confirmation setting.
 | `0030_loads_resync_on_total_change.sql`    | AFTER UPDATE OF `quantity`, `total_amount` trigger re-derives payment status                                                       |
 | `0031_lock_load_and_payment_columns.sql`   | revokes UPDATE on `loads` `product_id`, `rate`, `unit`, `payment_status`, `paid_amount`, `payment_method` and on all of `payments` |
 | `0032_padhaar_amount_server_rule.sql`      | BEFORE INSERT OR UPDATE trigger sets a Padhaar `amount`, plus `expenses_padhaar_amount_ck`                                         |
+| `0033_daily_report_range.sql`              | `daily_report_range()` and `product_report_range()` RPCs, `private.check_report_range()` (31-day limit, enforced by the database)  |
 
 ### Edge Functions
 
@@ -760,17 +761,19 @@ soft-deletes it: "no hard deletes" applies to the salary history too.
 
 ### Aggregates
 
-| Object                      | Shape                                                                                 |
-| --------------------------- | ------------------------------------------------------------------------------------- |
-| `v_customer_balances`       | `opening_balance + billed − collected` per customer                                   |
-| `v_daily_summary`           | per-day loads, sales, expenses, collections by method, credit outstanding, net profit |
-| `v_product_daily_breakdown` | loads / quantity / amount per product per day                                         |
-| `sales_trend(p_days)`       | RPC, zero-filled daily totals, oldest first                                           |
-| `quarry_dashboard()`        | RPC, one row: outstanding, expenses, labour pay, loads, sales, overdue customers      |
-| `payments_summary(...)`     | RPC, filtered total and count for the Payments screen                                 |
-| `expenses_summary(...)`     | RPC, filtered total and count for the Expenses screen                                 |
-| `customer_ledger(...)`      | RPC, one customer's loads and payments merged, ordered, paged, with running balance   |
-| `v_truck_stats`             | live load count and sales total per truck (trucks with at least one live load)        |
+| Object                           | Shape                                                                                      |
+| -------------------------------- | ------------------------------------------------------------------------------------------ |
+| `v_customer_balances`            | `opening_balance + billed − collected` per customer                                        |
+| `v_daily_summary`                | per-day loads, sales, expenses, collections by method, credit outstanding, net profit      |
+| `v_product_daily_breakdown`      | loads / quantity / amount per product per day                                              |
+| `sales_trend(p_days)`            | RPC, zero-filled daily totals, oldest first                                                |
+| `quarry_dashboard()`             | RPC, one row: outstanding, expenses, labour pay, loads, sales, overdue customers           |
+| `payments_summary(...)`          | RPC, filtered total and count for the Payments screen                                      |
+| `expenses_summary(...)`          | RPC, filtered total and count for the Expenses screen                                      |
+| `customer_ledger(...)`           | RPC, one customer's loads and payments merged, ordered, paged, with running balance        |
+| `daily_report_range(from, to)`   | RPC, one zero-filled row per IST day plus an `is_total` row of exact sums; at most 31 days |
+| `product_report_range(from, to)` | RPC, loads / quantity / amount per product over the same range                             |
+| `v_truck_stats`                  | live load count and sales total per truck (trucks with at least one live load)             |
 
 ### What the app reads (Step 7)
 
@@ -783,7 +786,8 @@ whole `loads`, `payments` or `expenses` table, and holds none of them in memory.
 | Screen / need                   | Server object                                                                                                   |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Dashboard                       | `quarry_dashboard()`, `v_daily_summary`, `v_product_daily_breakdown`, `sales_trend`, and a page of recent loads |
-| Reports                         | `v_daily_summary`, `v_product_daily_breakdown`                                                                  |
+| Reports (single day, today)     | `v_daily_summary`, `v_product_daily_breakdown`                                                                  |
+| Reports (date range, from G.3)  | `daily_report_range(from, to)` and `product_report_range(from, to)`; the server refuses a range over 31 days    |
 | Sales history, truck history    | `loads` pages of 20, `order by loaded_at desc, id desc`, filters and search server-side                         |
 | Payments, Expenses              | `payments` / `expenses` pages of 20 plus `payments_summary()` / `expenses_summary()`                            |
 | Customers list, payments picker | `v_customer_balances` (every customer, one call)                                                                |
@@ -820,6 +824,27 @@ with challan numbering.
 `v_daily_summary` has no row for a day on which nothing happened. The app should
 read a missing day as zeros, not as missing data. `sales_trend` is an RPC
 precisely because a view cannot invent the zero rows.
+
+**Report over a range (0033).** `daily_report_range(p_from, p_to)` returns one
+row per IST calendar day from `p_from` to `p_to`, zero-filled, then one row with
+`is_total = true` (`day` null) holding the exact sums of the days. Its figure
+columns are named like `v_daily_summary`'s. `product_report_range` returns one
+row per product for the same range, largest amount first. Both are
+`SECURITY INVOKER`, so RLS narrows them to the caller's quarry; an admin gets
+zeros. Both are refused with SQLSTATE `22023` when a date is null or infinite
+(`Choose a start date and an end date`), when the end is before the start
+(`The end date is before the start date`) or when the range covers more than 31
+days inclusive (`A report can cover at most 31 days`). The limit lives in
+`private.check_report_range`, so it holds for any client, not only the app. The
+range is filtered on the bare timestamp columns (so the existing
+`(quarry_id, <timestamp> desc)` indexes apply) and bucketed to IST afterwards.
+
+`credit_outstanding` is not a balance. For the loads sold on a day that are not
+fully paid it is `total_amount − paid_amount` as the loads stand now, so it
+changes when a later payment is recorded, and it leaves out opening balances and
+payments not tied to a load. Over a range it reads "unpaid on the sales made in
+this period, as of now". The customer balance is `v_customer_balances` and the
+dashboard's `total_outstanding`.
 
 ---
 

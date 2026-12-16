@@ -83,6 +83,17 @@ Every list reader below was deleted from `QuarryRepository` (`loads`, `payments`
 
 **UI**: Dashboard and Reports read via `fetchDailySummary()`, `fetchProductBreakdown()`, `fetchSalesTrend()`.
 
+**Batch G.1 (server side of the date-range report)**: migration 0033 adds, without touching the views above:
+
+- `daily_report_range(p_from date, p_to date)`: one zero-filled row per IST day, then an `is_total` row (`day` null) of exact sums. Figure columns are named like `v_daily_summary`'s, so a day and a total are read the same way.
+- `product_report_range(p_from date, p_to date)`: loads, quantity and amount per product over the range, largest amount first.
+- `private.check_report_range(p_from, p_to)`: the one place the limit lives. Null or infinite dates, an end before the start, and a span over 31 days (inclusive) are refused with SQLSTATE `22023` and a plain message, so the limit holds for any client.
+- Both RPCs are `SECURITY INVOKER`, empty `search_path`, granted to `authenticated` only. They filter on the bare `loaded_at` / `paid_at` / `spent_at` over a half-open IST window so the `(quarry_id, <timestamp> desc)` partial indexes serve them, then bucket to IST. Loads, payments and expenses are aggregated separately and joined per day.
+- `credit_outstanding` keeps the view's meaning (unpaid now on the loads sold that day). Over a range it is "unpaid on the sales made in this period, as of now", not a balance.
+- The dashboard and the single-day screen still read the views; the app moves to the RPCs in G.2 and G.3.
+
+Tests: `supabase/tests/database/04_daily_report_range.sql` (limit, totals, IST edges, parity with the views, isolation) and `testDailyReportRange` in `scripts/test-security.mjs` (including the HTTP 400 / 22023 refusal of a 32-day request).
+
 ---
 
 ## 5. Customer Balance View & Paging (Step 7.2)

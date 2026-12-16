@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(57);
+select plan(65);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -136,6 +136,9 @@ select set_eq(
     -- 0024: one customer's merged, paged ledger. Deliberately listed here so
     -- adding it was a decision, not an oversight.
     'customer_ledger',
+    -- 0033: the Daily Report over a date range (per-day rows plus a total row).
+    -- Deliberately listed here so adding it was a decision, not an oversight.
+    'daily_report_range',
     'ensure_quarry_counter',
     -- 0023: filtered total for the Expenses screen. Deliberately listed here
     -- so adding it was a decision, not an oversight.
@@ -143,6 +146,9 @@ select set_eq(
     -- 0022: filtered total for the Payments screen. Deliberately listed here
     -- so adding it was a decision, not an oversight.
     'payments_summary',
+    -- 0033: the product breakdown over the same range. Deliberately listed here
+    -- so adding it was a decision, not an oversight.
+    'product_report_range',
     'quarry_dashboard',
     'recently_deleted',
     'record_labour_payment',
@@ -690,6 +696,97 @@ select is(
    where n.nspname = 'public' and p.proname = 'quarry_dashboard'),
   'TABLE(total_outstanding numeric, total_expenses numeric, total_labour_pay numeric, total_loads bigint, total_sales numeric, overdue_customers bigint)',
   'quarry_dashboard() keeps its five original columns in order and appends overdue_customers'
+);
+
+
+-- ── daily_report_range() and product_report_range() (0033) ──────────────────
+-- Behaviour (the 31-day limit, the totals, the IST window) is proved in
+-- 04_daily_report_range.sql. These pin the shape and the grants.
+select is(
+  (select count(*)::int
+   from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = 'daily_report_range'
+     and not p.prosecdef   -- SECURITY INVOKER (not DEFINER)
+  ),
+  1,
+  'daily_report_range() exists and is SECURITY INVOKER'
+);
+
+select is(
+  (select count(*)::int
+   from information_schema.routine_privileges
+   where routine_schema = 'public'
+     and routine_name = 'daily_report_range'
+     and grantee = 'authenticated'
+     and privilege_type = 'EXECUTE'),
+  1,
+  'authenticated can call daily_report_range()'
+);
+
+select is(
+  (select count(*)::int
+   from information_schema.routine_privileges
+   where routine_schema = 'public'
+     and routine_name = 'daily_report_range'
+     and grantee = 'anon'),
+  0,
+  'anon cannot call daily_report_range()'
+);
+
+select is(
+  (select count(*)::int
+   from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = 'product_report_range'
+     and not p.prosecdef   -- SECURITY INVOKER (not DEFINER)
+  ),
+  1,
+  'product_report_range() exists and is SECURITY INVOKER'
+);
+
+select is(
+  (select count(*)::int
+   from information_schema.routine_privileges
+   where routine_schema = 'public'
+     and routine_name = 'product_report_range'
+     and grantee = 'authenticated'
+     and privilege_type = 'EXECUTE'),
+  1,
+  'authenticated can call product_report_range()'
+);
+
+select is(
+  (select count(*)::int
+   from information_schema.routine_privileges
+   where routine_schema = 'public'
+     and routine_name = 'product_report_range'
+     and grantee = 'anon'),
+  0,
+  'anon cannot call product_report_range()'
+);
+
+-- The app reads these results by column name, and the day rows are meant to be
+-- read like v_daily_summary's. Pinning the whole result type means a change to
+-- any column fails here rather than in a build that was already shipped.
+select is(
+  (select pg_get_function_result(p.oid)
+   from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'daily_report_range'),
+  'TABLE(is_total boolean, day date, total_loads bigint, total_sales numeric, total_expenses numeric, cash_collected numeric, upi_collected numeric, bank_collected numeric, cheque_collected numeric, total_collected numeric, credit_outstanding numeric, net_profit numeric)',
+  'daily_report_range() returns exactly is_total, day and the ten v_daily_summary figures, in order'
+);
+
+select is(
+  (select pg_get_function_result(p.oid)
+   from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'product_report_range'),
+  'TABLE(product_id uuid, loads bigint, quantity numeric, amount numeric)',
+  'product_report_range() returns exactly product_id, loads, quantity and amount'
 );
 
 

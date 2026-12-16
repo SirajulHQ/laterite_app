@@ -8280,6 +8280,360 @@ async function testPadhaarAmountRule() {
   });
 }
 
+// ── 27. daily_report_range() and product_report_range() (0033) ──────────────
+
+async function testDailyReportRange() {
+  group("daily_report_range() / product_report_range(): limit, totals, isolation");
+
+  const call = (name, args, token) =>
+    http(`/rest/v1/rpc/${name}`, { method: "POST", token, body: args });
+
+  const FIGURES = [
+    "total_loads",
+    "total_sales",
+    "total_expenses",
+    "cash_collected",
+    "upi_collected",
+    "bank_collected",
+    "cheque_collected",
+    "total_collected",
+    "credit_outstanding",
+    "net_profit",
+  ];
+  const figuresOf = (row) => FIGURES.map((k) => Number(row?.[k]));
+  function sameFigures(row, expected, message) {
+    assert(row, `${message}: no row`);
+    FIGURES.forEach((k, i) =>
+      close(row[k], expected[i], `${message}: ${k}`, 0.005),
+    );
+  }
+
+  const A = fx.data.a;
+  const B = fx.data.b;
+
+  // The window is 1 to 3 March 2031: far from every other group's data, so the
+  // totals below are exact. Instants are written in IST so the day edges sit on
+  // exactly 00:00:00 and 23:59:59.
+  //
+  //   1 Mar  L1 00:00:00 paid 1000 in cash at loading (cash 1000)
+  //          L2 23:59:59 credit 600
+  //          cash 300
+  //   2 Mar  L3 00:00:00 500, 200 paid by upi at loading (300 unpaid)
+  //          bank 120, cheque 80, expense 250
+  //   3 Mar  nothing
+  //   outside: 28 Feb 23:59:59 load 7777 and 4 Mar 00:00:00 load 8888
+  //   deleted: load 9999, cash 5555, expense 4444 (all on 1 Mar)
+  const FROM = "2031-03-01";
+  const TO = "2031-03-03";
+
+  const expectDay1 = [2, 1600, 0, 1300, 0, 0, 0, 1300, 600, 1600];
+  const expectDay2 = [1, 500, 250, 0, 200, 120, 80, 400, 300, 250];
+  const expectDay3 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const expectTotal = [3, 2100, 250, 1300, 200, 120, 80, 1700, 900, 1850];
+
+  await t("seeding the window in quarries A and B", async () => {
+    const load = async (token, d, over) => {
+      const res = await rpc(
+        "create_load",
+        {
+          p_customer_id: d.customer.id,
+          p_truck_id: d.truck.id,
+          p_product_id: d.product.id,
+          p_rate: 100,
+          p_payment_status: "credit",
+          p_payment_method: "cash",
+          p_paid_amount: 0,
+          ...over,
+        },
+        token,
+      );
+      assert(res.status < 300, `create_load failed: ${res.raw}`);
+      return res.row;
+    };
+    const payment = async (token, d, over) => {
+      const res = await rpc(
+        "record_payment",
+        { p_customer_id: d.customer.id, ...over },
+        token,
+      );
+      assert(res.status < 300, `record_payment failed: ${res.raw}`);
+      return res.row;
+    };
+    const expense = async (token, quarryId, amount, at) => {
+      const id = randomUUID();
+      const res = await rest("/expenses", {
+        token,
+        method: "POST",
+        prefer: "return=representation",
+        body: {
+          id,
+          quarry_id: quarryId,
+          category: "others",
+          title: `report-range-${TAG}`,
+          amount,
+          spent_at: at,
+        },
+      });
+      assert(res.status < 300, `expense insert failed: ${res.raw}`);
+      return id;
+    };
+    const softDelete = async (name, id) => {
+      const res = await rpc(name, { p_id: id }, fx.tokens.aSuper);
+      assert(res.status < 300, `${name} failed: ${res.raw}`);
+    };
+
+    const T = fx.tokens.aSuper;
+    await load(T, A, {
+      p_quantity: 10, p_total_amount: 1000, p_payment_status: "paid",
+      p_paid_amount: 1000, p_loaded_at: "2031-03-01T00:00:00+05:30",
+    });
+    await load(T, A, {
+      p_quantity: 4, p_total_amount: 600,
+      p_loaded_at: "2031-03-01T23:59:59+05:30",
+    });
+    await load(T, A, {
+      p_quantity: 5, p_total_amount: 500, p_payment_status: "partial",
+      p_payment_method: "upi", p_paid_amount: 200,
+      p_loaded_at: "2031-03-02T00:00:00+05:30",
+    });
+    await load(T, A, {
+      p_quantity: 1, p_total_amount: 7777,
+      p_loaded_at: "2031-02-28T23:59:59+05:30",
+    });
+    await load(T, A, {
+      p_quantity: 1, p_total_amount: 8888,
+      p_loaded_at: "2031-03-04T00:00:00+05:30",
+    });
+    const doomed = await load(T, A, {
+      p_quantity: 1, p_total_amount: 9999,
+      p_loaded_at: "2031-03-01T12:00:00+05:30",
+    });
+    await softDelete("soft_delete_load", doomed.id);
+
+    await payment(T, A, {
+      p_amount: 300, p_method: "cash", p_paid_at: "2031-03-01T12:00:00+05:30",
+    });
+    await payment(T, A, {
+      p_amount: 120, p_method: "bank", p_paid_at: "2031-03-02T23:59:59+05:30",
+    });
+    await payment(T, A, {
+      p_amount: 80, p_method: "cheque", p_paid_at: "2031-03-02T00:00:00+05:30",
+    });
+    const doomedPayment = await payment(T, A, {
+      p_amount: 5555, p_method: "cash", p_paid_at: "2031-03-01T15:00:00+05:30",
+    });
+    await softDelete("soft_delete_payment", doomedPayment.id);
+
+    await expense(T, fx.quarries.a.id, 250, "2031-03-02T10:00:00+05:30");
+    const doomedExpense = await expense(
+      T, fx.quarries.a.id, 4444, "2031-03-01T12:00:00+05:30",
+    );
+    await softDelete("soft_delete_expense", doomedExpense);
+
+    // Quarry B, all on 1 Mar: must never show up in A's report.
+    await load(fx.tokens.bSuper, B, {
+      p_quantity: 1, p_total_amount: 31337,
+      p_loaded_at: "2031-03-01T12:00:00+05:30",
+    });
+    await payment(fx.tokens.bSuper, B, {
+      p_amount: 222, p_method: "cash", p_paid_at: "2031-03-01T12:00:00+05:30",
+    });
+    await expense(fx.tokens.bSuper, fx.quarries.b.id, 111, "2031-03-01T12:00:00+05:30");
+  });
+
+  // ── who may call it ───────────────────────────────────────────────────────
+  for (const name of ["daily_report_range", "product_report_range"]) {
+    await t(`anon cannot call ${name}()`, async () => {
+      // ANON_KEY as apikey and no Authorization bearer: a genuinely
+      // unauthenticated request.
+      const res = await fetch(`${URL_BASE}/rest/v1/rpc/${name}`, {
+        method: "POST",
+        headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ p_from: FROM, p_to: TO }),
+      });
+      const raw = await res.text();
+      assert(
+        res.status === 401 || res.status === 403,
+        `expected 401/403 for anon (no Bearer), got ${res.status} ${raw}`,
+      );
+    });
+  }
+
+  await t("admin gets zero-filled zeros from daily_report_range()", async () => {
+    const res = await call("daily_report_range", { p_from: FROM, p_to: TO }, fx.tokens.admin);
+    eq(res.status, 200, `admin got ${res.status} ${res.raw}`);
+    eq(res.body.length, 4, "three day rows and the total row");
+    for (const row of res.body) sameFigures(row, expectDay3, "admin row");
+  });
+
+  await t("admin gets no rows from product_report_range()", async () => {
+    const res = await call("product_report_range", { p_from: FROM, p_to: TO }, fx.tokens.admin);
+    eq(res.status, 200, `admin got ${res.status} ${res.raw}`);
+    eq(res.body, [], "an admin has no products to report");
+  });
+
+  await t("a read-only user can call it and sees the same totals", async () => {
+    const res = await call("daily_report_range", { p_from: FROM, p_to: TO }, fx.tokens.aReader);
+    eq(res.status, 200, `read-only user got ${res.status} ${res.raw}`);
+    sameFigures(res.body.find((r) => r.is_total), expectTotal, "reader total");
+  });
+
+  // ── the limit ─────────────────────────────────────────────────────────────
+  await t("31 days is allowed (31 day rows and the total row)", async () => {
+    const res = await call("daily_report_range", { p_from: "2031-03-01", p_to: "2031-03-31" }, fx.tokens.aSuper);
+    eq(res.status, 200, `got ${res.status} ${res.raw}`);
+    eq(res.body.length, 32, "31 day rows plus the total row");
+    const prod = await call("product_report_range", { p_from: "2031-03-01", p_to: "2031-03-31" }, fx.tokens.aSuper);
+    eq(prod.status, 200, `product got ${prod.status} ${prod.raw}`);
+  });
+
+  for (const name of ["daily_report_range", "product_report_range"]) {
+    await t(`${name}(): 32 days is refused with HTTP 400, SQLSTATE 22023 and the message`, async () => {
+      const res = await call(name, { p_from: "2031-03-01", p_to: "2031-04-01" }, fx.tokens.aSuper);
+      eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
+      eq(res.body?.code, "22023", "SQLSTATE 22023 (invalid parameter value)");
+      eq(res.body?.message, "A report can cover at most 31 days", "the message");
+    });
+  }
+
+  await t("a 32-day request is refused for a read-only user too", async () => {
+    const res = await call("daily_report_range", { p_from: "2031-03-01", p_to: "2031-04-01" }, fx.tokens.aReader);
+    eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
+    eq(res.body?.code, "22023", "SQLSTATE 22023");
+  });
+
+  await t("an end date before the start date is refused", async () => {
+    const res = await call("daily_report_range", { p_from: "2031-03-05", p_to: "2031-03-04" }, fx.tokens.aSuper);
+    eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
+    eq(res.body?.code, "22023", "SQLSTATE 22023");
+    eq(res.body?.message, "The end date is before the start date", "the message");
+  });
+
+  await t("a null date is refused", async () => {
+    for (const args of [
+      { p_from: null, p_to: "2031-03-04" },
+      { p_from: "2031-03-04", p_to: null },
+    ]) {
+      const res = await call("daily_report_range", args, fx.tokens.aSuper);
+      eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
+      eq(res.body?.code, "22023", "SQLSTATE 22023");
+      eq(res.body?.message, "Choose a start date and an end date", "the message");
+    }
+  });
+
+  await t("an infinite or absurdly wide range is refused, not an overflow", async () => {
+    const infinite = await call("daily_report_range", { p_from: "2031-03-01", p_to: "infinity" }, fx.tokens.aSuper);
+    eq(infinite.status, 400, `expected 400, got ${infinite.status} ${infinite.raw}`);
+    eq(infinite.body?.code, "22023", "SQLSTATE 22023");
+    const wide = await call("product_report_range", { p_from: "0001-01-01", p_to: "9999-12-31" }, fx.tokens.aSuper);
+    eq(wide.status, 400, `expected 400, got ${wide.status} ${wide.raw}`);
+    eq(wide.body?.code, "22023", "SQLSTATE 22023");
+  });
+
+  // ── the numbers ───────────────────────────────────────────────────────────
+  await t("day rows are zero-filled and the total row is last", async () => {
+    const res = await call("daily_report_range", { p_from: FROM, p_to: TO }, fx.tokens.aSuper);
+    eq(res.status, 200, `got ${res.status} ${res.raw}`);
+    eq(
+      res.body.map((r) => [r.is_total, r.day]),
+      [[false, "2031-03-01"], [false, "2031-03-02"], [false, "2031-03-03"], [true, null]],
+      "1, 2 and 3 March, then the total row with no day",
+    );
+  });
+
+  await t("every figure is exact, on the IST day edges, with deleted rows and quarry B left out", async () => {
+    const res = await call("daily_report_range", { p_from: FROM, p_to: TO }, fx.tokens.aSuper);
+    eq(res.status, 200, `got ${res.status} ${res.raw}`);
+    const [d1, d2, d3, total] = res.body;
+    sameFigures(d1, expectDay1, "1 Mar");
+    sameFigures(d2, expectDay2, "2 Mar");
+    sameFigures(d3, expectDay3, "3 Mar");
+    sameFigures(total, expectTotal, "total");
+  });
+
+  await t("the total row is the sum of the day rows", async () => {
+    const res = await call("daily_report_range", { p_from: FROM, p_to: TO }, fx.tokens.aSuper);
+    const days = res.body.filter((r) => !r.is_total).map(figuresOf);
+    const total = figuresOf(res.body.find((r) => r.is_total));
+    FIGURES.forEach((k, i) =>
+      close(days.reduce((s, row) => s + row[i], 0), total[i], `sum of ${k}`, 0.005),
+    );
+  });
+
+  await t("quarry B sees only its own load, payment and expense", async () => {
+    const res = await call("daily_report_range", { p_from: FROM, p_to: TO }, fx.tokens.bSuper);
+    eq(res.status, 200, `got ${res.status} ${res.raw}`);
+    sameFigures(res.body.find((r) => r.is_total), [1, 31337, 111, 222, 0, 0, 0, 222, 31337, 31226], "B total");
+  });
+
+  await t("a soft-deleted load leaves the report at once", async () => {
+    const created = await rpc(
+      "create_load",
+      {
+        p_customer_id: A.customer.id, p_truck_id: A.truck.id, p_product_id: A.product.id,
+        p_quantity: 1, p_rate: 123, p_total_amount: 123,
+        p_payment_status: "credit", p_payment_method: "cash", p_paid_amount: 0,
+        p_loaded_at: "2031-03-03T10:00:00+05:30",
+      },
+      fx.tokens.aSuper,
+    );
+    assert(created.status < 300, `create_load failed: ${created.raw}`);
+    const withIt = await call("daily_report_range", { p_from: "2031-03-03", p_to: "2031-03-03" }, fx.tokens.aSuper);
+    sameFigures(withIt.body.find((r) => r.is_total), [1, 123, 0, 0, 0, 0, 0, 0, 123, 123], "with the load");
+    const del = await rpc("soft_delete_load", { p_id: created.row.id }, fx.tokens.aSuper);
+    assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
+    const without = await call("daily_report_range", { p_from: "2031-03-03", p_to: "2031-03-03" }, fx.tokens.aSuper);
+    sameFigures(without.body.find((r) => r.is_total), expectDay3, "after the soft delete");
+  });
+
+  // ── parity with the views the single-day screen reads ─────────────────────
+  await t("day rows match v_daily_summary for the same days", async () => {
+    const win = "day=gte.2031-02-28&day=lte.2031-03-04";
+    const view = await rest(`/v_daily_summary?${win}&select=*&order=day`, { token: fx.tokens.aSuper });
+    eq(view.status, 200, `view read failed: ${view.raw}`);
+    assert(view.body.length >= 3, `expected the seeded days in the view, got ${view.body.length}`);
+    const res = await call("daily_report_range", { p_from: "2031-02-28", p_to: "2031-03-04" }, fx.tokens.aSuper);
+    eq(res.status, 200, `got ${res.status} ${res.raw}`);
+    for (const v of view.body) {
+      const row = res.body.find((r) => !r.is_total && r.day === v.day);
+      sameFigures(row, figuresOf(v), `day ${v.day}`);
+    }
+  });
+
+  await t("product_report_range() matches v_product_daily_breakdown summed over the range", async () => {
+    const view = await rest(
+      `/v_product_daily_breakdown?day=gte.${FROM}&day=lte.${TO}&select=product_id,loads,quantity,amount`,
+      { token: fx.tokens.aSuper },
+    );
+    eq(view.status, 200, `view read failed: ${view.raw}`);
+    const sum = { loads: 0, quantity: 0, amount: 0 };
+    for (const v of view.body) {
+      assert(v.product_id === A.product.id, "quarry A has the one seeded product");
+      sum.loads += Number(v.loads);
+      sum.quantity += Number(v.quantity);
+      sum.amount += Number(v.amount);
+    }
+    const res = await call("product_report_range", { p_from: FROM, p_to: TO }, fx.tokens.aSuper);
+    eq(res.status, 200, `got ${res.status} ${res.raw}`);
+    eq(res.body.length, 1, "one product");
+    eq(res.body[0].product_id, A.product.id, "the seeded product");
+    close(res.body[0].loads, sum.loads, "loads");
+    close(res.body[0].quantity, sum.quantity, "quantity");
+    close(res.body[0].amount, sum.amount, "amount");
+    // And the absolute figures: L1 10 + L2 4 + L3 5 units, 1000 + 600 + 500.
+    close(res.body[0].loads, 3, "three live loads in the window");
+    close(res.body[0].quantity, 19, "19 units");
+    close(res.body[0].amount, 2100, "2100");
+  });
+
+  await t("quarry B's product report holds only quarry B's product", async () => {
+    const res = await call("product_report_range", { p_from: FROM, p_to: TO }, fx.tokens.bSuper);
+    eq(res.status, 200, `got ${res.status} ${res.raw}`);
+    eq(res.body.map((r) => r.product_id), [B.product.id], "only B's product");
+    close(res.body[0].amount, 31337, "B's amount");
+  });
+}
+
 async function main() {
   console.log(`# target ${URL_BASE}`);
   await setUp();
@@ -8310,6 +8664,7 @@ async function main() {
   await testBatchHIntegrity();
   await testLockedColumns();
   await testPadhaarAmountRule();
+  await testDailyReportRange();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);
