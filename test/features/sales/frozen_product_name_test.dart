@@ -8,7 +8,7 @@ import 'package:laterite_app/features/challan/view/challan_page.dart';
 import 'package:laterite_app/features/customers/view/customer_detail_page.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/loading/model/load_entry.dart';
-import 'package:laterite_app/features/loading/view/load_form_page.dart';
+import 'package:laterite_app/features/sales/view/load_form_page.dart';
 import 'package:laterite_app/features/sales/view/load_detail_page.dart';
 import 'package:laterite_app/features/sales/view/sales_history_page.dart';
 import 'package:laterite_app/features/trucks/view/truck_detail_page.dart';

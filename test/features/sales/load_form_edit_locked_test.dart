@@ -8,7 +8,7 @@ import 'package:laterite_app/core/data/supabase_mapper.dart';
 import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/loading/model/load_entry.dart';
-import 'package:laterite_app/features/loading/view/load_form_page.dart';
+import 'package:laterite_app/features/sales/view/load_form_page.dart';
 
 import '../../helpers/detail_host.dart';
 import '../../helpers/load_seed.dart';
