@@ -3,7 +3,7 @@ import 'package:laterite_app/core/data/quarry_data_source.dart';
 import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/features/customers/model/customer.dart';
 import 'package:laterite_app/features/expenses/model/expense.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/products/model/product.dart';
 import 'package:laterite_app/features/trucks/model/truck.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';

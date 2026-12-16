@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/core/widgets/app_widgets.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/products/model/product.dart';
 import 'package:laterite_app/features/products/view/product_form_page.dart';
 import 'package:laterite_app/features/products/view/products_page.dart';

@@ -6,7 +6,7 @@ import 'package:printing/printing.dart';
 
 import '../../../core/widgets/by_id_loader.dart';
 import '../../customers/model/customer.dart';
-import '../../loading/controller/repository_provider.dart';
+import '../../loading/controller/repository_scope.dart';
 import '../../loading/model/load_entry.dart';
 import '../../trucks/model/truck.dart';
 import '../utils/challan_pdf.dart';

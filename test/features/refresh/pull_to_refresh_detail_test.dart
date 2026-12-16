@@ -11,7 +11,7 @@ import 'package:laterite_app/features/expenses/model/expense.dart';
 import 'package:laterite_app/features/expenses/view/expense_detail_page.dart';
 import 'package:laterite_app/features/labour/model/labour.dart';
 import 'package:laterite_app/features/labour/view/labour_detail_page.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/products/model/product.dart';
 import 'package:laterite_app/features/recently_deleted/view/recently_deleted_page.dart';
 import 'package:laterite_app/features/sales/view/load_detail_page.dart';

@@ -9,7 +9,7 @@ import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../model/product.dart';
 import '../../auth/model/permissions.dart';
-import '../../loading/controller/repository_provider.dart';
+import '../../loading/controller/repository_scope.dart';
 
 /// Add or edit a product / quality with a configurable measurement unit.
 class ProductFormPage extends StatefulWidget {

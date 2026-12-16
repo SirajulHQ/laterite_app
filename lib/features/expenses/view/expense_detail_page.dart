@@ -11,8 +11,8 @@ import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/widgets/by_id_loader.dart';
 import '../../auth/model/permissions.dart';
-import '../../loading/controller/quarry_controller.dart';
-import '../../loading/controller/repository_provider.dart';
+import '../../loading/controller/quarry_repository.dart';
+import '../../loading/controller/repository_scope.dart';
 import '../model/expense.dart';
 import 'expense_form_page.dart';
 

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../features/loading/controller/quarry_controller.dart';
-import '../../features/loading/controller/repository_provider.dart';
+import '../../features/loading/controller/quarry_repository.dart';
+import '../../features/loading/controller/repository_scope.dart';
 import '../utils/coalescer.dart';
 import '../utils/error_helper.dart';
 import '../utils/toastification_helper.dart';

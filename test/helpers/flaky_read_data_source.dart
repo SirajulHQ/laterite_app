@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:laterite_app/core/data/local_data_source.dart';
 import 'package:laterite_app/core/data/local_store.dart';
 import 'package:laterite_app/core/data/quarry_data_source.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 
 /// A [LocalDataSource] test double with controllable read failures and latencies.

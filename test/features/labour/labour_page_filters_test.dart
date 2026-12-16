@@ -8,7 +8,7 @@ import 'package:laterite_app/features/labour/model/labour.dart';
 import 'package:laterite_app/features/labour/view/labour_detail_page.dart';
 import 'package:laterite_app/features/labour/view/labour_form_page.dart';
 import 'package:laterite_app/features/labour/view/labour_page.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';

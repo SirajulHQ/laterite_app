@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laterite_app/core/data/quarry_data_source.dart';
 import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/features/expenses/model/expense.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/more/utils/csv_exporter.dart';
 import 'package:laterite_app/features/more/utils/export_tables.dart';
 import 'package:laterite_app/features/payments/model/payment.dart';

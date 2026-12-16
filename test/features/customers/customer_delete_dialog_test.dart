@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/customers/view/customer_detail_page.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';

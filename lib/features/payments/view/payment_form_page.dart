@@ -8,7 +8,7 @@ import '../../../core/utils/toastification_helper.dart';
 import '../../../core/enums/enums.dart';
 import '../model/payment.dart';
 import '../../auth/model/permissions.dart';
-import '../../loading/controller/repository_provider.dart';
+import '../../loading/controller/repository_scope.dart';
 
 /// Record a payment received from a customer (optionally against a load).
 class PaymentFormPage extends StatefulWidget {

@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/challan/view/challan_page.dart';
 import 'package:laterite_app/features/customers/view/customer_detail_page.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/loading/model/load_entry.dart';
 import 'package:laterite_app/features/loading/view/load_form_page.dart';
 import 'package:laterite_app/features/sales/view/load_detail_page.dart';

@@ -7,7 +7,7 @@ import 'package:printing/printing.dart';
 import 'package:laterite_app/core/data/quarry_data_source.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/challan/view/challan_page.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 
 import '../../helpers/detail_host.dart';
 import '../../helpers/flaky_read_data_source.dart';

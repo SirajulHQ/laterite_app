@@ -7,7 +7,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/model/permissions.dart';
-import '../../loading/controller/repository_provider.dart';
+import '../../loading/controller/repository_scope.dart';
 import '../model/audit_log_entry.dart';
 import '../utils/audit_log_sentence.dart';
 

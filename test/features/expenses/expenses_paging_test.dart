@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laterite_app/core/widgets/paged_list_controller.dart';
 import 'package:laterite_app/features/expenses/model/expense.dart';
 import 'package:laterite_app/features/labour/model/labour.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 
 import '../../helpers/fake_data_source.dart';
 

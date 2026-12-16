@@ -8,7 +8,7 @@ import 'package:laterite_app/features/customers/model/customer.dart';
 import 'package:laterite_app/features/customers/view/customer_detail_page.dart';
 import 'package:laterite_app/features/expenses/model/expense.dart';
 import 'package:laterite_app/features/expenses/view/expenses_page.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/payments/model/payment.dart';
 import 'package:laterite_app/features/payments/view/payments_page.dart';
 

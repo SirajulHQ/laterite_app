@@ -1,5 +1,5 @@
 import 'package:laterite_app/core/data/quarry_data_source.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 
 /// A [QuarryDataSource] stub whose writes throw [StateError] when [shouldFail] is true.

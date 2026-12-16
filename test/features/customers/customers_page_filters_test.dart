@@ -10,7 +10,7 @@ import 'package:laterite_app/core/widgets/app_widgets.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/customers/model/customer.dart';
 import 'package:laterite_app/features/customers/view/customers_page.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/payments/model/payment.dart';
 
 import '../../helpers/fake_data_source.dart';

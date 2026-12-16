@@ -8,7 +8,7 @@ import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/core/utils/formatters.dart';
 import 'package:laterite_app/core/widgets/app_widgets.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/sales/view/load_detail_page.dart';
 
 import '../../helpers/detail_host.dart';

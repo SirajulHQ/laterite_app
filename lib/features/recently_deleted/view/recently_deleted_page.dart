@@ -7,7 +7,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/model/permissions.dart';
-import '../../loading/controller/repository_provider.dart';
+import '../../loading/controller/repository_scope.dart';
 import '../model/deleted_entry.dart';
 
 /// Superuser-only view of soft-deleted records from the last 30 days.

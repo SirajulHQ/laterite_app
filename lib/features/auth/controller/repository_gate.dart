@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
-import '../../loading/controller/quarry_controller.dart';
-import '../../loading/controller/repository_provider.dart';
+import '../../loading/controller/quarry_repository.dart';
+import '../../loading/controller/repository_scope.dart';
 import '../model/auth_session.dart';
 import 'auth_controller.dart';
 

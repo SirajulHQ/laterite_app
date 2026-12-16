@@ -9,7 +9,7 @@ import 'package:laterite_app/core/data/quarry_data_source.dart';
 import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/core/utils/error_helper.dart';
 import 'package:laterite_app/features/auth/model/permissions.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/loading/model/load_entry.dart';
 
 import '../../../helpers/failing_data_source.dart';

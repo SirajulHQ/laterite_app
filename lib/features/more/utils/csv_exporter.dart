@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/data/quarry_data_source.dart';
 import '../../../core/utils/csv_writer.dart';
-import '../../loading/controller/quarry_controller.dart';
+import '../../loading/controller/quarry_repository.dart';
 import 'export_tables.dart';
 
 /// Rows asked of the server per request during an export.

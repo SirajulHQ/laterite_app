@@ -6,7 +6,7 @@ import 'package:laterite_app/core/data/local_data_source.dart';
 import 'package:laterite_app/core/data/local_store.dart';
 import 'package:laterite_app/core/data/supabase_mapper.dart';
 import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/loading/model/load_entry.dart';
 import 'package:laterite_app/features/loading/view/load_form_page.dart';
 

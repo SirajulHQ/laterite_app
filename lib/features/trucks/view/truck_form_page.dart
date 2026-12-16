@@ -6,7 +6,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../model/truck.dart';
 import '../../auth/model/permissions.dart';
-import '../../loading/controller/repository_provider.dart';
+import '../../loading/controller/repository_scope.dart';
 
 /// Add or edit a reusable truck record (with its regular driver).
 class TruckFormPage extends StatefulWidget {

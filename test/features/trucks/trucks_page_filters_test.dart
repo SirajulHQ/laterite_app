@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:laterite_app/core/widgets/app_widgets.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/trucks/model/truck.dart';
 import 'package:laterite_app/features/trucks/view/trucks_page.dart';
 

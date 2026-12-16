@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../../features/loading/controller/repository_provider.dart';
+import '../../features/loading/controller/repository_scope.dart';
 import 'error_helper.dart';
 import 'toastification_helper.dart';
 

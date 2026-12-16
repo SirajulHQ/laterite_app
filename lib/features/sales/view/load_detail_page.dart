@@ -11,7 +11,7 @@ import '../../../core/widgets/app_widgets.dart';
 import '../../../core/widgets/by_id_loader.dart';
 import '../../../core/enums/enums.dart';
 import '../../auth/model/permissions.dart';
-import '../../loading/controller/repository_provider.dart';
+import '../../loading/controller/repository_scope.dart';
 import '../../loading/model/load_entry.dart';
 import '../../loading/view/load_form_page.dart';
 import '../../challan/view/challan_page.dart';

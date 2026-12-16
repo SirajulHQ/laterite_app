@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/expenses/model/expense.dart';
 import 'package:laterite_app/features/expenses/view/expense_form_page.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 
 import '../../helpers/fake_data_source.dart';
 

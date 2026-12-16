@@ -13,7 +13,7 @@ import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/model/permissions.dart';
 import '../../labour/model/labour.dart';
-import '../../loading/controller/repository_provider.dart';
+import '../../loading/controller/repository_scope.dart';
 import '../model/expense.dart';
 
 /// Add or edit an expense.

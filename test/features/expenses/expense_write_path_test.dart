@@ -14,7 +14,7 @@ import 'package:laterite_app/features/auth/model/permissions.dart';
 import 'package:laterite_app/features/expenses/model/expense.dart';
 import 'package:laterite_app/features/expenses/view/expense_form_page.dart';
 import 'package:laterite_app/features/labour/model/labour.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 
 import '../../helpers/failing_data_source.dart';
 import '../../helpers/fake_data_source.dart';

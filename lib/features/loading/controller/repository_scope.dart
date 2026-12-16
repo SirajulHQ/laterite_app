@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import 'quarry_controller.dart';
+import 'quarry_repository.dart';
 
 /// Exposes the [QuarryRepository] to the widget tree and rebuilds dependents
 /// when it notifies. Access via `RepositoryScope.of(context)`.

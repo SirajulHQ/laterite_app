@@ -8,8 +8,8 @@ import 'package:laterite_app/core/data/local_store.dart';
 import 'package:laterite_app/features/auth/controller/auth_controller.dart';
 import 'package:laterite_app/features/auth/controller/auth_scope.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
-import 'package:laterite_app/features/loading/controller/repository_provider.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
+import 'package:laterite_app/features/loading/controller/repository_scope.dart';
 
 /// Builds a [QuarryRepository] backed by [LocalDataSource] with in-memory prefs.
 Future<QuarryRepository> buildTestRepository({

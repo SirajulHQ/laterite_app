@@ -7,7 +7,7 @@ import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/core/utils/formatters.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/customers/model/customer.dart';
-import 'package:laterite_app/features/loading/controller/quarry_controller.dart';
+import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/payments/model/payment.dart';
 import 'package:laterite_app/features/payments/view/payment_form_page.dart';
 import 'package:laterite_app/features/payments/view/payments_page.dart';

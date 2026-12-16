@@ -10,7 +10,7 @@ import '../../../core/utils/refresh_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../auth/model/permissions.dart';
-import '../../loading/controller/repository_provider.dart';
+import '../../loading/controller/repository_scope.dart';
 import '../model/labour.dart';
 import 'labour_form_page.dart';
 
