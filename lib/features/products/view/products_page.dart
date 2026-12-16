@@ -10,7 +10,7 @@ import '../../../core/widgets/list_filter_bar.dart';
 import '../model/product.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
-import 'product_filters.dart';
+import '../model/product_filters.dart';
 import 'product_form_page.dart';
 
 /// Products / Quality management: list of products with default rate + unit,

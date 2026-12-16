@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:laterite_app/features/trucks/model/truck.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
-import 'package:laterite_app/features/trucks/view/truck_filters.dart';
+import 'package:laterite_app/features/trucks/model/truck_filters.dart';
 
 Truck t(
   String id,

@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../controller/csv_exporter.dart';
+import '../utils/csv_exporter.dart';
 
 /// Modal progress dialog shown while exporting CSV files.
 class ExportProgressDialog extends StatelessWidget {

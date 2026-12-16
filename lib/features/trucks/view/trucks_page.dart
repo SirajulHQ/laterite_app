@@ -13,7 +13,7 @@ import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_controller.dart';
 import '../../loading/controller/repository_provider.dart';
 import 'truck_detail_page.dart';
-import 'truck_filters.dart';
+import '../model/truck_filters.dart';
 import 'truck_form_page.dart';
 
 /// Reusable truck & driver records, with search and a load filter.

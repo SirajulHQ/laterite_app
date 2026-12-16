@@ -9,7 +9,7 @@ import '../../customers/model/customer.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../../loading/model/load_entry.dart';
 import '../../trucks/model/truck.dart';
-import '../controller/challan_pdf.dart';
+import '../utils/challan_pdf.dart';
 
 /// Builds the challan PDF for a load. [ChallanPdf.build] in the app.
 typedef ChallanPdfBuilder =

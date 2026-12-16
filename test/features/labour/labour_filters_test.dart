@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:laterite_app/features/labour/model/labour.dart';
-import 'package:laterite_app/features/labour/view/labour_filters.dart';
+import 'package:laterite_app/features/labour/model/labour_filters.dart';
 
 SalaryPayment pay(DateTime when, {String id = 'sp'}) => SalaryPayment(
   id: '$id-${when.microsecondsSinceEpoch}',

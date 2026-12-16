@@ -13,7 +13,7 @@ import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_controller.dart';
 import '../../loading/controller/repository_provider.dart';
 import 'customer_detail_page.dart';
-import 'customer_filters.dart';
+import '../model/customer_filters.dart';
 import 'customer_form_page.dart';
 
 /// Customer master list with search, a balance filter and outstanding balance

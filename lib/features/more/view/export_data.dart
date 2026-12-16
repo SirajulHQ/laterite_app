@@ -11,8 +11,8 @@ import '../../auth/controller/auth_scope.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_controller.dart';
 import '../../loading/controller/repository_provider.dart';
-import '../controller/csv_exporter.dart';
-import '../controller/export_tables.dart';
+import '../utils/csv_exporter.dart';
+import '../utils/export_tables.dart';
 import '../widgets/export_progress_dialog.dart';
 
 class ExportEnvironment {

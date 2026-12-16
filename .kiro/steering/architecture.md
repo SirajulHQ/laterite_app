@@ -5,7 +5,7 @@ inclusion: always
 # Laterite App Architecture
 
 This is a **Supabase-backed, feature-first Flutter app** with a **single centralized
-state repository** and **`InheritedNotifier`-based dependency injection**. It is *not*
+state repository** and **`InheritedNotifier`-based dependency injection**. It is _not_
 a per-feature REST MVVM app. Follow the patterns that are actually here; do not
 introduce REST viewmodels or per-feature API clients.
 
@@ -63,32 +63,37 @@ lib/
 │   ├── utils/                # logger, formatters, validators, dimensions, helpers
 │   └── widgets/              # shared cross-feature widgets (app_widgets.dart, list_filter_bar.dart, …)
 └── features/<name>/
-    ├── model/                # plain Dart data classes with fromJson/toJson (+ some *_filters.dart pure filter logic)
+    ├── model/                # plain Dart data classes with fromJson/toJson, plus *_filters.dart pure filter logic
     ├── view/                 # *_page.dart screens
     ├── widgets/              # feature-specific widgets, dialogs, sheets
-    ├── controller/           # state / wiring (only where a feature needs it — see note)
-    └── utils/                # feature-specific pure helpers/validators
+    ├── controller/           # real state or wiring only (auth, loading) + admin_api.dart — see note
+    └── utils/                # feature-specific pure helpers (validators, PDF builders, CSV export)
 ```
 
 Not every feature has every folder. Most features are just `model/` + `view/` because
 their state lives in the shared `QuarryRepository`.
 
-## Naming reality (read before "fixing" folders)
+## Where things live (read before "fixing" folders)
 
-`controller/` is used loosely across the app and does **not** always mean per-feature
-UI state:
+- **Filters** (`*_filters.dart`) are pure logic — enums + `abstract final class` of
+  static functions, no Flutter UI — and live in each feature's **`model/`**
+  (labour, customers, products, trucks, sales, payments).
+- **Feature helpers/engines** (PDF builders, CSV export) live in **`utils/`**:
+  `challan/utils/challan_pdf.dart`, `more/utils/csv_exporter.dart`,
+  `more/utils/export_tables.dart`.
+- **`controller/`** holds only real state or app wiring:
+  - `auth/controller/` — session state (`AuthController`) plus DI wiring
+    (`AuthScope`, `RepositoryGate`).
+  - `loading/controller/` — the shared `QuarryRepository` and `RepositoryScope`. This
+    "feature" is really the app's data/state hub, not a screen.
+  - `admin/controller/admin_api.dart` — stays here on purpose. It is a Supabase Edge
+    Function client (an API layer), but it is admin-only and lives outside the
+    `QuarryDataSource`/`QuarryRepository` path, so there is no feature data source to
+    fold it into. Moving it to `utils/` would misrepresent it as a pure helper, and it
+    is the closest thing admin has to its own repository. Leave it in `controller/`.
 
-- `auth/controller/` — real session state (`AuthController`) plus DI wiring
-  (`AuthScope`, `RepositoryGate`).
-- `loading/controller/` — the shared `QuarryRepository` and `RepositoryScope`. This
-  "feature" is really the app's data/state hub, not a screen.
-- `admin/controller/admin_api.dart` — a Supabase Edge Function client (an API layer).
-- `challan/controller/challan_pdf.dart`, `more/controller/csv_exporter.dart`,
-  `more/controller/export_tables.dart` — pure helpers/engines, not state.
-
-This inconsistency is known and intentional-by-history. Renaming these folders purely
-to match a generic MVVM template is discouraged: it churns imports and tests for no
-behavioral gain.
+Renaming folders purely to match a generic MVVM template is discouraged: it churns
+imports and tests for no behavioral gain.
 
 ## Permissions
 

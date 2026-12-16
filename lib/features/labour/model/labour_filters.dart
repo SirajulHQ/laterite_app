@@ -1,5 +1,5 @@
 import '../../../core/utils/list_filter.dart';
-import '../model/labour.dart';
+import 'labour.dart';
 
 /// The chips on the Labour screen.
 enum LabourFilter { all, hasOvertime, notPaidThisMonth }

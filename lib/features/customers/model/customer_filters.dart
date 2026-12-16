@@ -1,5 +1,5 @@
 import '../../../core/utils/list_filter.dart';
-import '../model/customer.dart';
+import 'customer.dart';
 
 /// The balance chips on the Customers screen.
 enum CustomerFilter { all, owing, settled }

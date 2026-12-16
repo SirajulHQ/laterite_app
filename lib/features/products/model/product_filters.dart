@@ -1,5 +1,5 @@
 import '../../../core/utils/list_filter.dart';
-import '../model/product.dart';
+import 'product.dart';
 
 /// The status chips on the Products screen.
 enum ProductFilter { all, active, inactive }

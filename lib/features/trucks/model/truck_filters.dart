@@ -1,6 +1,6 @@
 import '../../../core/utils/list_filter.dart';
-import '../model/truck.dart';
-import '../model/truck_stats.dart';
+import 'truck.dart';
+import 'truck_stats.dart';
 
 /// The load chips on the Trucks screen.
 enum TruckFilter { all, withLoads, noLoads }

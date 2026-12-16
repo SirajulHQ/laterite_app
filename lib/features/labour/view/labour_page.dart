@@ -11,7 +11,7 @@ import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_provider.dart';
 import '../model/labour.dart';
 import 'labour_detail_page.dart';
-import 'labour_filters.dart';
+import '../model/labour_filters.dart';
 import 'labour_form_page.dart';
 
 /// Labour / workers list with a pay total, search and filter chips, grouped
