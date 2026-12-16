@@ -4,7 +4,7 @@ import '../../customers/view/customers_page.dart';
 import '../../dashboard/view/dashboard_page.dart';
 import '../../more/view/more_page.dart';
 import '../../sales/view/sales_history_page.dart';
-import 'floating_nav_bar.dart';
+import '../widgets/floating_nav_bar.dart';
 
 /// Root navigation shell with a bottom bar for the primary modules and a
 /// "More" tab for the rest.

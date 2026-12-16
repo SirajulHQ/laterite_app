@@ -13,7 +13,7 @@ import '../model/admin_quarry.dart';
 import '../model/admin_user.dart';
 import 'add_user_page.dart';
 import 'quarry_form_page.dart';
-import 'user_actions_sheet.dart';
+import '../widgets/user_actions_sheet.dart';
 
 /// Quarry details and user management page for admins.
 class QuarryDetailPage extends StatefulWidget {

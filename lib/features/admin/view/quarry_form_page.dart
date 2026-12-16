@@ -10,7 +10,7 @@ import '../../auth/model/permissions.dart';
 import '../controller/admin_api.dart';
 import '../model/admin_quarry.dart';
 import '../utils/admin_validators.dart';
-import 'credentials_dialog.dart';
+import '../widgets/credentials_dialog.dart';
 import 'quarry_detail_page.dart';
 
 /// Create or edit a quarry.

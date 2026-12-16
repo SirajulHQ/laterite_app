@@ -9,7 +9,7 @@ import '../../../core/utils/toastification_helper.dart';
 import '../../auth/model/permissions.dart';
 import '../controller/admin_api.dart';
 import '../utils/admin_validators.dart';
-import 'credentials_dialog.dart';
+import '../widgets/credentials_dialog.dart';
 
 /// Adds a superuser or read-only user to a quarry.
 class AddUserPage extends StatefulWidget {
