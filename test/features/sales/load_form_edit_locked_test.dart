@@ -6,6 +6,7 @@ import 'package:laterite_app/core/data/local_data_source.dart';
 import 'package:laterite_app/core/data/local_store.dart';
 import 'package:laterite_app/core/data/supabase_mapper.dart';
 import 'package:laterite_app/core/enums/enums.dart';
+import 'package:laterite_app/features/labour/model/labour.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/loading/model/load_entry.dart';
 import 'package:laterite_app/features/sales/view/load_form_page.dart';
@@ -26,8 +27,8 @@ class _Recording extends LocalDataSource {
   }
 }
 
-/// The edit form shows product, unit, rate and the payment state as plain
-/// read-only rows and never sends them; create is untouched.
+/// The edit form shows product, unit, rate, assigned crew and payment state as
+/// read-only rows and never sends them; create and duplicate keep crew pickers.
 void main() {
   Future<(QuarryRepository, _Recording, LoadEntry)> seeded() async {
     SharedPreferences.setMockInitialValues({});
@@ -35,6 +36,12 @@ void main() {
     final repo = QuarryRepository(ds, canWrite: true);
     await repo.init();
     await seedMasters(repo);
+    await repo.saveLabour(
+      Labour(id: 'labour-1', name: 'Asha', createdAt: DateTime(2026, 1, 1)),
+    );
+    await repo.saveLabour(
+      Labour(id: 'labour-2', name: 'Bina', createdAt: DateTime(2026, 1, 1)),
+    );
     // 2 x 55.50 = 111 (whole-rupee total), part paid by UPI.
     final load = await repo.createLoad(
       customerId: 'c1',
@@ -49,6 +56,7 @@ void main() {
       paymentStatus: PaymentStatus.partial,
       paymentMethod: PaymentMethod.upi,
       paidAmount: 40,
+      labourIds: const ['labour-2', 'labour-1'],
       loadedAt: DateTime(2026, 4, 1, 9),
     );
     return (repo, ds, load);
@@ -66,77 +74,85 @@ void main() {
   Finder lockedText(String label, String value) =>
       find.descendant(of: locked(label), matching: find.text(value));
 
+  Finder crewChip(String name) => find.widgetWithText(FilterChip, name);
+
   Future<void> drain(WidgetTester tester) async {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
   }
 
   group('edit form', () {
-    testWidgets('shows product, unit, rate and payment as read-only rows', (
-      tester,
-    ) async {
-      final (repo, _, load) = await seeded();
-      await bigView(tester);
-      await pumpOpened(tester, repo, LoadFormPage.edit(load));
-      await tester.pumpAndSettle();
+    testWidgets(
+      'shows product, unit, rate, assigned crew and payment as read-only rows',
+      (tester) async {
+        final (repo, _, load) = await seeded();
+        await bigView(tester);
+        await pumpOpened(tester, repo, LoadFormPage.edit(load));
+        await tester.pumpAndSettle();
 
-      expect(find.text('Edit Load'), findsOneWidget);
+        expect(find.text('Edit Load'), findsOneWidget);
 
-      expect(lockedText('Material / quality', 'Laterite'), findsOneWidget);
-      expect(lockedText('Unit', 'Tonnes'), findsOneWidget);
-      expect(lockedText('Rate', '₹55.50'), findsOneWidget);
-      expect(lockedText('Payment status', 'Partial'), findsOneWidget);
-      expect(lockedText('Amount paid', '₹40'), findsOneWidget);
-      expect(lockedText('Method', 'UPI'), findsOneWidget);
+        expect(lockedText('Material / quality', 'Laterite'), findsOneWidget);
+        expect(lockedText('Unit', 'Tonnes'), findsOneWidget);
+        expect(lockedText('Rate', '₹55.50'), findsOneWidget);
+        expect(lockedText('Payment status', 'Partial'), findsOneWidget);
+        expect(lockedText('Amount paid', '₹40'), findsOneWidget);
+        expect(lockedText('Method', 'UPI'), findsOneWidget);
+        expect(lockedText('Assigned crew', 'Bina, Asha'), findsOneWidget);
 
-      // The one-line hint, verbatim.
-      expect(
-        find.text(
-          'To change payments, use Record payment. To fix the product or '
-          'rate, delete this load and enter it again.',
-        ),
-        findsOneWidget,
-      );
-      expect(kLoadEditLockedHint, contains('Record payment'));
-    });
-
-    testWidgets('has no editable control for product, rate, unit or payment', (
-      tester,
-    ) async {
-      final (repo, _, load) = await seeded();
-      await bigView(tester);
-      await pumpOpened(tester, repo, LoadFormPage.edit(load));
-      await tester.pumpAndSettle();
-
-      // No payment status or method chips at all.
-      expect(find.byType(ChoiceChip), findsNothing);
-      // No rate or paid-amount input.
-      expect(find.widgetWithText(TextFormField, 'Rate *'), findsNothing);
-      expect(
-        find.widgetWithText(TextFormField, 'Amount paid now'),
-        findsNothing,
-      );
-      // The product picker (which carried the "*" label) is gone.
-      expect(find.text('Material / quality *'), findsNothing);
-      expect(find.text('Add product'), findsNothing);
-
-      // Each locked row is a plain InputDecorator with no tap handler.
-      for (final label in [
-        'Material / quality',
-        'Unit',
-        'Rate',
-        'Payment status',
-        'Amount paid',
-        'Method',
-      ]) {
-        expect(locked(label), findsOneWidget, reason: label);
+        // The one-line hint, verbatim.
         expect(
-          find.ancestor(of: locked(label), matching: find.byType(InkWell)),
-          findsNothing,
-          reason: '$label must not be tappable',
+          find.text(
+            'To change payments, use Record payment. To fix the product or '
+            'rate, delete this load and enter it again.',
+          ),
+          findsOneWidget,
         );
-      }
-    });
+        expect(kLoadEditLockedHint, contains('Record payment'));
+      },
+    );
+
+    testWidgets(
+      'has no editable control for product, rate, unit, crew or payment',
+      (tester) async {
+        final (repo, _, load) = await seeded();
+        await bigView(tester);
+        await pumpOpened(tester, repo, LoadFormPage.edit(load));
+        await tester.pumpAndSettle();
+
+        // No payment status or method chips at all.
+        expect(find.byType(ChoiceChip), findsNothing);
+        // No rate or paid-amount input.
+        expect(find.widgetWithText(TextFormField, 'Rate *'), findsNothing);
+        expect(
+          find.widgetWithText(TextFormField, 'Amount paid now'),
+          findsNothing,
+        );
+        // The product picker (which carried the "*" label) is gone.
+        expect(find.text('Material / quality *'), findsNothing);
+        expect(find.text('Add product'), findsNothing);
+        expect(find.text('Labour assigned'), findsNothing);
+        expect(find.byType(FilterChip), findsNothing);
+
+        // Each locked row is a plain InputDecorator with no tap handler.
+        for (final label in [
+          'Material / quality',
+          'Assigned crew',
+          'Unit',
+          'Rate',
+          'Payment status',
+          'Amount paid',
+          'Method',
+        ]) {
+          expect(locked(label), findsOneWidget, reason: label);
+          expect(
+            find.ancestor(of: locked(label), matching: find.byType(InkWell)),
+            findsNothing,
+            reason: '$label must not be tappable',
+          );
+        }
+      },
+    );
 
     testWidgets('keeps the editable fields editable', (tester) async {
       final (repo, _, load) = await seeded();
@@ -226,12 +242,25 @@ void main() {
 
       // And what the Supabase source would put on the wire for that row.
       final body = SupabaseRowMapper.loadUpdateRow(sent);
+      expect(body.keys.toSet(), {
+        'customer_id',
+        'truck_id',
+        'driver_name',
+        'driver_phone',
+        'quantity',
+        'total_amount',
+        'notes',
+        'loaded_at',
+      });
       expect(body['quantity'], 4);
       expect(body['total_amount'], 222);
       for (final key in [
         'product_id',
         'unit',
         'rate',
+        'labour_ids',
+        'labour_names',
+        'dispatcher_name',
         'payment_status',
         'paid_amount',
         'payment_method',
@@ -255,6 +284,16 @@ void main() {
       expect(find.text('Product / Material'), findsOneWidget);
       expect(find.textContaining('Rate (₹ /'), findsOneWidget);
       expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.text('Labour assigned'), findsOneWidget);
+      expect(crewChip('Asha'), findsOneWidget);
+      expect(crewChip('Bina'), findsOneWidget);
+      expect(tester.widget<FilterChip>(crewChip('Asha')).selected, isFalse);
+      expect(tester.widget<FilterChip>(crewChip('Bina')).selected, isFalse);
+
+      await tester.tap(crewChip('Asha'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilterChip>(crewChip('Asha')).selected, isTrue);
+
       expect(find.text('Cash'), findsOneWidget);
       expect(find.text('Credit'), findsOneWidget);
       expect(find.text(kLoadEditLockedHint), findsNothing);
@@ -294,6 +333,15 @@ void main() {
       expect(find.text('New Load Entry'), findsOneWidget);
       expect(find.textContaining('Rate (₹ /'), findsOneWidget);
       expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.text('Labour assigned'), findsOneWidget);
+      expect(tester.widget<FilterChip>(crewChip('Bina')).selected, isTrue);
+      expect(tester.widget<FilterChip>(crewChip('Asha')).selected, isTrue);
+
+      await tester.tap(crewChip('Asha'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilterChip>(crewChip('Asha')).selected, isFalse);
+      expect(tester.widget<FilterChip>(crewChip('Bina')).selected, isTrue);
+
       expect(find.text('Cash'), findsOneWidget);
       expect(find.text('Credit'), findsOneWidget);
       expect(find.text(kLoadEditLockedHint), findsNothing);

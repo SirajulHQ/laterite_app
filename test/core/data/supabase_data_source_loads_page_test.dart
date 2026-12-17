@@ -25,6 +25,9 @@ void main() {
         'notes': 'Delivery at site B',
         'loaded_at': '2024-11-15T14:30:00.000Z',
         'challan_number': 'LQ-2024-0042',
+        'labour_ids': ['labour-2', 'labour-1'],
+        'labour_names': ['Bina', 'Asha'],
+        'dispatcher_name': 'Supervisor Dev',
       };
 
       // Map through the shared mapper
@@ -46,6 +49,11 @@ void main() {
       expect(mapped['paidAmount'], 5000.0);
       expect(mapped['notes'], 'Delivery at site B');
       expect(mapped['challanNumber'], 'LQ-2024-0042');
+      expect(mapped['labourAssignments'], [
+        {'id': 'labour-2', 'name': 'Bina'},
+        {'id': 'labour-1', 'name': 'Asha'},
+      ]);
+      expect(mapped['dispatcherName'], 'Supervisor Dev');
 
       // Timestamp should be converted to local time
       expect(mapped['loadedAt'], isA<String>());
@@ -69,6 +77,15 @@ void main() {
       expect(entry.paidAmount, 5000.0);
       expect(entry.notes, 'Delivery at site B');
       expect(entry.challanNumber, 'LQ-2024-0042');
+      expect(entry.labourAssignments.map((item) => item.id), [
+        'labour-2',
+        'labour-1',
+      ]);
+      expect(entry.labourAssignments.map((item) => item.name), [
+        'Bina',
+        'Asha',
+      ]);
+      expect(entry.dispatcherName, 'Supervisor Dev');
     });
 
     test('handles null/empty optional fields correctly', () {
@@ -129,6 +146,22 @@ void main() {
           status == 'paid' ? PaymentStatus.paid : PaymentStatus.credit,
         );
       }
+    });
+
+    test('rejects mismatched labour id and name arrays', () {
+      expect(
+        () => SupabaseRowMapper.loadFromRow({
+          'labour_ids': ['labour-1', 'labour-2'],
+          'labour_names': ['Asha'],
+        }),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            'Load labour assignment data is inconsistent',
+          ),
+        ),
+      );
     });
 
     test('a 23:50 loaded_at keeps its own local day after mapping', () {

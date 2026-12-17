@@ -109,7 +109,6 @@ void main() {
         'total_amount',
         'notes',
         'loaded_at',
-        'labour_ids',
       });
       // ...with the form's values.
       expect(body['customer_id'], 'cust-1');
@@ -126,6 +125,9 @@ void main() {
         'product_id',
         'unit',
         'rate',
+        'labour_ids',
+        'labour_names',
+        'dispatcher_name',
         'payment_status',
         'paid_amount',
         'payment_method',

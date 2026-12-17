@@ -10,6 +10,7 @@ void main() {
         'name': 'Test Quarry',
         'address': '123 Main Rd',
         'phone': '9876543210',
+        'gstin': '22AAAAA0000A1Z5',
         'challanPrefix': 'LQ',
         'isActive': true,
         'createdAt': '2026-01-01T10:00:00+00:00',
@@ -20,6 +21,7 @@ void main() {
 
       expect(quarry.id, 'q1');
       expect(quarry.name, 'Test Quarry');
+      expect(quarry.gstin, '22AAAAA0000A1Z5');
       expect(quarry.challanPrefix, 'LQ');
       expect(quarry.isActive, isTrue);
       expect(quarry.createdAt, DateTime.parse('2026-01-01T10:00:00+00:00'));
@@ -53,6 +55,7 @@ void main() {
       expect(quarry.name, '');
       expect(quarry.address, '');
       expect(quarry.phone, '');
+      expect(quarry.gstin, '');
       expect(quarry.challanPrefix, '');
       expect(quarry.isActive, isFalse);
       expect(quarry.createdAt, isNull);
@@ -81,11 +84,13 @@ void main() {
       final quarry = AdminQuarry.fromJson({
         'id': 42,
         'name': true,
+        'gstin': 22,
         'isActive': 'true', // string, not bool
         'createdAt': 20260101,
       });
       expect(quarry.id, ''); // not a String, defaults to ''
       expect(quarry.name, '');
+      expect(quarry.gstin, '');
       expect(quarry.isActive, isFalse); // only `== true` counts
       expect(quarry.createdAt, isNull);
     });
@@ -113,14 +118,20 @@ void main() {
       'name': 'Original',
       'address': 'Addr',
       'phone': '9876543210',
+      'gstin': '22AAAAA0000A1Z5',
       'challanPrefix': 'LQ',
       'isActive': true,
       'userCount': 3,
     });
-    final updated = original.copyWith(name: 'Renamed', isActive: false);
+    final updated = original.copyWith(
+      name: 'Renamed',
+      gstin: '29BBBBB1111B2Z6',
+      isActive: false,
+    );
     expect(updated.id, 'q1');
     expect(updated.name, 'Renamed');
     expect(updated.address, 'Addr');
+    expect(updated.gstin, '29BBBBB1111B2Z6');
     expect(updated.isActive, isFalse);
     expect(updated.userCount, 3);
   });

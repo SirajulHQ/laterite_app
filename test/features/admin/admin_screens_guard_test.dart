@@ -148,5 +148,31 @@ void main() {
       expect(find.text('New Quarry'), findsOneWidget);
       expect(find.text('Admin access only'), findsNothing);
     });
+
+    testWidgets('rejects a malformed GSTIN before submitting the form', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrapWithAuth(
+          role: AppRole.admin,
+          child: const _Host(destination: QuarryFormPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final gstin = find.widgetWithText(TextFormField, 'GSTIN (optional)');
+      await tester.enterText(gstin, '32ABCDE1234F0Z5');
+      final submit = find.widgetWithText(ElevatedButton, 'Create Quarry');
+      await tester.scrollUntilVisible(
+        submit,
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(submit);
+      await tester.pump();
+
+      expect(find.text('Enter a valid 15-character GSTIN'), findsOneWidget);
+      expect(find.text('New Quarry'), findsOneWidget);
+    });
   });
 }

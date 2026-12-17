@@ -22,15 +22,18 @@ void main() {
     QuarryRepository repo,
     String customerId, {
     DateTime? at,
+    String productId = 'p1',
+    double quantity = 1,
+    String unit = 'truckLoad',
     double total = 1000,
   }) => repo.createLoad(
     customerId: customerId,
     truckId: 't1',
-    productId: 'p1',
+    productId: productId,
     driverName: '',
     driverPhone: '',
-    quantity: 1,
-    unit: 'truckLoad',
+    quantity: quantity,
+    unit: unit,
     rate: total,
     totalAmount: total,
     paymentStatus: PaymentStatus.credit,
@@ -87,6 +90,43 @@ void main() {
   /// Lets a toast's own 3 s auto-close timer run out before the test ends.
   Future<void> flushToast(WidgetTester tester) =>
       tester.pump(const Duration(seconds: 4));
+
+  group('filtered total quantity unit', () {
+    testWidgets('labels a single-unit quantity with that unit', (tester) async {
+      final (repo, _) = await seeded(['Alpha Traders']);
+
+      await pumpPage(tester, repo);
+
+      expect(find.text('1 loads · 1 loads'), findsOneWidget);
+    });
+
+    testWidgets('labels a mixed-unit quantity as total quantity', (
+      tester,
+    ) async {
+      final (repo, _) = await seeded(['Alpha Traders']);
+      await repo.saveProduct(
+        Product(
+          id: 'p2',
+          name: 'Blue Metal',
+          unit: MeasurementUnit.tonnes,
+          defaultRate: 900,
+          createdAt: DateTime(2026, 1, 1),
+        ),
+      );
+      await addLoad(
+        repo,
+        'c0',
+        productId: 'p2',
+        quantity: 2,
+        unit: 'tonnes',
+        total: 1800,
+      );
+
+      await pumpPage(tester, repo);
+
+      expect(find.text('2 loads · 3 total quantity'), findsOneWidget);
+    });
+  });
 
   group('search', () {
     testWidgets('waits 300 ms after the last keystroke, then makes ONE '

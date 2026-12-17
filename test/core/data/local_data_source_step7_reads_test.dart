@@ -18,6 +18,8 @@ void main() {
     String id, {
     String customerId = 'c1',
     String truckId = 't1',
+    double quantity = 1,
+    String unit = 'truckLoad',
     double total = 100,
     String at = '2026-04-01T06:00:00.000000',
   }) => {
@@ -27,8 +29,8 @@ void main() {
     'productId': 'p1',
     'driverName': '',
     'driverPhone': '',
-    'quantity': 1,
-    'unit': 'truckLoad',
+    'quantity': quantity,
+    'unit': unit,
     'rate': total,
     'totalAmount': total,
     'paymentStatus': 'credit',
@@ -42,12 +44,13 @@ void main() {
   Map<String, dynamic> payment(
     String id, {
     String customerId = 'c1',
+    String loadId = '',
     double amount = 10,
     String at = '2026-04-01T06:00:00.000000',
   }) => {
     'id': id,
     'customerId': customerId,
-    'loadId': '',
+    'loadId': loadId,
     'amount': amount,
     'method': 'cash',
     'reference': '',
@@ -86,6 +89,55 @@ void main() {
     'createdAt': '2026-01-01T00:00:00.000000',
   };
 
+  group('readLoadPaymentsPage', () {
+    test('filters, orders, and returns the limit plus one sentinel', () async {
+      const oldest = '2026-04-01T06:00:00.000000';
+      const tied = '2026-04-02T06:00:00.000000';
+      const newest = '2026-04-03T06:00:00.000000';
+      await ds.writePayments([
+        payment('old-a', loadId: 'load-1', at: oldest),
+        payment('tie-a', loadId: 'load-1', at: tied),
+        payment('tie-z', loadId: 'load-1', at: tied),
+        payment('newest', loadId: 'load-1', at: newest),
+        payment('old-z', loadId: 'load-1', at: oldest),
+        payment('other-load', loadId: 'load-2', at: newest),
+        payment('general', at: newest),
+      ]);
+
+      final first = await ds.readLoadPaymentsPage(
+        loadId: 'load-1',
+        offset: 0,
+        limit: 2,
+      );
+      expect(first.map((row) => row['id']), ['newest', 'tie-z', 'tie-a']);
+      expect(first, hasLength(3), reason: 'two rows plus the sentinel');
+
+      final second = await ds.readLoadPaymentsPage(
+        loadId: 'load-1',
+        offset: 2,
+        limit: 2,
+      );
+      expect(second.map((row) => row['id']), ['tie-a', 'old-z', 'old-a']);
+      expect(second, hasLength(3), reason: 'offset starts at the third row');
+    });
+
+    test('returns empty for an empty store or a missing load', () async {
+      expect(
+        await ds.readLoadPaymentsPage(loadId: 'missing', offset: 0, limit: 20),
+        isEmpty,
+      );
+
+      await ds.writePayments([
+        payment('other-load', loadId: 'load-2'),
+        payment('general'),
+      ]);
+      expect(
+        await ds.readLoadPaymentsPage(loadId: 'missing', offset: 0, limit: 20),
+        isEmpty,
+      );
+    });
+  });
+
   group('readLoadsPage truckId', () {
     test('returns only that truck\'s loads, newest first', () async {
       await ds.writeLoads([
@@ -102,6 +154,29 @@ void main() {
 
       final all = await ds.readLoadsPage(offset: 0, limit: 10);
       expect(all, hasLength(3), reason: 'no truckId means no filter');
+    });
+  });
+
+  group('readLoadsSummary quantity_unit', () {
+    test('returns the sole unit with the quantity total', () async {
+      await ds.writeLoads([load('a', quantity: 1.5), load('b', quantity: 2.5)]);
+
+      final summary = await ds.readLoadsSummary();
+
+      expect(summary['total_quantity'], 4);
+      expect(summary['quantity_unit'], 'truckLoad');
+    });
+
+    test('returns null when the filtered loads mix units', () async {
+      await ds.writeLoads([
+        load('a', quantity: 1, unit: 'truckLoad'),
+        load('b', quantity: 2, unit: 'tonnes'),
+      ]);
+
+      final summary = await ds.readLoadsSummary();
+
+      expect(summary['total_quantity'], 3);
+      expect(summary['quantity_unit'], isNull);
     });
   });
 

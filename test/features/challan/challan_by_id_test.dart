@@ -1,11 +1,17 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:laterite_app/core/apptheme/apptheme.dart';
 import 'package:laterite_app/core/data/quarry_data_source.dart';
+import 'package:laterite_app/core/utils/dimensions.dart';
+import 'package:laterite_app/features/auth/controller/auth_controller.dart';
+import 'package:laterite_app/features/auth/controller/auth_scope.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/challan/view/challan_page.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
+import 'package:laterite_app/features/loading/controller/repository_scope.dart';
 
 import '../../helpers/detail_host.dart';
 import '../../helpers/flaky_read_data_source.dart';
@@ -25,6 +31,60 @@ void main() {
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
+  }
+
+  AuthSession challanSession({
+    String quarryPhone = '',
+    String quarryGstin = '',
+  }) => AuthSession(
+    userId: 'test-user-id',
+    name: 'Test User',
+    phone: '9000000000',
+    role: AppRole.superuser,
+    quarryId: 'test-quarry-id',
+    quarryName: 'Test Quarry',
+    quarryPhone: quarryPhone,
+    quarryGstin: quarryGstin,
+  );
+
+  Future<void> pumpOpenedWithSession(
+    WidgetTester tester,
+    QuarryRepository repo,
+    Widget page, {
+    required AuthSession session,
+  }) async {
+    await tester.pumpWidget(
+      AuthScope(
+        controller: AuthController.forTesting(session),
+        child: RepositoryScope(
+          repository: repo,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            builder: (context, child) {
+              Dimensions.init(context);
+              return child ?? const SizedBox.shrink();
+            },
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => page),
+                    ),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
   }
 
   testWidgets('opens for a load that exists only in the data source', (
@@ -154,6 +214,112 @@ void main() {
 
     expect(find.text(gone), findsOneWidget);
     expect(find.byKey(const ValueKey('challan-document')), findsNothing);
+  });
+
+  testWidgets('renders session GSTIN and forwards it unchanged to the PDF', (
+    tester,
+  ) async {
+    final (repo, ds) = await seeded();
+    await ds.createLoad(dataSourceLoad('l1'));
+    const gstin = '32ABCDE1234F1Z5';
+    String? capturedGstin = 'builder-not-called';
+    var builderCalls = 0;
+
+    await pumpOpenedWithSession(
+      tester,
+      repo,
+      ChallanPage(
+        loadId: 'l1',
+        pdfBuilder:
+            ({
+              required load,
+              customer,
+              truck,
+              quarryName,
+              quarryAddress,
+              quarryPhone,
+              quarryGstin,
+            }) async {
+              builderCalls++;
+              capturedGstin = quarryGstin;
+              return Uint8List(0);
+            },
+      ),
+      session: challanSession(quarryGstin: gstin),
+    );
+    await settle(tester);
+
+    expect(find.text('GSTIN: $gstin'), findsOneWidget);
+    expect(capturedGstin, gstin);
+    expect(builderCalls, 1);
+  });
+
+  testWidgets('omits an empty session GSTIN and forwards an empty value', (
+    tester,
+  ) async {
+    final (repo, ds) = await seeded();
+    await ds.createLoad(dataSourceLoad('l1'));
+    String? capturedGstin = 'builder-not-called';
+    var builderCalls = 0;
+
+    await pumpOpenedWithSession(
+      tester,
+      repo,
+      ChallanPage(
+        loadId: 'l1',
+        pdfBuilder:
+            ({
+              required load,
+              customer,
+              truck,
+              quarryName,
+              quarryAddress,
+              quarryPhone,
+              quarryGstin,
+            }) async {
+              builderCalls++;
+              capturedGstin = quarryGstin;
+              return Uint8List(0);
+            },
+      ),
+      session: challanSession(),
+    );
+    await settle(tester);
+
+    expect(find.textContaining('GSTIN:'), findsNothing);
+    expect(capturedGstin, isEmpty);
+    expect(builderCalls, 1);
+  });
+
+  testWidgets('renders GSTIN before phone when both are present', (
+    tester,
+  ) async {
+    final (repo, ds) = await seeded();
+    await ds.createLoad(dataSourceLoad('l1'));
+    const gstin = '32ABCDE1234F1Z5';
+    const phone = '9876543210';
+
+    await pumpOpenedWithSession(
+      tester,
+      repo,
+      ChallanPage(
+        loadId: 'l1',
+        pdfBuilder:
+            ({
+              required load,
+              customer,
+              truck,
+              quarryName,
+              quarryAddress,
+              quarryPhone,
+              quarryGstin,
+            }) async => Uint8List(0),
+      ),
+      session: challanSession(quarryPhone: phone, quarryGstin: gstin),
+    );
+    await settle(tester);
+
+    expect(find.text('GSTIN: $gstin · Ph: $phone'), findsOneWidget);
   });
 
   testWidgets('a read-only session sees the same challan', (tester) async {

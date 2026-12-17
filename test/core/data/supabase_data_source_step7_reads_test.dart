@@ -170,6 +170,47 @@ void main() {
     });
   });
 
+  // ── readLoadsSummary: quantity_unit is preserved ────────────────────────
+
+  group('readLoadsSummary quantity_unit', () {
+    test('preserves a non-null unit from the RPC row', () async {
+      final ds = sourceAnswering(
+        (_) => json([
+          {
+            'total_amount': 2500,
+            'total_quantity': 3.5,
+            'total_count': 2,
+            'quantity_unit': 'truckLoad',
+          },
+        ]),
+      );
+
+      final summary = await ds.readLoadsSummary();
+
+      expect(requests.single.url.path, '/rest/v1/rpc/loads_summary');
+      expect(summary['quantity_unit'], 'truckLoad');
+      expect(summary['total_quantity'], 3.5);
+    });
+
+    test('preserves null when matching loads have mixed units', () async {
+      final ds = sourceAnswering(
+        (_) => json([
+          {
+            'total_amount': 2500,
+            'total_quantity': 3.5,
+            'total_count': 2,
+            'quantity_unit': null,
+          },
+        ]),
+      );
+
+      final summary = await ds.readLoadsSummary();
+
+      expect(summary.containsKey('quantity_unit'), isTrue);
+      expect(summary['quantity_unit'], isNull);
+    });
+  });
+
   // ── readTruckStats ───────────────────────────────────────────────────────
 
   group('readTruckStats', () {

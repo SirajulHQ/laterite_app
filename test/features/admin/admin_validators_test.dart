@@ -43,6 +43,30 @@ void main() {
     });
   });
 
+  group('validateOptionalGstin', () {
+    const error = 'Enter a valid 15-character GSTIN';
+
+    test('blank values are accepted', () {
+      expect(validateOptionalGstin(null), isNull);
+      expect(validateOptionalGstin(''), isNull);
+      expect(validateOptionalGstin('   '), isNull);
+    });
+
+    test('valid lowercase and trimmed values are accepted', () {
+      expect(validateOptionalGstin('22aaaaa0000a1z5'), isNull);
+      expect(validateOptionalGstin('  22AAAAA0000A1Z5  '), isNull);
+    });
+
+    test('malformed GSTIN values are rejected', () {
+      expect(validateOptionalGstin('22AAAAA0000A1Z'), error);
+      expect(validateOptionalGstin('22AAAAA0000A1X5'), error);
+    });
+
+    test('zero is forbidden in the entity-code position', () {
+      expect(validateOptionalGstin('22AAAAA0000A0Z5'), error);
+    });
+  });
+
   group('validateNewPassword (admin-set passwords)', () {
     test('a compliant password is accepted', () {
       expect(validateNewPassword('Secret@1'), isNull);
