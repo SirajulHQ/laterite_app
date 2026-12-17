@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../../core/data/quarry_data_source.dart';
 import '../../expenses/model/expense.dart';
 import '../../loading/model/load_entry.dart';
@@ -16,6 +18,9 @@ const List<String> kLoadsCsvHeaders = [
   'payment_status',
   'payment_method',
   'paid_amount',
+  'labour_ids',
+  'labour_names',
+  'dispatcher_name',
   'loaded_at',
 ];
 
@@ -32,6 +37,9 @@ List<Object?> loadCsvCells(LoadEntry l) => [
   l.paymentStatus.name,
   l.paymentMethod.name,
   l.paidAmount,
+  jsonEncode(l.labourAssignments.map((item) => item.id).toList()),
+  jsonEncode(l.labourAssignments.map((item) => item.name).toList()),
+  l.dispatcherName,
   l.loadedAt.toIso8601String(),
 ];
 

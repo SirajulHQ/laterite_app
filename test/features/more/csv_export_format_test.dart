@@ -74,7 +74,8 @@ void main() {
       expect(
         out['loads']!.split('\n').first,
         'id,challan_number,customer_id,truck_id,product_id,quantity,unit,rate,'
-        'total_amount,payment_status,payment_method,paid_amount,loaded_at',
+        'total_amount,payment_status,payment_method,paid_amount,labour_ids,'
+        'labour_names,dispatcher_name,loaded_at',
       );
       expect(
         out['payments']!.split('\n').first,

@@ -28,6 +28,9 @@ class AuthSession {
     required this.role,
     this.quarryId,
     this.quarryName,
+    this.quarryAddress = '',
+    this.quarryPhone = '',
+    this.quarryGstin = '',
   });
 
   final String userId;
@@ -39,16 +42,27 @@ class AuthSession {
   /// by a check constraint on `profiles` server-side.
   final String? quarryId;
   final String? quarryName;
+  final String quarryAddress;
+  final String quarryPhone;
+  final String quarryGstin;
 
   bool get isAdmin => role == AppRole.admin;
   bool get canWrite => role == AppRole.superuser;
 
-  AuthSession copyWith({String? quarryName}) => AuthSession(
+  AuthSession copyWith({
+    String? quarryName,
+    String? quarryAddress,
+    String? quarryPhone,
+    String? quarryGstin,
+  }) => AuthSession(
     userId: userId,
     name: name,
     phone: phone,
     role: role,
     quarryId: quarryId,
     quarryName: quarryName ?? this.quarryName,
+    quarryAddress: quarryAddress ?? this.quarryAddress,
+    quarryPhone: quarryPhone ?? this.quarryPhone,
+    quarryGstin: quarryGstin ?? this.quarryGstin,
   );
 }

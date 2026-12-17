@@ -28,27 +28,24 @@ void main() {
       expect(quarry.superuserCount, 1);
     });
 
-    test(
-      'parses the raw snake_case shape create/update/set-active return, '
-      'with counts absent',
-      () {
-        final quarry = AdminQuarry.fromJson({
-          'id': 'q1',
-          'name': 'Test Quarry',
-          'address': '123 Main Rd',
-          'phone': '9876543210',
-          'challan_prefix': 'LQ',
-          'is_active': false,
-          'created_at': '2026-01-01T10:00:00+00:00',
-        });
+    test('parses the raw snake_case shape create/update/set-active return, '
+        'with counts absent', () {
+      final quarry = AdminQuarry.fromJson({
+        'id': 'q1',
+        'name': 'Test Quarry',
+        'address': '123 Main Rd',
+        'phone': '9876543210',
+        'challan_prefix': 'LQ',
+        'is_active': false,
+        'created_at': '2026-01-01T10:00:00+00:00',
+      });
 
-        expect(quarry.challanPrefix, 'LQ');
-        expect(quarry.isActive, isFalse);
-        expect(quarry.userCount, isNull);
-        expect(quarry.activeUserCount, isNull);
-        expect(quarry.superuserCount, isNull);
-      },
-    );
+      expect(quarry.challanPrefix, 'LQ');
+      expect(quarry.isActive, isFalse);
+      expect(quarry.userCount, isNull);
+      expect(quarry.activeUserCount, isNull);
+      expect(quarry.superuserCount, isNull);
+    });
 
     test('a completely empty map never throws and reads as inactive/blank', () {
       final quarry = AdminQuarry.fromJson(const {});

@@ -7,6 +7,9 @@ import '../utils/error_helper.dart';
 import '../utils/toastification_helper.dart';
 import 'app_widgets.dart';
 
+typedef ByIdAppBarBuilder =
+    PreferredSizeWidget Function(BuildContext context, String title);
+
 /// Reads one record by id from the server for a detail screen.
 typedef ByIdFetch<T> = Future<T?> Function(QuarryRepository repository);
 
@@ -32,6 +35,7 @@ class ByIdLoader<T> extends StatefulWidget {
     required this.builder,
     this.initial,
     this.equals,
+    this.appBarBuilder,
     this.notFoundDetail =
         'It may have been deleted. Go back to see the '
         'current list.',
@@ -55,6 +59,7 @@ class ByIdLoader<T> extends StatefulWidget {
   /// When given, a reload that returns a record equal to the one on screen
   /// changes nothing (no rebuild). Useful where rebuilding is costly.
   final bool Function(T a, T b)? equals;
+  final ByIdAppBarBuilder? appBarBuilder;
 
   @override
   State<ByIdLoader<T>> createState() => _ByIdLoaderState<T>();
@@ -197,7 +202,9 @@ class _ByIdLoaderState<T> extends State<ByIdLoader<T>> implements ByIdHandle {
   }
 
   Widget _stateScaffold(Widget body) => Scaffold(
-    appBar: AppBar(title: Text(widget.title)),
+    appBar:
+        widget.appBarBuilder?.call(context, widget.title) ??
+        AppBar(title: Text(widget.title)),
     body: body,
   );
 

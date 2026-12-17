@@ -47,9 +47,7 @@ void main() {
   });
 
   group('Permissions.of', () {
-    testWidgets('reads the session from the nearest AuthScope', (
-      tester,
-    ) async {
+    testWidgets('reads the session from the nearest AuthScope', (tester) async {
       late BuildContext captured;
       await tester.pumpWidget(
         AuthScope(

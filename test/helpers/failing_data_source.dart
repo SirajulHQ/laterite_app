@@ -408,6 +408,57 @@ class FailingDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<Map<String, dynamic>> readLoadsSummary({
+    String? customerId,
+    String? productId,
+    String? truckId,
+    String? paymentStatus,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) async {
+    final rows = await readLoadsPage(
+      offset: 0,
+      limit: 1000000,
+      customerId: customerId,
+      productId: productId,
+      truckId: truckId,
+      paymentStatus: paymentStatus,
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+      searchQuery: searchQuery,
+    );
+    return {
+      'total_amount': rows.fold(0.0, (s, l) => s + _n(l['totalAmount'])),
+      'total_quantity': rows.fold(0.0, (s, l) => s + _n(l['quantity'])),
+      'total_count': rows.length,
+    };
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLoadPaymentsPage({
+    required String loadId,
+    required int offset,
+    required int limit,
+  }) async {
+    final rows =
+        _payments
+            .where((payment) => payment['loadId'] == loadId)
+            .map(Map<String, dynamic>.from)
+            .toList()
+          ..sort((a, b) {
+            final byTime = (b['paidAt'] as String? ?? '').compareTo(
+              a['paidAt'] as String? ?? '',
+            );
+            if (byTime != 0) return byTime;
+            return (b['id'] as String? ?? '').compareTo(
+              a['id'] as String? ?? '',
+            );
+          });
+    return rows.skip(offset).take(limit + 1).toList();
+  }
+
+  @override
   Future<List<Map<String, dynamic>>> readPaymentsPage({
     required int offset,
     required int limit,

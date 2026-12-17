@@ -40,12 +40,31 @@ class AuthController extends ChangeNotifier {
   AuthSession? get session => _session;
   bool get isSignedIn => _session != null;
 
+  Future<Map<String, dynamic>?> _readProfile(
+    String userId,
+    String quarryProjection,
+  ) => _client!
+      .from('profiles')
+      .select(
+        'id, name, phone, role, quarry_id, is_active, '
+        'quarries($quarryProjection)',
+      )
+      .eq('id', userId)
+      .maybeSingle();
+
   Future<_ProfileLookup> _fetchProfile(String userId) async {
-    final data = await _client!
-        .from('profiles')
-        .select('id, name, phone, role, quarry_id, is_active, quarries(name)')
-        .eq('id', userId)
-        .maybeSingle();
+    Map<String, dynamic>? data;
+    try {
+      data = await _readProfile(userId, 'name, address, phone, gstin');
+    } on PostgrestException catch (error) {
+      final missingGstin =
+          error.code == '42703' ||
+          error.message.toLowerCase().contains('gstin');
+      if (!missingGstin) rethrow;
+      // Backward-compatible rollout: users can still sign in before migration
+      // 0035 reaches this environment. Challans omit GSTIN until it does.
+      data = await _readProfile(userId, 'name, address, phone');
+    }
 
     if (data == null) return (session: null, disabled: false);
     if (data['is_active'] != true) return (session: null, disabled: true);
@@ -62,6 +81,9 @@ class AuthController extends ChangeNotifier {
         role: role,
         quarryId: data['quarry_id'] as String?,
         quarryName: quarry?['name'] as String?,
+        quarryAddress: quarry?['address'] as String? ?? '',
+        quarryPhone: quarry?['phone'] as String? ?? '',
+        quarryGstin: quarry?['gstin'] as String? ?? '',
       ),
       disabled: false,
     );

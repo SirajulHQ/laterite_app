@@ -5,6 +5,7 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
+import '../../../core/widgets/slate_app_bar.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../customers/model/customer.dart';
 import '../../../core/enums/enums.dart';
@@ -16,8 +17,10 @@ import '../../loading/controller/repository_scope.dart';
 import '../../customers/view/customer_form_page.dart';
 import '../../products/view/product_form_page.dart';
 import '../../trucks/view/truck_form_page.dart';
-import '../../challan/view/challan_page.dart';
+import '../../auth/controller/auth_scope.dart';
 import '../../auth/model/permissions.dart';
+import '../../challan/view/challan_page.dart';
+import '../widgets/load_entry_reference_view.dart';
 
 /// Shown on the edit form under the locked product, rate and payment rows.
 const String kLoadEditLockedHint =
@@ -62,6 +65,7 @@ class _LoadFormPageState extends State<LoadFormPage>
   String? _customerId;
   String? _truckId;
   String? _productId;
+  List<LoadLabourAssignment> _labourAssignments = const [];
 
   final _driverName = TextEditingController();
   final _driverPhone = TextEditingController();
@@ -91,6 +95,9 @@ class _LoadFormPageState extends State<LoadFormPage>
       _customerId = load.customerId;
       _truckId = load.truckId;
       _productId = load.productId;
+      _labourAssignments = List<LoadLabourAssignment>.of(
+        load.labourAssignments,
+      );
       _driverName.text = load.driverName;
       _driverPhone.text = load.driverPhone;
       // Plain, unformatted values so they parse back cleanly on save.
@@ -218,17 +225,16 @@ class _LoadFormPageState extends State<LoadFormPage>
       firstDate: DateTime(2020),
       lastDate: DateTime.now().add(const Duration(days: 1)),
     );
-    if (picked != null) {
-      setState(() {
-        _loadedAt = DateTime(
-          picked.year,
-          picked.month,
-          picked.day,
-          _loadedAt.hour,
-          _loadedAt.minute,
-        );
-      });
-    }
+    if (!mounted || picked == null) return;
+    setState(() {
+      _loadedAt = DateTime(
+        picked.year,
+        picked.month,
+        picked.day,
+        _loadedAt.hour,
+        _loadedAt.minute,
+      );
+    });
   }
 
   Future<void> _save() async {
@@ -257,6 +263,7 @@ class _LoadFormPageState extends State<LoadFormPage>
         quantity: quantity,
         totalAmount: total,
         notes: _notes.text.trim(),
+        labourAssignments: _labourAssignments,
         loadedAt: _loadedAt,
       );
       try {
@@ -281,6 +288,11 @@ class _LoadFormPageState extends State<LoadFormPage>
         paid = double.tryParse(_paid.text.trim()) ?? 0;
     }
     final rate = double.tryParse(_rate.text.trim()) ?? 0;
+    final activeLabourIds = repo.labour.map((worker) => worker.id).toSet();
+    final labourIds = _labourAssignments
+        .map((item) => item.id)
+        .where(activeLabourIds.contains)
+        .toList(growable: false);
 
     try {
       final load = await repo.createLoad(
@@ -296,6 +308,7 @@ class _LoadFormPageState extends State<LoadFormPage>
         paymentStatus: _status,
         paymentMethod: _method,
         paidAmount: paid,
+        labourIds: labourIds,
         notes: _notes.text.trim(),
         loadedAt: _loadedAt,
       );
@@ -319,13 +332,87 @@ class _LoadFormPageState extends State<LoadFormPage>
   @override
   Widget build(BuildContext context) {
     final repo = RepositoryScope.of(context);
+    if (!_isEdit) {
+      return LoadEntryReferenceView(
+        formKey: _formKey,
+        quarryName: AuthScope.of(context).session?.quarryName?.trim() ?? '',
+        loadedAt: _loadedAt,
+        customers: repo.customers,
+        trucks: repo.trucks,
+        products: repo.activeProducts,
+        labour: repo.labour,
+        selectedLabourIds: _labourAssignments.map((item) => item.id).toSet(),
+        customer: repo.customerById(_customerId ?? ''),
+        truck: repo.truckById(_truckId ?? ''),
+        product: repo.productById(_productId ?? ''),
+        driverName: _driverName,
+        quantity: _quantity,
+        rate: _rate,
+        paid: _paid,
+        notes: _notes,
+        unit: MeasurementUnit.fromName(_unit),
+        status: _status,
+        total: _totalValue,
+        rateValue: _rateValue,
+        submitting: _submitting,
+        onCustomer: (customer) => setState(() => _customerId = customer.id),
+        onTruck: (truck) {
+          setState(() {
+            _truckId = truck.id;
+            if (_driverName.text.trim().isEmpty) {
+              _driverName.text = truck.driverName;
+              _driverPhone.text = truck.driverPhone;
+            }
+          });
+        },
+        onProduct: (product) => _onProductChanged(product.id, repo),
+        onLabourChanged: (selected) => setState(
+          () => _labourAssignments = selected
+              .map(
+                (labour) =>
+                    LoadLabourAssignment(id: labour.id, name: labour.name),
+              )
+              .toList(growable: false),
+        ),
+        onAddCustomer: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const CustomerFormPage()),
+        ),
+        onAddTruck: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const TruckFormPage()),
+        ),
+        onAddProduct: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const ProductFormPage()),
+        ),
+        onCash: () {
+          _method = PaymentMethod.cash;
+          _onStatusChanged(PaymentStatus.paid);
+        },
+        onCredit: () => _onStatusChanged(PaymentStatus.credit),
+        onPickDate: _pickDate,
+        onSetTotal: (value) {
+          setState(() {
+            _manualTotal = true;
+            _total.text = value.trim();
+            if (_status == PaymentStatus.paid) _paid.text = _total.text;
+          });
+        },
+        onSave: _save,
+      );
+    }
+
     final colors = context.colors;
     final unitShort = MeasurementUnit.fromName(_unit).shortLabel;
 
     return PopScope(
       canPop: !_submitting,
       child: Scaffold(
-        appBar: AppBar(title: Text(_isEdit ? 'Edit Load' : 'New Load')),
+        appBar: SlateAppBar(
+          title: 'Edit Load',
+          toolbarHeight: context.dimensions.touchHeight(56),
+        ),
         body: Form(
           key: _formKey,
           child: ListView(

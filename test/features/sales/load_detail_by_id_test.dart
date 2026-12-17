@@ -38,7 +38,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Load Details'), findsOneWidget);
+      expect(find.textContaining('Load #'), findsOneWidget);
       expect(
         find.text('Alpha Traders'),
         findsOneWidget,
@@ -175,21 +175,30 @@ void main() {
         PaymentStatus.credit,
       );
 
-      await tester.tap(find.text('Collect'));
+      final balanceAction = find.textContaining('Balance:');
+      await tester.scrollUntilVisible(
+        balanceAction,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(balanceAction);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save Payment'));
       await tester.pumpAndSettle();
 
       // Back on the load; the quiet reload lands within the window.
-      expect(find.text('Load Details'), findsOneWidget);
+      expect(find.textContaining('Load #'), findsOneWidget);
       await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, 1000));
       await tester.pumpAndSettle();
       expect(
         tester.widget<PaymentStatusChip>(find.byType(PaymentStatusChip)).status,
         PaymentStatus.paid,
       );
       expect(
-        find.text('Collect'),
+        find.textContaining('Balance:'),
         findsNothing,
         reason: 'nothing left to collect',
       );

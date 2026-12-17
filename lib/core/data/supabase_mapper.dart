@@ -13,6 +13,24 @@ class SupabaseRowMapper {
 
   static String _nullToEmpty(dynamic v) => v as String? ?? '';
 
+  static List<Map<String, String>> _loadLabourAssignments(
+    Map<String, dynamic> row,
+  ) {
+    final ids = (row['labour_ids'] as List<dynamic>? ?? const [])
+        .map((value) => value.toString())
+        .toList();
+    final names = (row['labour_names'] as List<dynamic>? ?? const [])
+        .map((value) => value.toString())
+        .toList();
+    if (ids.length != names.length) {
+      throw StateError('Load labour assignment data is inconsistent');
+    }
+    return [
+      for (var index = 0; index < ids.length; index++)
+        {'id': ids[index], 'name': names[index]},
+    ];
+  }
+
   static String? _localIso(dynamic v) {
     if (v == null) return null;
     final parsed = DateTime.tryParse(v as String);
@@ -196,6 +214,8 @@ class SupabaseRowMapper {
     'loadedAt': _localIso(row['loaded_at']),
     'challanNumber': _nullToEmpty(row['challan_number']),
     'productName': _nullToEmpty(row['product_name']),
+    'labourAssignments': _loadLabourAssignments(row),
+    'dispatcherName': _nullToEmpty(row['dispatcher_name']),
   };
 
   /// The columns an edit may change, and nothing else.
@@ -216,6 +236,10 @@ class SupabaseRowMapper {
     'total_amount': json['totalAmount'],
     'notes': json['notes'],
     'loaded_at': _utcIso(json['loadedAt']),
+    'labour_ids': (json['labourAssignments'] as List<dynamic>? ?? const [])
+        .whereType<Map>()
+        .map((item) => item['id'])
+        .toList(),
   };
 
   static Map<String, dynamic> createLoadRpcArgs(Map<String, dynamic> json) => {
@@ -234,6 +258,7 @@ class SupabaseRowMapper {
     'p_driver_phone': _str(json['driverPhone']),
     'p_notes': _str(json['notes']),
     'p_loaded_at': _utcIso(json['loadedAt']),
+    'p_labour_ids': json['labourIds'] ?? const <String>[],
   };
 
   // ── payments — no InsertRow; new rows only ever come from record_payment ─

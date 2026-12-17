@@ -26,6 +26,7 @@ class AdminApi {
     required String name,
     String address = '',
     String phone = '',
+    String gstin = '',
     required String firstSuperuserName,
     required String firstSuperuserPhone,
     required String firstSuperuserPassword,
@@ -34,6 +35,7 @@ class AdminApi {
       'name': name,
       if (address.isNotEmpty) 'address': address,
       if (phone.isNotEmpty) 'phone': phone,
+      if (gstin.isNotEmpty) 'gstin': gstin,
       'firstSuperuser': {
         'name': firstSuperuserName,
         'phone': firstSuperuserPhone,
@@ -55,12 +57,14 @@ class AdminApi {
     String? name,
     String? address,
     String? phone,
+    String? gstin,
     String? challanPrefix,
   }) async {
     final body = <String, dynamic>{'quarryId': quarryId};
     if (name != null) body['name'] = name;
     if (address != null) body['address'] = address;
     if (phone != null) body['phone'] = phone;
+    if (gstin != null) body['gstin'] = gstin;
     if (challanPrefix != null) body['challanPrefix'] = challanPrefix;
     final data = await _invoke('update-quarry', body);
     return AdminQuarry.fromJson(

@@ -122,10 +122,19 @@ void main() {
         repo,
         ChallanPage(
           loadId: load.id,
-          pdfBuilder: ({required load, customer, truck}) async {
-            built.add(load);
-            return Future.value(_emptyPdf);
-          },
+          pdfBuilder:
+              ({
+                required load,
+                customer,
+                truck,
+                quarryName,
+                quarryAddress,
+                quarryPhone,
+                quarryGstin,
+              }) async {
+                built.add(load);
+                return Future.value(_emptyPdf);
+              },
         ),
       );
       for (var i = 0; i < 8; i++) {
@@ -234,10 +243,19 @@ void main() {
         repo,
         ChallanPage(
           loadId: load.id,
-          pdfBuilder: ({required load, customer, truck}) async {
-            built.add(load);
-            return Future.value(_emptyPdf);
-          },
+          pdfBuilder:
+              ({
+                required load,
+                customer,
+                truck,
+                quarryName,
+                quarryAddress,
+                quarryPhone,
+                quarryGstin,
+              }) async {
+                built.add(load);
+                return Future.value(_emptyPdf);
+              },
         ),
       );
       for (var i = 0; i < 8; i++) {

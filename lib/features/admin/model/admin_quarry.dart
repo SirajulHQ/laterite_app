@@ -5,6 +5,7 @@ class AdminQuarry {
     required this.name,
     required this.address,
     required this.phone,
+    this.gstin = '',
     required this.challanPrefix,
     required this.isActive,
     this.createdAt,
@@ -17,6 +18,7 @@ class AdminQuarry {
   final String name;
   final String address;
   final String phone;
+  final String gstin;
   final String challanPrefix;
   final bool isActive;
   final DateTime? createdAt;
@@ -30,6 +32,7 @@ class AdminQuarry {
       name: _str(json['name']),
       address: _str(json['address']),
       phone: _str(json['phone']),
+      gstin: _str(json['gstin']),
       challanPrefix: _str(json['challanPrefix'] ?? json['challan_prefix']),
       isActive: (json['isActive'] ?? json['is_active']) == true,
       createdAt: _date(json['createdAt'] ?? json['created_at']),
@@ -43,6 +46,7 @@ class AdminQuarry {
     String? name,
     String? address,
     String? phone,
+    String? gstin,
     String? challanPrefix,
     bool? isActive,
   }) {
@@ -51,6 +55,7 @@ class AdminQuarry {
       name: name ?? this.name,
       address: address ?? this.address,
       phone: phone ?? this.phone,
+      gstin: gstin ?? this.gstin,
       challanPrefix: challanPrefix ?? this.challanPrefix,
       isActive: isActive ?? this.isActive,
       createdAt: createdAt,

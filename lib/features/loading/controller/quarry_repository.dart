@@ -19,11 +19,16 @@ import '../../trucks/model/truck_stats.dart';
 
 /// Central state repository for quarry operations and data source calls.
 class QuarryRepository extends ChangeNotifier {
-  QuarryRepository(this._dataSource, {this.canWrite = false});
+  QuarryRepository(
+    this._dataSource, {
+    this.canWrite = false,
+    this.dispatcherName = '',
+  });
 
   final QuarryDataSource _dataSource;
   final _uuid = const Uuid();
   final bool canWrite;
+  final String dispatcherName;
 
   void _requireWrite() {
     if (!canWrite) throw const PermissionDenied();
@@ -243,6 +248,7 @@ class QuarryRepository extends ChangeNotifier {
     required PaymentStatus paymentStatus,
     required PaymentMethod paymentMethod,
     required double paidAmount,
+    List<String> labourIds = const [],
     String notes = '',
     DateTime? loadedAt,
   }) async {
@@ -261,6 +267,8 @@ class QuarryRepository extends ChangeNotifier {
       'paymentStatus': paymentStatus.name,
       'paymentMethod': paymentMethod.name,
       'paidAmount': paidAmount,
+      'labourIds': List<String>.of(labourIds),
+      'dispatcherName': dispatcherName,
       'notes': notes,
       'loadedAt': (loadedAt ?? DateTime.now()).toIso8601String(),
     };
@@ -596,6 +604,24 @@ class QuarryRepository extends ChangeNotifier {
     return rows.map((r) => LoadEntry.fromJson(r)).toList();
   }
 
+  Future<Map<String, dynamic>> fetchLoadsSummary({
+    String? customerId,
+    String? productId,
+    String? truckId,
+    String? paymentStatus,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) => _dataSource.readLoadsSummary(
+    customerId: customerId,
+    productId: productId,
+    truckId: truckId,
+    paymentStatus: paymentStatus,
+    dateFrom: dateFrom,
+    dateTo: dateTo,
+    searchQuery: searchQuery,
+  );
+
   static const int maxSearchCustomerIds = 200;
 
   List<String>? _customerIdsMatchingName(String? searchQuery) {
@@ -618,6 +644,19 @@ class QuarryRepository extends ChangeNotifier {
         .take(maxSearchCustomerIds)
         .map((c) => c.id)
         .toList(growable: false);
+  }
+
+  Future<List<Payment>> fetchLoadPaymentsPage({
+    required String loadId,
+    required int offset,
+    required int limit,
+  }) async {
+    final rows = await _dataSource.readLoadPaymentsPage(
+      loadId: loadId,
+      offset: offset,
+      limit: limit,
+    );
+    return rows.map(Payment.fromJson).toList();
   }
 
   Future<List<Payment>> fetchPaymentsPage({

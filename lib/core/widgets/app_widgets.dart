@@ -108,13 +108,17 @@ class PaymentStatusChip extends StatelessWidget {
     super.key,
     required this.status,
     this.dense = false,
+    this.referenceStyle = false,
   });
 
   final PaymentStatus status;
   final bool dense;
+  final bool referenceStyle;
 
   @override
   Widget build(BuildContext context) {
+    if (referenceStyle) return _buildReference(context);
+
     final (bg, fg) = switch (status) {
       PaymentStatus.paid => (
         AppColors.ok.withValues(alpha: 0.12),
@@ -152,9 +156,58 @@ class PaymentStatusChip extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildReference(BuildContext context) {
+    final dimensions = context.dimensions;
+    final (label, background, foreground, icon) = switch (status) {
+      PaymentStatus.paid => (
+        'Paid',
+        AppColors.successContainer,
+        AppColors.success,
+        Icons.check_circle_outline_rounded,
+      ),
+      PaymentStatus.partial => (
+        'Partial',
+        AppColors.warningContainer,
+        AppColors.warning,
+        Icons.schedule_rounded,
+      ),
+      PaymentStatus.credit => (
+        'Due',
+        AppColors.errorContainer,
+        AppColors.error,
+        Icons.error_outline_rounded,
+      ),
+    };
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: dimensions.width(10),
+        vertical: dimensions.height(5),
+      ),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(AppRadii.full),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: dimensions.scale(13), color: foreground),
+          SizedBox(width: dimensions.width(4)),
+          Text(
+            label,
+            style: TextStyle(
+              color: foreground,
+              fontSize: dimensions.font(12),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-/// Generic empty-state placeholder.
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,

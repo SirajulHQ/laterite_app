@@ -10,8 +10,7 @@ TextEditingValue _apply(String old, String next, {int? cursor}) {
   );
   final newValue = TextEditingValue(
     text: next,
-    selection:
-        TextSelection.collapsed(offset: cursor ?? next.length),
+    selection: TextSelection.collapsed(offset: cursor ?? next.length),
   );
   return const PhoneInputFormatter().formatEditUpdate(oldValue, newValue);
 }

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/apptheme/apptheme.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../admin/view/admin_shell_page.dart';
 import '../../auth/controller/auth_scope.dart';
@@ -9,7 +9,8 @@ import '../../auth/model/auth_session.dart';
 import '../../auth/view/login_page.dart';
 import '../../main_navigation/view/main_navigation_page.dart';
 
-/// Launch splash screen that routes based on the restored auth session.
+/// Launch splash screen. Always shown first, then routes based on the
+/// restored auth session (login when signed out, dashboard/admin when in).
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
 
@@ -19,6 +20,8 @@ class SplashPage extends StatefulWidget {
 
 class _SplashPageState extends State<SplashPage>
     with SingleTickerProviderStateMixin {
+  static const Duration _hold = Duration(milliseconds: 1600);
+
   late final AnimationController _controller;
   late final Animation<double> _fade;
   late final Animation<double> _scale;
@@ -26,22 +29,24 @@ class _SplashPageState extends State<SplashPage>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
+    _controller = AnimationController(vsync: this, duration: _hold);
+    _fade = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0, 0.45, curve: Curves.easeOut),
     );
-    _fade = CurvedAnimation(parent: _controller, curve: Curves.easeOut);
-    _scale = Tween<double>(
-      begin: 0.85,
-      end: 1.0,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutBack));
+    _scale = Tween<double>(begin: 0.9, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0, 0.45, curve: Curves.easeOutBack),
+      ),
+    );
     _controller.forward();
     _bootstrap();
   }
 
   Future<void> _bootstrap() async {
     // Keep the splash visible briefly so the branding registers.
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    await Future<void>.delayed(_hold);
     if (!mounted) return;
 
     final session = AuthScope.read(context).session;
@@ -68,80 +73,130 @@ class _SplashPageState extends State<SplashPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        width: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [AppColors.primary, AppColors.primaryLight],
-          ),
-        ),
-        child: SafeArea(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+    final dimensions = context.dimensions;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: AppColors.primary,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+        systemNavigationBarColor: AppColors.primary,
+        systemNavigationBarIconBrightness: Brightness.light,
+      ),
+      child: Scaffold(
+        backgroundColor: AppColors.primary,
+        body: SafeArea(
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              const Spacer(),
-              FadeTransition(
-                opacity: _fade,
-                child: ScaleTransition(
-                  scale: _scale,
+              Align(
+                alignment: const Alignment(0, 0.06),
+                child: FadeTransition(
+                  opacity: _fade,
+                  child: ScaleTransition(
+                    scale: _scale,
+                    child: Image.asset(
+                      'assets/images/branding.png',
+                      width: dimensions.width(218, maxScale: 1.05),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const _TextFallback(),
+                    ),
+                  ),
+                ),
+              ),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: dimensions.height(28)),
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Container(
-                        width: (Dimensions.radius30 * 3.2),
-                        height: (Dimensions.radius30 * 3.2),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.terrain_rounded,
-                          size: (Dimensions.radius30 * 1.8),
-                          color: Colors.white,
-                        ),
+                      AnimatedBuilder(
+                        animation: _controller,
+                        builder: (context, _) {
+                          return ClipRRect(
+                            borderRadius: BorderRadius.circular(AppRadii.full),
+                            child: SizedBox(
+                              width: dimensions.width(170),
+                              height: dimensions.height(5),
+                              child: LinearProgressIndicator(
+                                value: _controller.value,
+                                backgroundColor: Colors.white.withValues(
+                                  alpha: 0.16,
+                                ),
+                                valueColor: const AlwaysStoppedAnimation<Color>(
+                                  AppColors.accent,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                      SizedBox(height: (Dimensions.height20 * 1.2)),
+                      SizedBox(height: dimensions.height(15)),
                       Text(
-                        AppInfo.businessName,
+                        'Syncing weighbridge & challans…',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: Colors.white,
-                          fontSize: (Dimensions.font26 * 0.9),
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                      SizedBox(height: (Dimensions.height10 * 0.6)),
-                      Text(
-                        AppInfo.businessTagline,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.85),
-                          fontSize: (Dimensions.font16 * 0.85),
-                          fontWeight: FontWeight.w400,
+                          color: Colors.white.withValues(alpha: 0.72),
+                          fontSize: dimensions.font(13),
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
                   ),
                 ),
               ),
-              const Spacer(),
-              SizedBox(
-                width: (Dimensions.radius15 * 1.6),
-                height: (Dimensions.radius15 * 1.6),
-                child: const CircularProgressIndicator(
-                  strokeWidth: 2.4,
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                ),
-              ),
-              SizedBox(height: (Dimensions.height30)),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Shown only if the branding asset fails to load.
+class _TextFallback extends StatelessWidget {
+  const _TextFallback();
+
+  @override
+  Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: dimensions.scale(72),
+          height: dimensions.scale(72),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppColors.accent,
+            borderRadius: BorderRadius.circular(dimensions.scale(16)),
+          ),
+          child: Icon(
+            Icons.terrain_rounded,
+            size: dimensions.scale(40),
+            color: AppColors.onAccent,
+          ),
+        ),
+        SizedBox(height: dimensions.height(16)),
+        Text(
+          'Quarry Manager',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: dimensions.font(24),
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        SizedBox(height: dimensions.height(4)),
+        Text(
+          'Malappuram Crusher & Dispatch',
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.72),
+            fontSize: dimensions.font(14),
+          ),
+        ),
+      ],
     );
   }
 }

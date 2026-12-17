@@ -31,6 +31,7 @@ class _QuarryFormPageState extends State<QuarryFormPage>
   late final TextEditingController _name;
   late final TextEditingController _address;
   late final TextEditingController _phone;
+  late final TextEditingController _gstin;
   late final TextEditingController _challanPrefix;
 
   // Create mode only.
@@ -50,6 +51,7 @@ class _QuarryFormPageState extends State<QuarryFormPage>
     _name = TextEditingController(text: q?.name ?? '');
     _address = TextEditingController(text: q?.address ?? '');
     _phone = TextEditingController(text: q?.phone ?? '');
+    _gstin = TextEditingController(text: q?.gstin ?? '');
     _challanPrefix = TextEditingController(text: q?.challanPrefix ?? '');
   }
 
@@ -58,6 +60,7 @@ class _QuarryFormPageState extends State<QuarryFormPage>
     _name.dispose();
     _address.dispose();
     _phone.dispose();
+    _gstin.dispose();
     _challanPrefix.dispose();
     _superuserName.dispose();
     _superuserPhone.dispose();
@@ -76,6 +79,7 @@ class _QuarryFormPageState extends State<QuarryFormPage>
           name: _name.text.trim(),
           address: _address.text.trim(),
           phone: _phone.text.trim(),
+          gstin: _gstin.text.trim().toUpperCase(),
           challanPrefix: _challanPrefix.text.trim().isEmpty
               ? null
               : _challanPrefix.text.trim(),
@@ -158,6 +162,16 @@ class _QuarryFormPageState extends State<QuarryFormPage>
                   labelText: 'Contact phone (optional)',
                 ),
                 validator: validateOptionalAdminPhone,
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.4)),
+              TextFormField(
+                controller: _gstin,
+                textCapitalization: TextCapitalization.characters,
+                enabled: !_submitting,
+                decoration: const InputDecoration(
+                  labelText: 'GSTIN (optional)',
+                ),
+                validator: validateOptionalGstin,
               ),
               if (_isEdit) ...[
                 SizedBox(height: (Dimensions.height10 * 1.4)),

@@ -12,7 +12,11 @@ void main() {
     Future<void> seedOneTruck() async {
       final seeder = await buildTestRepository(canWrite: true);
       await seeder.saveTruck(
-        Truck(id: 't1', number: 'KL-01-AB-1234', createdAt: DateTime(2025, 1, 1)),
+        Truck(
+          id: 't1',
+          number: 'KL-01-AB-1234',
+          createdAt: DateTime(2025, 1, 1),
+        ),
       );
     }
 
@@ -38,10 +42,7 @@ void main() {
 
     testWidgets('superuser session shows the add-truck FAB', (tester) async {
       await seedOneTruck();
-      final repo = await buildTestRepository(
-        canWrite: true,
-        resetPrefs: false,
-      );
+      final repo = await buildTestRepository(canWrite: true, resetPrefs: false);
 
       await tester.pumpWidget(
         wrapWithScopes(

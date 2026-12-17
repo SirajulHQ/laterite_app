@@ -242,8 +242,8 @@ void main() {
     });
   });
 
-  group('create form (unchanged)', () {
-    testWidgets('still has the product picker, rate input and payment chips', (
+  group('create form reference layout', () {
+    testWidgets('shows the reference pickers, rate input and payment types', (
       tester,
     ) async {
       final (repo, _, _) = await seeded();
@@ -251,13 +251,12 @@ void main() {
       await pumpOpened(tester, repo, const LoadFormPage());
       await tester.pumpAndSettle();
 
-      expect(find.text('New Load'), findsOneWidget);
-      expect(find.text('Material / quality *'), findsOneWidget);
-      expect(find.widgetWithText(TextFormField, 'Rate *'), findsOneWidget);
-      expect(find.byType(ChoiceChip), findsWidgets);
-      expect(find.widgetWithText(ChoiceChip, 'Paid'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Partial'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Credit'), findsOneWidget);
+      expect(find.text('New Load Entry'), findsOneWidget);
+      expect(find.text('Product / Material'), findsOneWidget);
+      expect(find.textContaining('Rate (₹ /'), findsOneWidget);
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.text('Cash'), findsOneWidget);
+      expect(find.text('Credit'), findsOneWidget);
       expect(find.text(kLoadEditLockedHint), findsNothing);
       expect(find.byKey(const ValueKey('locked-Rate')), findsNothing);
     });
@@ -270,17 +269,17 @@ void main() {
       await pumpOpened(tester, repo, const LoadFormPage());
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(InkWell, 'Material / quality *'));
+      await tester.tap(find.widgetWithText(InkWell, 'Product / Material'));
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('Laterite'));
       await tester.pumpAndSettle();
 
       expect(
         tester
-            .widget<TextFormField>(find.widgetWithText(TextFormField, 'Rate *'))
-            .controller!
-            .text,
-        '100',
+            .widgetList<TextFormField>(find.byType(TextFormField))
+            .any((field) => field.controller?.text == '100'),
+        isTrue,
+        reason: 'the product default rate filled the editable rate field',
       );
     });
 
@@ -292,9 +291,11 @@ void main() {
       await pumpOpened(tester, repo, LoadFormPage.duplicate(load));
       await tester.pumpAndSettle();
 
-      expect(find.text('New Load'), findsOneWidget);
-      expect(find.widgetWithText(TextFormField, 'Rate *'), findsOneWidget);
-      expect(find.byType(ChoiceChip), findsWidgets);
+      expect(find.text('New Load Entry'), findsOneWidget);
+      expect(find.textContaining('Rate (₹ /'), findsOneWidget);
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.text('Cash'), findsOneWidget);
+      expect(find.text('Credit'), findsOneWidget);
       expect(find.text(kLoadEditLockedHint), findsNothing);
     });
   });

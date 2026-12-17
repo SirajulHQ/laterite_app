@@ -109,6 +109,7 @@ void main() {
         'total_amount',
         'notes',
         'loaded_at',
+        'labour_ids',
       });
       // ...with the form's values.
       expect(body['customer_id'], 'cust-1');
@@ -351,6 +352,7 @@ void main() {
         'p_driver_phone',
         'p_notes',
         'p_loaded_at',
+        'p_labour_ids',
       });
       expect(body['p_id'], 'load-1');
       expect(body['p_customer_id'], 'cust-1');

@@ -7,7 +7,8 @@ class SupabaseConfig {
     defaultValue: 'supabase',
   );
 
-  static bool get useLocalDataSource => _dataSourceFlag.toLowerCase() == 'local';
+  static bool get useLocalDataSource =>
+      _dataSourceFlag.toLowerCase() == 'local';
 
   static const String url = String.fromEnvironment('SUPABASE_URL');
 

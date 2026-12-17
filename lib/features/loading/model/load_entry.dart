@@ -1,5 +1,20 @@
 import '../../../core/enums/enums.dart';
 
+class LoadLabourAssignment {
+  const LoadLabourAssignment({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+
+  factory LoadLabourAssignment.fromJson(Map<String, dynamic> json) =>
+      LoadLabourAssignment(
+        id: json['id'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+      );
+}
+
 /// A single truck loading event at the quarry.
 class LoadEntry {
   final String id;
@@ -42,6 +57,12 @@ class LoadEntry {
   /// a row built without it.
   final String productName;
 
+  /// Frozen labour names paired with their assignment IDs.
+  final List<LoadLabourAssignment> labourAssignments;
+
+  /// Profile name of the user who created the load, frozen at creation.
+  final String dispatcherName;
+
   const LoadEntry({
     required this.id,
     required this.customerId,
@@ -60,6 +81,8 @@ class LoadEntry {
     required this.loadedAt,
     this.challanNumber = '',
     this.productName = '',
+    this.labourAssignments = const [],
+    this.dispatcherName = '',
   });
 
   LoadEntry copyWith({
@@ -78,6 +101,7 @@ class LoadEntry {
     String? notes,
     DateTime? loadedAt,
     String? challanNumber,
+    List<LoadLabourAssignment>? labourAssignments,
   }) {
     return LoadEntry(
       id: id,
@@ -98,6 +122,8 @@ class LoadEntry {
       challanNumber: challanNumber ?? this.challanNumber,
       // Not a copyWith parameter: the name is frozen at creation.
       productName: productName,
+      labourAssignments: labourAssignments ?? this.labourAssignments,
+      dispatcherName: dispatcherName,
     );
   }
 
@@ -119,6 +145,10 @@ class LoadEntry {
     'loadedAt': loadedAt.toIso8601String(),
     'challanNumber': challanNumber,
     'productName': productName,
+    'labourAssignments': labourAssignments
+        .map((item) => item.toJson())
+        .toList(),
+    'dispatcherName': dispatcherName,
   };
 
   factory LoadEntry.fromJson(Map<String, dynamic> json) => LoadEntry(
@@ -140,5 +170,13 @@ class LoadEntry {
         DateTime.tryParse(json['loadedAt'] as String? ?? '') ?? DateTime.now(),
     challanNumber: json['challanNumber'] as String? ?? '',
     productName: json['productName'] as String? ?? '',
+    labourAssignments: (json['labourAssignments'] as List<dynamic>? ?? const [])
+        .whereType<Map>()
+        .map(
+          (item) =>
+              LoadLabourAssignment.fromJson(Map<String, dynamic>.from(item)),
+        )
+        .toList(growable: false),
+    dispatcherName: json['dispatcherName'] as String? ?? '',
   );
 }

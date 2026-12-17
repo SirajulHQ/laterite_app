@@ -19,10 +19,17 @@ class ChallanPdf {
     required LoadEntry load,
     Customer? customer,
     Truck? truck,
+    String? quarryName,
+    String? quarryAddress,
+    String? quarryPhone,
+    String? quarryGstin,
   }) async {
     final unit = MeasurementUnit.fromName(load.unit);
     final balance = load.totalAmount - load.paidAmount;
-    final accent = PdfColor.fromInt(0xFF0D47A1);
+    final accent = PdfColor.fromInt(0xFF2B3036);
+    final identityName = (quarryName ?? '').trim().isEmpty
+        ? AppInfo.businessName
+        : quarryName!.trim();
 
     final doc = pw.Document(theme: await PdfFonts.theme());
 
@@ -50,7 +57,7 @@ class ChallanPdf {
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
                         pw.Text(
-                          AppInfo.businessName,
+                          identityName,
                           style: pw.TextStyle(
                             fontSize: 20,
                             fontWeight: pw.FontWeight.bold,
@@ -58,21 +65,29 @@ class ChallanPdf {
                           ),
                         ),
                         pw.SizedBox(height: 2),
-                        pw.Text(
-                          AppInfo.businessAddress,
-                          style: const pw.TextStyle(fontSize: 10),
-                        ),
-                        pw.Text(
-                          AppInfo.businessPhone,
-                          style: const pw.TextStyle(fontSize: 10),
-                        ),
+                        if ((quarryAddress ?? '').trim().isNotEmpty)
+                          pw.Text(
+                            quarryAddress!.trim(),
+                            style: const pw.TextStyle(fontSize: 10),
+                          ),
+                        if ((quarryGstin ?? '').trim().isNotEmpty ||
+                            (quarryPhone ?? '').trim().isNotEmpty)
+                          pw.Text(
+                            [
+                              if ((quarryGstin ?? '').trim().isNotEmpty)
+                                'GSTIN: ${quarryGstin!.trim()}',
+                              if ((quarryPhone ?? '').trim().isNotEmpty)
+                                'Ph: ${quarryPhone!.trim()}',
+                            ].join(' · '),
+                            style: const pw.TextStyle(fontSize: 10),
+                          ),
                       ],
                     ),
                     pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.end,
                       children: [
                         pw.Text(
-                          'DELIVERY CHALLAN',
+                          'DELIVERY CHALLAN / WEIGH SLIP',
                           style: pw.TextStyle(
                             fontSize: 13,
                             fontWeight: pw.FontWeight.bold,
@@ -156,7 +171,7 @@ class ChallanPdf {
                       // challan never changes with the product's name.
                       _cell(load.productName.isEmpty ? '-' : load.productName),
                       _cell(
-                        '${Fmt.qty(load.quantity)} ${unit.shortLabel}',
+                        '${Fmt.qty(load.quantity)} ${_quantityUnit(unit)}',
                         align: pw.TextAlign.right,
                       ),
                       _cell(Fmt.money(load.rate), align: pw.TextAlign.right),
@@ -204,18 +219,21 @@ class ChallanPdf {
               pw.Spacer(),
               pw.Divider(color: PdfColors.grey400),
               pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
-                  pw.Text(
-                    'This is a delivery challan, not a tax invoice.',
-                    style: const pw.TextStyle(
-                      fontSize: 9,
-                      color: PdfColors.grey600,
-                    ),
+                  pw.Expanded(
+                    child: _panel('Dispatcher Sign', [
+                      load.dispatcherName.isEmpty
+                          ? '________________'
+                          : load.dispatcherName,
+                    ]),
                   ),
-                  pw.Text(
-                    'Authorised Signature',
-                    style: const pw.TextStyle(fontSize: 10),
+                  pw.SizedBox(width: 16),
+                  pw.Expanded(
+                    child: _panel('Driver / Receiver', [
+                      load.driverName.isEmpty
+                          ? '________________'
+                          : load.driverName,
+                    ]),
                   ),
                 ],
               ),
@@ -227,6 +245,12 @@ class ChallanPdf {
 
     return doc.save();
   }
+
+  static String _quantityUnit(MeasurementUnit unit) => switch (unit) {
+    MeasurementUnit.tonnes => 't',
+    MeasurementUnit.truckLoad => 'loads',
+    _ => unit.shortLabel,
+  };
 
   static pw.Widget _panel(String title, List<String> lines) {
     return pw.Container(

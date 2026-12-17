@@ -41,7 +41,7 @@ serve(async (body, req) => {
     .from('quarries')
     .update({ is_active: isActive })
     .eq('id', quarryId)
-    .select('id, name, address, phone, challan_prefix, is_active, created_at')
+    .select('id, name, address, phone, gstin, challan_prefix, is_active, created_at')
     .maybeSingle();
 
   if (error) {

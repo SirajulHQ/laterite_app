@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:printing/printing.dart';
-
 import 'package:laterite_app/core/data/quarry_data_source.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/challan/view/challan_page.dart';
@@ -13,8 +11,7 @@ import '../../helpers/detail_host.dart';
 import '../../helpers/flaky_read_data_source.dart';
 import '../../helpers/load_seed.dart';
 
-/// The challan reads its load by id from the server. The PDF preview never
-/// "settles" in a test, so these use timed pumps instead of pumpAndSettle.
+/// The challan reads its load by id and renders a native document card.
 void main() {
   const gone = 'This load no longer exists';
 
@@ -40,12 +37,8 @@ void main() {
     await settle(tester);
 
     expect(find.text('Delivery Challan'), findsOneWidget);
-    expect(find.byType(PdfPreview), findsOneWidget);
-    expect(
-      tester.widget<PdfPreview>(find.byType(PdfPreview)).pdfFileName,
-      'LQ-2026-0001.pdf',
-      reason: 'the challan number came from the by-id read',
-    );
+    expect(find.byKey(const ValueKey('challan-document')), findsOneWidget);
+    expect(find.text('#LQ-2026-0001'), findsWidgets);
     expect(ds.loadByIdCalls, 1);
   });
 
@@ -60,11 +53,11 @@ void main() {
 
     expect(find.text('Delivery Challan'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(find.byType(PdfPreview), findsNothing);
+    expect(find.byKey(const ValueKey('challan-document')), findsNothing);
 
     ds.byIdGate!.complete();
     await settle(tester);
-    expect(find.byType(PdfPreview), findsOneWidget);
+    expect(find.byKey(const ValueKey('challan-document')), findsOneWidget);
   });
 
   testWidgets('a failed first load shows the error with Retry', (tester) async {
@@ -80,7 +73,7 @@ void main() {
     ds.failByIdReads = false;
     await tester.tap(find.widgetWithText(ElevatedButton, 'Retry'));
     await settle(tester);
-    expect(find.byType(PdfPreview), findsOneWidget);
+    expect(find.byKey(const ValueKey('challan-document')), findsOneWidget);
   });
 
   testWidgets('an id the server does not have shows not found with Back', (
@@ -92,7 +85,7 @@ void main() {
     await settle(tester);
 
     expect(find.text(gone), findsOneWidget);
-    expect(find.byType(PdfPreview), findsNothing);
+    expect(find.byKey(const ValueKey('challan-document')), findsNothing);
     await tester.tap(find.widgetWithText(ElevatedButton, 'Back'));
     await tester.pumpAndSettle();
     expect(find.text('open'), findsOneWidget);
@@ -113,7 +106,7 @@ void main() {
     await settle(tester);
 
     expect(
-      find.byType(PdfPreview),
+      find.byKey(const ValueKey('challan-document')),
       findsOneWidget,
       reason: 'up before the read',
     );
@@ -121,7 +114,7 @@ void main() {
 
     ds.byIdGate!.complete();
     await settle(tester);
-    expect(find.byType(PdfPreview), findsOneWidget);
+    expect(find.byKey(const ValueKey('challan-document')), findsOneWidget);
     expect(find.text('Could not load'), findsNothing);
   });
 
@@ -142,7 +135,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await settle(tester);
 
-    expect(find.byType(PdfPreview), findsOneWidget);
+    expect(find.byKey(const ValueKey('challan-document')), findsOneWidget);
     expect(find.text('Could not load'), findsNothing);
     expect(find.text('simulated by-id outage'), findsNothing);
   });
@@ -152,7 +145,7 @@ void main() {
     final created = (await seedTruckLoads(repo, count: 1)).single;
     await pumpOpened(tester, repo, ChallanPage(loadId: created.id));
     await settle(tester);
-    expect(find.byType(PdfPreview), findsOneWidget);
+    expect(find.byKey(const ValueKey('challan-document')), findsOneWidget);
 
     await ds.softDelete(QuarryCollection.loads, created.id);
     await repo.refresh();
@@ -160,7 +153,7 @@ void main() {
     await settle(tester);
 
     expect(find.text(gone), findsOneWidget);
-    expect(find.byType(PdfPreview), findsNothing);
+    expect(find.byKey(const ValueKey('challan-document')), findsNothing);
   });
 
   testWidgets('a read-only session sees the same challan', (tester) async {
@@ -177,7 +170,8 @@ void main() {
     );
     await settle(tester);
 
-    expect(find.byType(PdfPreview), findsOneWidget);
-    expect(find.byIcon(Icons.share), findsOneWidget);
+    expect(find.byKey(const ValueKey('challan-document')), findsOneWidget);
+    expect(find.text('Share PDF'), findsOneWidget);
+    expect(find.text('Print'), findsOneWidget);
   });
 }

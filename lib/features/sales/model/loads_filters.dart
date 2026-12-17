@@ -56,11 +56,6 @@ class LoadsFilters {
       other.searchQuery == searchQuery;
 
   @override
-  int get hashCode => Object.hash(
-    dateRange,
-    customerId,
-    productId,
-    paymentStatus,
-    searchQuery,
-  );
+  int get hashCode =>
+      Object.hash(dateRange, customerId, productId, paymentStatus, searchQuery);
 }

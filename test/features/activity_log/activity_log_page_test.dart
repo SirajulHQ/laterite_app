@@ -17,9 +17,9 @@ class _Host extends StatelessWidget {
       body: Builder(
         builder: (context) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const ActivityLogPage()),
-            );
+            Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const ActivityLogPage()));
           });
           return const Text('Home');
         },

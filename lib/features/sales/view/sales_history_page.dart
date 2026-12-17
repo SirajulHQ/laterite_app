@@ -9,8 +9,10 @@ import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/slate_app_bar.dart';
 import '../../../core/widgets/paged_list_controller.dart';
 import '../../../core/enums/enums.dart';
+import '../../auth/controller/auth_scope.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/model/load_entry.dart';
 import '../../loading/controller/quarry_repository.dart';
@@ -34,7 +36,12 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
   late PagedListController<LoadEntry> _controller;
   LoadsFilters _filters = const LoadsFilters();
   final _scrollController = ScrollController();
+  final _searchController = TextEditingController();
   Timer? _searchDebounce;
+
+  Map<String, dynamic>? _summary;
+  String? _summaryError;
+  int _summarySeq = 0;
 
   QuarryRepository? _repository;
   late final Coalescer _backgroundRefresh = Coalescer(
@@ -50,6 +57,7 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
       _controllerInitialised = true;
       _controller = _buildController();
       _controller.loadFirst();
+      _loadSummary();
       _repository = RepositoryScope.read(context)
         ..addListener(_onRepositoryChanged);
     }
@@ -62,52 +70,86 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
     return PagedListController<LoadEntry>(
       idOf: (l) => l.id,
       fetch: ({required int offset, required int limit}) async {
-        final f = _filters;
-        String? resolvedCustomer = f.customerId;
-        String? resolvedProduct = f.productId;
-        final queryText = f.searchQuery.trim();
-        String? searchQuery = queryText.isNotEmpty ? queryText : null;
-
-        if (searchQuery != null && resolvedCustomer == null) {
-          final match = repo.customers
-              .where(
-                (c) =>
-                    c.name.toLowerCase().contains(searchQuery!.toLowerCase()) ||
-                    c.phone.contains(searchQuery),
-              )
-              .toList();
-          if (match.length == 1) {
-            resolvedCustomer = match.first.id;
-            searchQuery = null; // Resolved to ID, don't send to server.
-          }
-        }
-        if (searchQuery != null && resolvedProduct == null) {
-          final match = repo.products
-              .where(
-                (p) =>
-                    p.name.toLowerCase().contains(searchQuery!.toLowerCase()),
-              )
-              .toList();
-          if (match.length == 1) {
-            resolvedProduct = match.first.id;
-            searchQuery = null; // Resolved to ID, don't send to server.
-          }
-        }
-
-        final rows = await repo.fetchLoadsPage(
+        final resolved = _resolvedFilters(repo);
+        return repo.fetchLoadsPage(
           offset: offset,
           limit: limit,
-          customerId: resolvedCustomer,
-          productId: resolvedProduct,
-          paymentStatus: f.paymentStatus?.name,
-          dateFrom: f.dateRange?.start,
-          dateTo: f.dateRange?.end,
-          searchQuery: searchQuery,
+          customerId: resolved.customerId,
+          productId: resolved.productId,
+          paymentStatus: _filters.paymentStatus?.name,
+          dateFrom: _filters.dateRange?.start,
+          dateTo: _filters.dateRange?.end,
+          searchQuery: resolved.searchQuery,
         );
-
-        return rows;
       },
     );
+  }
+
+  ({String? customerId, String? productId, String? searchQuery})
+  _resolvedFilters(QuarryRepository repo) {
+    String? customerId = _filters.customerId;
+    String? productId = _filters.productId;
+    final queryText = _filters.searchQuery.trim();
+    String? searchQuery = queryText.isEmpty ? null : queryText;
+
+    if (searchQuery != null && customerId == null) {
+      final query = searchQuery.toLowerCase();
+      final matches = repo.customers
+          .where(
+            (customer) =>
+                customer.name.toLowerCase().contains(query) ||
+                customer.phone.contains(searchQuery!),
+          )
+          .toList();
+      if (matches.length == 1) {
+        customerId = matches.first.id;
+        searchQuery = null;
+      }
+    }
+    if (searchQuery != null && productId == null) {
+      final query = searchQuery.toLowerCase();
+      final matches = repo.products
+          .where((product) => product.name.toLowerCase().contains(query))
+          .toList();
+      if (matches.length == 1) {
+        productId = matches.first.id;
+        searchQuery = null;
+      }
+    }
+    return (
+      customerId: customerId,
+      productId: productId,
+      searchQuery: searchQuery,
+    );
+  }
+
+  Future<Object?> _loadSummary({bool keepOnError = false}) async {
+    final seq = ++_summarySeq;
+    final repo = RepositoryScope.read(context);
+    final resolved = _resolvedFilters(repo);
+    try {
+      final summary = await repo.fetchLoadsSummary(
+        customerId: resolved.customerId,
+        productId: resolved.productId,
+        paymentStatus: _filters.paymentStatus?.name,
+        dateFrom: _filters.dateRange?.start,
+        dateTo: _filters.dateRange?.end,
+        searchQuery: resolved.searchQuery,
+      );
+      if (!mounted || seq != _summarySeq) return null;
+      setState(() {
+        _summary = summary;
+        _summaryError = null;
+      });
+      return null;
+    } catch (error) {
+      if (!mounted || seq != _summarySeq) return null;
+      setState(() {
+        if (!keepOnError) _summary = null;
+        _summaryError = friendlyErrorMessage(error);
+      });
+      return error;
+    }
   }
 
   @override
@@ -117,6 +159,7 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
     _repository?.removeListener(_onRepositoryChanged);
     _controller.dispose();
     _scrollController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -124,6 +167,7 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
     if (filters == _filters) return;
     setState(() => _filters = filters);
     _controller.loadFirst();
+    _loadSummary();
   }
 
   void _onSearchChanged(String value) {
@@ -148,39 +192,78 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
       return;
     }
 
-    unawaited(_controller.refresh().catchError((Object _) {}));
+    unawaited(
+      Future.wait<Object?>([
+        _controller.refresh().then<Object?>((_) => null),
+        _loadSummary(keepOnError: true),
+      ]).catchError((Object _) => <Object?>[]),
+    );
   }
 
   /// Pull-to-refresh: keeps the list on failure and shows ONE toast.
   Future<void> _refresh() async {
+    Object? listError;
     try {
       await _controller.refresh();
     } catch (error) {
-      if (mounted) {
-        ToastificationHelper.showError(context, friendlyErrorMessage(error));
-      }
+      listError = error;
+    }
+    // The exact summary RPC was added after the paged list. A database that
+    // has not received that migration may still refresh its rows normally;
+    // keep the summary card unavailable without turning the whole gesture into
+    // a failure or exposing a raw PostgREST "function not found" message.
+    await _loadSummary(keepOnError: true);
+    if (listError != null && mounted) {
+      ToastificationHelper.showError(context, friendlyErrorMessage(listError));
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
     final repo = RepositoryScope.of(context);
     final canWrite = Permissions.of(context).canWrite;
+    final quarryName = AuthScope.of(context).session?.quarryName?.trim();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Sales History'),
+      backgroundColor: context.colors.background,
+      appBar: SlateAppBar(
+        title: 'Sales History',
+        subtitle: quarryName == null || quarryName.isEmpty
+            ? 'All quarry loads'
+            : quarryName,
+        toolbarHeight: dimensions.height(66, minScale: 0.9),
+        titleSpacing: dimensions.width(16),
         actions: [
           IconButton(
             tooltip: 'Filter',
             icon: Badge(
               isLabelVisible: !_filters.isEmpty,
-              child: const Icon(Icons.filter_list_outlined),
+              backgroundColor: AppColors.accent,
+              child: Icon(
+                Icons.filter_list_outlined,
+                size: dimensions.scale(23),
+              ),
             ),
             onPressed: () => _openFilterSheet(context, repo),
           ),
+          SizedBox(width: dimensions.width(6)),
         ],
       ),
+      floatingActionButton: canWrite
+          ? FloatingActionButton(
+              heroTag: 'sales_add_load',
+              onPressed: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const LoadFormPage()),
+                );
+                await _controller.reload();
+                await _loadSummary();
+              },
+              child: Icon(Icons.add, size: dimensions.scale(26)),
+            )
+          : null,
       body: ListenableBuilder(
         listenable: _controller,
         builder: (context, _) => _buildBody(context, canWrite),
@@ -189,94 +272,205 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
   }
 
   Widget _buildBody(BuildContext context, bool canWrite) {
-    final c = _controller;
-
-    // Active filter chips.
-    final hasFilters = !_filters.isEmpty;
-
+    final dimensions = context.dimensions;
     return Column(
       children: [
-        // Search field.
         Padding(
-          padding: EdgeInsets.fromLTRB(
-            (Dimensions.width10 * 1.6),
-            (Dimensions.height10 * 0.8),
-            (Dimensions.width10 * 1.6),
-            (Dimensions.height10 * 0.4),
-          ),
+          padding: dimensions.insets(left: 16, top: 14, right: 16),
           child: TextField(
-            decoration: const InputDecoration(
-              hintText: 'Search customer, truck, product, challan',
-              prefixIcon: Icon(Icons.search),
+            controller: _searchController,
+            decoration: InputDecoration(
+              hintText: 'Search challan, customer, KL plate…',
+              fillColor: context.colors.card,
+              prefixIcon: Icon(
+                Icons.search_rounded,
+                size: dimensions.scale(21),
+              ),
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: dimensions.width(16),
+                vertical: dimensions.height(12),
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadii.full),
+                borderSide: BorderSide(color: context.colors.border),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadii.full),
+                borderSide: BorderSide(color: context.colors.border),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadii.full),
+                borderSide: const BorderSide(
+                  color: AppColors.primary,
+                  width: 1.5,
+                ),
+              ),
             ),
             onChanged: _onSearchChanged,
           ),
         ),
-
-        // Active filter chips — only shown when at least one is active.
-        if (hasFilters)
-          _ActiveFilterRow(
-            filters: _filters,
-            repository: RepositoryScope.read(context),
-            onClear: (updated) => _applyFilters(updated),
-            onClearAll: () => _applyFilters(const LoadsFilters()),
-          ),
-
-        // Count + total row.
-        if (!c.isLoadingFirst)
-          Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: (Dimensions.width10 * 1.6),
-              vertical: (Dimensions.height10 * 0.6),
-            ),
-            child: Row(
-              children: [
-                Text(
-                  '${c.items.length}${c.hasMore ? '+' : ''} loads',
-                  style: TextStyle(
-                    color: context.colors.textSecondary,
-                    fontSize: (Dimensions.font16 * 0.8125),
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  Fmt.money(c.items.fold(0.0, (s, l) => s + l.totalAmount)),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
+        SizedBox(height: dimensions.height(10)),
+        _quickFilters(context),
+        SizedBox(height: dimensions.height(12)),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: dimensions.width(16)),
+          child: _filteredTotalCard(context),
+        ),
+        SizedBox(height: dimensions.height(10)),
         Expanded(child: _buildList(context, canWrite)),
       ],
     );
   }
 
+  Widget _quickFilters(BuildContext context) {
+    final dimensions = context.dimensions;
+    final dateLabel = _filters.dateRange == null
+        ? 'All Dates'
+        : _compactRange(_filters.dateRange!);
+    return SizedBox(
+      height: dimensions.touchHeight(44),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: dimensions.width(16)),
+        child: Row(
+          children: [
+            _QuickFilterChip(
+              label: dateLabel,
+              icon: Icons.calendar_today_outlined,
+              selected: _filters.dateRange != null,
+              onTap: () =>
+                  _openFilterSheet(context, RepositoryScope.read(context)),
+            ),
+            SizedBox(width: dimensions.width(8)),
+            _QuickFilterChip(
+              label: 'Any Status',
+              selected: _filters.paymentStatus == null,
+              onTap: () => _applyFilters(_filters.copyWith(clearStatus: true)),
+            ),
+            SizedBox(width: dimensions.width(8)),
+            _QuickFilterChip(
+              label: 'Paid',
+              selected: _filters.paymentStatus == PaymentStatus.paid,
+              onTap: () => _applyFilters(
+                _filters.copyWith(paymentStatus: PaymentStatus.paid),
+              ),
+            ),
+            SizedBox(width: dimensions.width(8)),
+            _QuickFilterChip(
+              label: 'Due',
+              selected: _filters.paymentStatus == PaymentStatus.credit,
+              onTap: () => _applyFilters(
+                _filters.copyWith(paymentStatus: PaymentStatus.credit),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filteredTotalCard(BuildContext context) {
+    final dimensions = context.dimensions;
+    final summary = _summary;
+    final count = (summary?['total_count'] as num?)?.toInt();
+    final quantity = (summary?['total_quantity'] as num?)?.toDouble();
+    final quantityUnit = summary?['quantity_unit'] as String?;
+    final amount = (summary?['total_amount'] as num?)?.toDouble();
+
+    return Container(
+      padding: dimensions.insets(left: 15, top: 11, right: 15, bottom: 11),
+      decoration: BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.circular(dimensions.scale(9)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Filtered Total',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.65),
+                    fontSize: dimensions.font(11.5),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                SizedBox(height: dimensions.height(3)),
+                Text(
+                  summary == null
+                      ? (_summaryError == null
+                            ? 'Loading…'
+                            : 'Total unavailable')
+                      : '$count loads · ${_summaryQuantityLabel(quantity ?? 0, quantityUnit)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.88),
+                    fontSize: dimensions.font(13),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(width: dimensions.width(12)),
+          Flexible(
+            child: Text(
+              amount == null ? '—' : Fmt.money(amount),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: AppColors.accent,
+                fontSize: dimensions.font(18),
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _summaryQuantityLabel(double quantity, String? unitName) {
+    final unit = unitName == null ? null : MeasurementUnit.fromName(unitName);
+    if (unit != null) {
+      final label = switch (unit) {
+        MeasurementUnit.tonnes => 'tons',
+        MeasurementUnit.truckLoad => 'loads',
+        _ => unit.shortLabel,
+      };
+      return '${Fmt.qty(quantity)} $label';
+    }
+    return '${Fmt.qty(quantity)} total quantity';
+  }
+
   Widget _buildList(BuildContext context, bool canWrite) {
+    final dimensions = context.dimensions;
     final c = _controller;
 
-    // First load — full-screen loading indicator.
     if (c.isLoadingFirst) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    // First load failed — error with retry.
     if (c.items.isEmpty && c.error != null) {
       return RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            SizedBox(height: (Dimensions.height10 * 4)),
+            SizedBox(height: dimensions.height(40)),
             EmptyState(
               icon: Icons.error_outline,
               title: 'Could not load',
               message: c.error,
               action: ElevatedButton(
-                onPressed: c.retry,
+                onPressed: () {
+                  c.retry();
+                  _loadSummary();
+                },
                 child: const Text('Retry'),
               ),
             ),
@@ -285,7 +479,6 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
       );
     }
 
-    // Empty (no items, no error).
     if (c.items.isEmpty) {
       return RefreshIndicator(
         onRefresh: _refresh,
@@ -307,7 +500,8 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
                             builder: (_) => const LoadFormPage(),
                           ),
                         );
-                        c.reload();
+                        await c.reload();
+                        await _loadSummary();
                       },
                       icon: const Icon(Icons.add),
                       label: const Text('New Load'),
@@ -319,40 +513,115 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
       );
     }
 
-    // The main list: items + optional bottom row (loading / retry / end).
-    final itemCount = c.items.length + 1; // +1 for the bottom sentinel row
-
+    final itemCount = c.items.length + 1;
     return RefreshIndicator(
       onRefresh: _refresh,
       child: NotificationListener<ScrollNotification>(
-        onNotification: (n) {
-          if (n is ScrollEndNotification &&
-              n.metrics.extentAfter < (Dimensions.height10 * 20)) {
+        onNotification: (notification) {
+          if (notification is ScrollEndNotification &&
+              notification.metrics.extentAfter < dimensions.height(200)) {
             c.loadMore();
           }
           return false;
         },
-        child: ListView.separated(
+        child: ListView.builder(
           controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(
-            (Dimensions.width10 * 1.6),
-            (Dimensions.height10 * 0.4),
-            (Dimensions.width10 * 1.6),
-            (Dimensions.height10 * 2.4),
-          ),
+          padding: dimensions.insets(left: 16, right: 16, bottom: 84),
           itemCount: itemCount,
-          separatorBuilder: (_, _) => SizedBox(height: Dimensions.height10),
-          itemBuilder: (_, i) {
-            if (i < c.items.length) {
-              return LoadListTile(load: c.items[i], onMutated: c.reload);
+          itemBuilder: (context, index) {
+            if (index == c.items.length) {
+              return _BottomRow(controller: c);
             }
-            // Bottom sentinel row.
-            return _BottomRow(controller: c);
+            final load = c.items[index];
+            final showHeader =
+                index == 0 ||
+                !_sameDay(c.items[index - 1].loadedAt, load.loadedAt);
+            return Padding(
+              padding: EdgeInsets.only(bottom: dimensions.height(10)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (showHeader) ...[
+                    if (index > 0) SizedBox(height: dimensions.height(6)),
+                    _dateHeader(context, load.loadedAt, c.items),
+                    SizedBox(height: dimensions.height(10)),
+                  ],
+                  LoadListTile(load: load, onMutated: c.reload),
+                ],
+              ),
+            );
           },
         ),
       ),
     );
+  }
+
+  Widget _dateHeader(
+    BuildContext context,
+    DateTime day,
+    List<LoadEntry> items,
+  ) {
+    final dimensions = context.dimensions;
+    final colors = context.colors;
+    final group = items.where((load) => _sameDay(load.loadedAt, day));
+    final count = group.length;
+    final amount = group.fold<double>(0, (sum, load) => sum + load.totalAmount);
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            Fmt.date(day),
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: dimensions.font(13),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        Flexible(
+          child: Text(
+            '$count ${count == 1 ? 'load' : 'loads'} · ${Fmt.money(amount)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: dimensions.font(11.5),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  static bool _sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  static String _compactRange(DateTimeRange range) {
+    String day(DateTime value) => value.day.toString().padLeft(2, '0');
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    if (range.start.month == range.end.month &&
+        range.start.year == range.end.year) {
+      return '${day(range.start)}–${day(range.end)} '
+          '${months[range.start.month - 1]}';
+    }
+    return '${day(range.start)} ${months[range.start.month - 1]}–'
+        '${day(range.end)} ${months[range.end.month - 1]}';
   }
 
   Future<void> _openFilterSheet(
@@ -364,7 +633,66 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
       isScrollControlled: true,
       builder: (_) => _LoadsFilterSheet(current: _filters, repository: repo),
     );
-    if (result != null) _applyFilters(result);
+    if (result != null) {
+      if (result.searchQuery.isEmpty && _filters.searchQuery.isNotEmpty) {
+        _searchController.clear();
+      }
+      _applyFilters(result);
+    }
+  }
+}
+
+class _QuickFilterChip extends StatelessWidget {
+  const _QuickFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
+    final colors = context.colors;
+    return Material(
+      color: selected ? AppColors.primary : colors.card,
+      shape: StadiumBorder(
+        side: BorderSide(color: selected ? AppColors.primary : colors.border),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: dimensions.width(14)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(
+                  icon,
+                  size: dimensions.scale(15),
+                  color: selected ? Colors.white : colors.textPrimary,
+                ),
+                SizedBox(width: dimensions.width(6)),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  color: selected ? Colors.white : colors.textPrimary,
+                  fontSize: dimensions.font(12),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -425,97 +753,6 @@ class _BottomRow extends StatelessWidget {
     }
     return const SizedBox.shrink();
   }
-}
-
-// ── Active filter chips ──────────────────────────────────────────────────────
-
-class _ActiveFilterRow extends StatelessWidget {
-  const _ActiveFilterRow({
-    required this.filters,
-    required this.repository,
-    required this.onClear,
-    required this.onClearAll,
-  });
-
-  final LoadsFilters filters;
-  final dynamic repository; // QuarryRepository — avoid import cycle
-  final void Function(LoadsFilters) onClear;
-  final VoidCallback onClearAll;
-
-  @override
-  Widget build(BuildContext context) {
-    final repo = repository;
-    final chips = <_FilterChipData>[];
-
-    if (filters.dateRange != null) {
-      chips.add(
-        _FilterChipData(
-          label:
-              '${Fmt.shortDay(filters.dateRange!.start)}–${Fmt.shortDay(filters.dateRange!.end)}',
-          onRemove: () => onClear(filters.copyWith(clearDateRange: true)),
-        ),
-      );
-    }
-    if (filters.customerId != null) {
-      final name = repo.customerById(filters.customerId)?.name ?? 'Customer';
-      chips.add(
-        _FilterChipData(
-          label: name,
-          onRemove: () => onClear(filters.copyWith(clearCustomer: true)),
-        ),
-      );
-    }
-    if (filters.productId != null) {
-      final name = repo.productById(filters.productId)?.name ?? 'Product';
-      chips.add(
-        _FilterChipData(
-          label: name,
-          onRemove: () => onClear(filters.copyWith(clearProduct: true)),
-        ),
-      );
-    }
-    if (filters.paymentStatus != null) {
-      chips.add(
-        _FilterChipData(
-          label: filters.paymentStatus!.label,
-          onRemove: () => onClear(filters.copyWith(clearStatus: true)),
-        ),
-      );
-    }
-
-    return SizedBox(
-      height: (Dimensions.height10 * 4.0),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(horizontal: (Dimensions.width10 * 1.6)),
-        children: [
-          ...chips.map(
-            (c) => Padding(
-              padding: EdgeInsets.only(right: (Dimensions.width10 * 0.8)),
-              child: InputChip(
-                label: Text(c.label),
-                onDeleted: c.onRemove,
-                deleteIconColor: context.colors.textSecondary,
-                backgroundColor: AppColors.primary.withValues(alpha: 0.1),
-                labelStyle: TextStyle(
-                  color: AppColors.primary,
-                  fontSize: (Dimensions.font16 * 0.8125),
-                ),
-              ),
-            ),
-          ),
-          if (chips.length > 1)
-            TextButton(onPressed: onClearAll, child: const Text('Clear all')),
-        ],
-      ),
-    );
-  }
-}
-
-class _FilterChipData {
-  _FilterChipData({required this.label, required this.onRemove});
-  final String label;
-  final VoidCallback onRemove;
 }
 
 // ── Filter bottom sheet ──────────────────────────────────────────────────────
@@ -760,10 +997,26 @@ class _LoadsFilterSheetState extends State<_LoadsFilterSheet> {
 
 /// Reusable list tile for a load.
 class LoadListTile extends StatelessWidget {
-  const LoadListTile({super.key, required this.load, this.onMutated});
+  const LoadListTile({
+    super.key,
+    required this.load,
+    this.onMutated,
+    this.dashboardStyle = false,
+  });
 
   final LoadEntry load;
   final VoidCallback? onMutated;
+  final bool dashboardStyle;
+
+  Future<void> _open(BuildContext context) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LoadDetailPage(loadId: load.id, initial: load),
+      ),
+    );
+    onMutated?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -773,77 +1026,184 @@ class LoadListTile extends StatelessWidget {
     final truck = repo.truckById(load.truckId);
     final unit = MeasurementUnit.fromName(load.unit);
 
-    return InkWell(
-      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
-      onTap: () async {
-        await Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => LoadDetailPage(loadId: load.id, initial: load),
+    return _buildDashboardTile(
+      context,
+      colors,
+      customer?.name ?? 'Customer',
+      truck?.number ?? 'Truck',
+      unit,
+    );
+  }
+
+  Widget _buildDashboardTile(
+    BuildContext context,
+    AppThemeColors colors,
+    String customerName,
+    String truckNumber,
+    MeasurementUnit unit,
+  ) {
+    final dimensions = context.dimensions;
+    final compact = dashboardStyle;
+    final challan = load.challanNumber.trim();
+    final challanLabel = challan.isEmpty
+        ? ''
+        : challan.startsWith('#')
+        ? challan
+        : '#$challan';
+
+    return Material(
+      color: colors.card,
+      borderRadius: BorderRadius.circular(dimensions.scale(compact ? 8 : 10)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(dimensions.scale(compact ? 8 : 10)),
+        onTap: () => _open(context),
+        child: Container(
+          padding: EdgeInsets.all(dimensions.width(compact ? 12 : 14)),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(
+              dimensions.scale(compact ? 8 : 10),
+            ),
+            border: Border.all(color: colors.border),
           ),
-        );
-        onMutated?.call();
-      },
-      child: SectionCard(
-        padding: EdgeInsets.symmetric(
-          horizontal: (Dimensions.width10 * 1.4),
-          vertical: (Dimensions.height10 * 1.2),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          customer?.name ?? 'Customer',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: colors.textPrimary,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                  Expanded(
+                    child: Text(
+                      '$truckNumber'
+                      '${challanLabel.isEmpty ? '' : ' · $challanLabel'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: dimensions.font(compact ? 12.5 : 15),
+                        fontWeight: FontWeight.w800,
                       ),
-                      SizedBox(width: (Dimensions.width10 * 0.8)),
-                      PaymentStatusChip(
-                        status: load.paymentStatus,
-                        dense: true,
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: (Dimensions.height10 * 0.3)),
-                  Text(
-                    '${load.productName} · ${Fmt.qty(load.quantity)} ${unit.shortLabel} · ${truck?.number ?? ''}',
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: (Dimensions.font16 * 0.78125),
                     ),
-                    overflow: TextOverflow.ellipsis,
                   ),
-                  SizedBox(height: (Dimensions.height10 * 0.3)),
+                  SizedBox(width: dimensions.width(8)),
+                  _DashboardLoadStatusChip(
+                    status: load.paymentStatus,
+                    dense: compact,
+                  ),
+                ],
+              ),
+              SizedBox(height: dimensions.height(4)),
+              Text(
+                customerName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: dimensions.font(compact ? 10.5 : 13),
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.symmetric(
+                  vertical: dimensions.height(compact ? 8 : 10),
+                ),
+                child: Divider(height: 1, color: colors.border),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${load.productName} · ${Fmt.qty(load.quantity)} '
+                      '${_historyQuantityUnit(unit)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: dimensions.font(compact ? 10.5 : 13),
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: dimensions.width(8)),
                   Text(
-                    Fmt.dateTime(load.loadedAt),
+                    Fmt.money(load.totalAmount),
                     style: TextStyle(
-                      color: colors.textTertiary,
-                      fontSize: (Dimensions.font16 * 0.71875),
+                      color: load.paymentStatus == PaymentStatus.credit
+                          ? AppColors.error
+                          : colors.textPrimary,
+                      fontSize: dimensions.font(compact ? 12.5 : 14),
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],
               ),
-            ),
-            SizedBox(width: Dimensions.width10),
-            Text(
-              Fmt.money(load.totalAmount),
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                color: colors.textPrimary,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
+      ),
+    );
+  }
+
+  static String _historyQuantityUnit(MeasurementUnit unit) => switch (unit) {
+    MeasurementUnit.tonnes => 'tons',
+    MeasurementUnit.truckLoad => 'loads',
+    _ => unit.shortLabel,
+  };
+}
+
+class _DashboardLoadStatusChip extends StatelessWidget {
+  const _DashboardLoadStatusChip({required this.status, this.dense = true});
+
+  final PaymentStatus status;
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
+    final (label, background, foreground, icon) = switch (status) {
+      PaymentStatus.paid => (
+        'Paid',
+        AppColors.successContainer,
+        AppColors.success,
+        Icons.check_circle_outline_rounded,
+      ),
+      PaymentStatus.partial => (
+        'Partial',
+        AppColors.warningContainer,
+        AppColors.warning,
+        Icons.schedule_rounded,
+      ),
+      PaymentStatus.credit => (
+        'Due',
+        AppColors.errorContainer,
+        AppColors.error,
+        Icons.error_outline_rounded,
+      ),
+    };
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: dimensions.width(dense ? 8 : 10),
+        vertical: dimensions.height(dense ? 3 : 5),
+      ),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(AppRadii.full),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            size: dimensions.scale(dense ? 11 : 13),
+            color: foreground,
+          ),
+          SizedBox(width: dimensions.width(dense ? 3 : 4)),
+          Text(
+            label,
+            style: TextStyle(
+              color: foreground,
+              fontSize: dimensions.font(dense ? 9.5 : 11.5),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ),
     );
   }

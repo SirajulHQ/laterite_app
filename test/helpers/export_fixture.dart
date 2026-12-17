@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:laterite_app/core/enums/enums.dart';
@@ -136,6 +137,9 @@ const oldLoadsHeaders = [
   'payment_status',
   'payment_method',
   'paid_amount',
+  'labour_ids',
+  'labour_names',
+  'dispatcher_name',
   'loaded_at',
 ];
 
@@ -154,6 +158,9 @@ String oldLoadsCsv(List<LoadEntry> loads) => toCsv(oldLoadsHeaders, [
       l.paymentStatus.name,
       l.paymentMethod.name,
       l.paidAmount,
+      jsonEncode(l.labourAssignments.map((item) => item.id).toList()),
+      jsonEncode(l.labourAssignments.map((item) => item.name).toList()),
+      l.dispatcherName,
       l.loadedAt.toIso8601String(),
     ],
 ]);

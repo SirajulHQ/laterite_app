@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:printing/printing.dart';
-
 import 'package:laterite_app/core/utils/formatters.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/customers/view/customer_detail_page.dart';
@@ -41,10 +39,10 @@ void main() {
   }
 
   void expectLoadDetailOpen(WidgetTester tester) {
-    expect(find.text('Load Details'), findsOneWidget);
+    expect(find.textContaining('Load #'), findsOneWidget);
     expect(find.text('This load no longer exists'), findsNothing);
     expect(find.text('Could not load'), findsNothing);
-    expect(find.text('Challan LQ-2026-0001'), findsOneWidget);
+    expect(find.text('#LQ-2026-0001'), findsOneWidget);
     expect(find.text(Fmt.money(777)), findsWidgets);
   }
 
@@ -82,11 +80,8 @@ void main() {
     final (repo, _) = await seededWithServerLoad();
     await pumpScreen(tester, repo, const DashboardPage());
 
-    await tester.scrollUntilVisible(
-      find.byType(LoadListTile),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.ensureVisible(find.byType(LoadListTile));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(LoadListTile));
     await tester.pumpAndSettle();
 
@@ -105,7 +100,7 @@ void main() {
     }
 
     expect(find.text('Delivery Challan'), findsOneWidget);
-    expect(find.byType(PdfPreview), findsOneWidget);
+    expect(find.byKey(const ValueKey('challan-document')), findsOneWidget);
     expect(find.text('This load no longer exists'), findsNothing);
     expect(
       ds.loadByIdCalls,
@@ -125,12 +120,7 @@ void main() {
     final readsBefore = ds.loadByIdCalls;
     ds.byIdGate = Completer<void>();
 
-    await tester.scrollUntilVisible(
-      find.text('Record Load'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.text('Record Load'));
+    await tester.tap(find.text('Save & Generate Challan'));
     await tester.pump();
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 200));
@@ -138,7 +128,7 @@ void main() {
 
     expect(find.text('Delivery Challan'), findsOneWidget);
     expect(
-      find.byType(PdfPreview),
+      find.byKey(const ValueKey('challan-document')),
       findsOneWidget,
       reason: 'up before the read',
     );
@@ -148,7 +138,7 @@ void main() {
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
-    expect(find.byType(PdfPreview), findsOneWidget);
+    expect(find.byKey(const ValueKey('challan-document')), findsOneWidget);
     expect(find.text('Could not load'), findsNothing);
     expect(
       (await ds.readLoads()),

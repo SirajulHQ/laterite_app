@@ -95,10 +95,7 @@ void main() {
         final page1 = page1Raw;
 
         // All 22 loads must appear exactly once across both pages.
-        final allIds = [
-          ...page0.map((l) => l.id),
-          ...page1.map((l) => l.id),
-        ];
+        final allIds = [...page0.map((l) => l.id), ...page1.map((l) => l.id)];
         expect(allIds, hasLength(22));
         expect(allIds.toSet(), hasLength(22)); // No duplicates.
 

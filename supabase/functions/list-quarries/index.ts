@@ -18,7 +18,7 @@ serve(async (body, req) => {
   let query = admin
     .from('v_admin_quarry_overview')
     .select(
-      'id, name, address, phone, challan_prefix, is_active, created_at, user_count, active_user_count, superuser_count',
+      'id, name, address, phone, gstin, challan_prefix, is_active, created_at, user_count, active_user_count, superuser_count',
     )
     .order('name', { ascending: true });
 
@@ -39,6 +39,7 @@ serve(async (body, req) => {
       name: q.name,
       address: q.address,
       phone: q.phone,
+      gstin: q.gstin,
       challanPrefix: q.challan_prefix,
       isActive: q.is_active,
       createdAt: q.created_at,

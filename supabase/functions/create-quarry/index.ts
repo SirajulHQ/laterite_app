@@ -16,6 +16,7 @@
 import { ApiError, badRequest, serve } from '../_shared/http.ts';
 import { requireAdmin } from '../_shared/admin.ts';
 import {
+  optionalGstin,
   optionalString,
   requireChallanPrefix,
   requirePassword,
@@ -33,6 +34,7 @@ serve(async (body, req) => {
   });
   const address = optionalString(body, 'address', 300);
   const phone = optionalString(body, 'phone', 20);
+  const gstin = optionalGstin(body);
   const challanPrefix = requireChallanPrefix(body);
 
   // Validate the optional owner before touching the database, so a typo in the
@@ -58,9 +60,10 @@ serve(async (body, req) => {
       name,
       address,
       phone,
+      gstin,
       challan_prefix: challanPrefix,
     })
-    .select('id, name, address, phone, challan_prefix, is_active, created_at')
+    .select('id, name, address, phone, gstin, challan_prefix, is_active, created_at')
     .single();
 
   if (error || !quarry) {

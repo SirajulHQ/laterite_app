@@ -10,6 +10,7 @@
 import { ApiError, badRequest, notFound, serve } from '../_shared/http.ts';
 import { requireAdmin } from '../_shared/admin.ts';
 import {
+  optionalGstin,
   optionalString,
   requireChallanPrefix,
   requireString,
@@ -31,6 +32,9 @@ serve(async (body, req) => {
   if (body.phone !== undefined) {
     patch.phone = optionalString(body, 'phone', 20);
   }
+  if (body.gstin !== undefined) {
+    patch.gstin = optionalGstin(body);
+  }
   if (body.challanPrefix !== undefined) {
     // Allowed mid-year. The sequence carries on, so numbering reads
     // LQ-2026-0041 then NEW-2026-0042: visibly mixed, but still unique and
@@ -46,7 +50,7 @@ serve(async (body, req) => {
     .from('quarries')
     .update(patch)
     .eq('id', quarryId)
-    .select('id, name, address, phone, challan_prefix, is_active, created_at')
+    .select('id, name, address, phone, gstin, challan_prefix, is_active, created_at')
     .maybeSingle();
 
   if (error) {

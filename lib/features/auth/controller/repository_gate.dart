@@ -52,6 +52,7 @@ class _RepositoryGateState extends State<RepositoryGate> {
     final repository = QuarryRepository(
       widget.dataSourceBuilder(session),
       canWrite: session.canWrite,
+      dispatcherName: session.name,
     );
     setState(() {
       _repository = repository;

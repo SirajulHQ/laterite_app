@@ -502,6 +502,61 @@ class SupabaseDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<Map<String, dynamic>> readLoadsSummary({
+    String? customerId,
+    String? productId,
+    String? truckId,
+    String? paymentStatus,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) async {
+    final query = searchQuery?.trim();
+    final result = await _client.rpc(
+      'loads_summary',
+      params: {
+        'p_customer_id': customerId,
+        'p_product_id': productId,
+        'p_truck_id': truckId,
+        'p_payment_status': paymentStatus,
+        'p_from': SupabaseRowMapper.dayStartUtcIso(dateFrom),
+        'p_to': SupabaseRowMapper.dayEndExclusiveUtcIso(dateTo),
+        'p_search': (query == null || query.isEmpty) ? null : query,
+      },
+    );
+    final row = result is List
+        ? (result.isEmpty ? null : result.first)
+        : result;
+    if (row == null) {
+      return {'total_amount': 0, 'total_quantity': 0, 'total_count': 0};
+    }
+    return Map<String, dynamic>.from(row as Map);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLoadPaymentsPage({
+    required String loadId,
+    required int offset,
+    required int limit,
+  }) async {
+    final rows = await _client
+        .from('payments')
+        .select()
+        .eq('load_id', loadId)
+        .isFilter('deleted_at', null)
+        .order('paid_at', ascending: false)
+        .order('id', ascending: false)
+        .range(offset, offset + limit);
+    return (rows as List)
+        .map(
+          (row) => SupabaseRowMapper.paymentFromRow(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
+        .toList();
+  }
+
+  @override
   Future<List<Map<String, dynamic>>> readPaymentsPage({
     required int offset,
     required int limit,
@@ -512,7 +567,10 @@ class SupabaseDataSource implements QuarryDataSource {
     String? searchQuery,
     List<String>? searchCustomerIds,
   }) async {
-    var builder = _client.from('payments').select();
+    var builder = _client
+        .from('payments')
+        .select()
+        .isFilter('deleted_at', null);
 
     if (customerId != null) {
       builder = builder.eq('customer_id', customerId);

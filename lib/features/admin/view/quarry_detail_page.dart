@@ -216,6 +216,14 @@ class _QuarryDetailPageState extends State<QuarryDetailPage>
                 style: TextStyle(color: colors.textSecondary),
               ),
             ),
+          if (_quarry.gstin.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(top: (Dimensions.height10 * 0.2)),
+              child: Text(
+                'GSTIN: ${_quarry.gstin}',
+                style: TextStyle(color: colors.textSecondary),
+              ),
+            ),
           if (_quarry.challanPrefix.isNotEmpty)
             Padding(
               padding: EdgeInsets.only(top: (Dimensions.height10 * 0.2)),

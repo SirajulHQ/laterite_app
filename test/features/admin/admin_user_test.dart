@@ -66,10 +66,13 @@ void main() {
       expect(user.isActive, isFalse);
     });
 
-    test('an unrecognised role string falls back to the least-privileged role', () {
-      final user = AdminUser.fromJson({'role': 'owner'});
-      expect(user.role, AppRole.user);
-    });
+    test(
+      'an unrecognised role string falls back to the least-privileged role',
+      () {
+        final user = AdminUser.fromJson({'role': 'owner'});
+        expect(user.role, AppRole.user);
+      },
+    );
 
     test('role "admin" parses as AppRole.admin rather than being rejected', () {
       final user = AdminUser.fromJson({'role': 'admin'});

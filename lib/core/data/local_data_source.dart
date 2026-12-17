@@ -110,6 +110,23 @@ class LocalDataSource implements QuarryDataSource {
         .where((p) => p['id'] == created['productId'])
         .firstOrNull;
     created['productName'] = product?['name'] as String? ?? '';
+    final labourIds =
+        (created.remove('labourIds') as List<dynamic>? ?? const [])
+            .map((value) => value.toString())
+            .toList();
+    if (labourIds.toSet().length != labourIds.length) {
+      throw StateError('A labourer can only be assigned once');
+    }
+    final labour = await readLabour();
+    created['labourAssignments'] = [
+      for (final id in labourIds)
+        if (labour.where((item) => item['id'] == id).firstOrNull
+            case final item?)
+          {'id': id, 'name': item['name'] as String? ?? ''}
+        else
+          throw StateError('Labour is not available in this quarry'),
+    ];
+    created['dispatcherName'] = created['dispatcherName'] ?? '';
     final loads = await readLoads();
     loads.insert(0, created);
     await writeLoads(loads);
@@ -202,12 +219,50 @@ class LocalDataSource implements QuarryDataSource {
     if (index < 0) {
       throw StateError('This load no longer exists');
     }
-    // The challan number and the product name are fixed at creation.
+    // The challan number, product name and dispatcher are fixed at creation.
+    final requestedAssignments =
+        (row['labourAssignments'] as List<dynamic>? ?? const [])
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+    final ids = requestedAssignments
+        .map((item) => item['id'] as String? ?? '')
+        .where((id) => id.isNotEmpty)
+        .toList();
+    if (ids.toSet().length != ids.length) {
+      throw StateError('A labourer can only be assigned once');
+    }
+    final previousAssignments =
+        (loads[index]['labourAssignments'] as List<dynamic>? ?? const [])
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+    final labour = await readLabour();
+    final resolvedAssignments = <Map<String, dynamic>>[];
+    for (final id in ids) {
+      final previous = previousAssignments
+          .where((item) => item['id'] == id)
+          .firstOrNull;
+      if (previous != null) {
+        resolvedAssignments.add(previous);
+        continue;
+      }
+      final current = labour.where((item) => item['id'] == id).firstOrNull;
+      if (current == null) {
+        throw StateError('Labour is not available in this quarry');
+      }
+      resolvedAssignments.add({
+        'id': id,
+        'name': current['name'] as String? ?? '',
+      });
+    }
     final updated = <String, dynamic>{
       ...loads[index],
       ...row,
       'challanNumber': loads[index]['challanNumber'],
       'productName': loads[index]['productName'],
+      'dispatcherName': loads[index]['dispatcherName'] ?? '',
+      'labourAssignments': resolvedAssignments,
     };
     loads[index] = updated;
     await writeLoads(loads);
@@ -585,6 +640,86 @@ class LocalDataSource implements QuarryDataSource {
     // Offset + limit+1.
     final paged = rows.skip(offset).take(limit + 1).toList();
     return paged;
+  }
+
+  @override
+  Future<Map<String, dynamic>> readLoadsSummary({
+    String? customerId,
+    String? productId,
+    String? truckId,
+    String? paymentStatus,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  }) async {
+    var rows = await readLoads();
+    if (customerId != null) {
+      rows = rows.where((l) => l['customerId'] == customerId).toList();
+    }
+    if (productId != null) {
+      rows = rows.where((l) => l['productId'] == productId).toList();
+    }
+    if (truckId != null) {
+      rows = rows.where((l) => l['truckId'] == truckId).toList();
+    }
+    if (paymentStatus != null) {
+      rows = rows.where((l) => l['paymentStatus'] == paymentStatus).toList();
+    }
+    final from = _dayStart(dateFrom);
+    final toExclusive = _dayEndExclusive(dateTo);
+    if (from != null) {
+      rows = rows.where((l) {
+        final dt = DateTime.tryParse(l['loadedAt'] as String? ?? '');
+        return dt != null && !dt.isBefore(from);
+      }).toList();
+    }
+    if (toExclusive != null) {
+      rows = rows.where((l) {
+        final dt = DateTime.tryParse(l['loadedAt'] as String? ?? '');
+        return dt != null && dt.isBefore(toExclusive);
+      }).toList();
+    }
+    final query = searchQuery?.trim().toLowerCase();
+    if (query != null && query.isNotEmpty) {
+      rows = rows.where((l) {
+        final challan = (l['challanNumber'] as String? ?? '').toLowerCase();
+        final driver = (l['driverName'] as String? ?? '').toLowerCase();
+        return challan.contains(query) || driver.contains(query);
+      }).toList();
+    }
+    final units = rows
+        .map((row) => row['unit'] as String? ?? '')
+        .where((unit) => unit.isNotEmpty)
+        .toSet();
+    return {
+      'total_amount': rows.fold(0.0, (sum, l) => sum + _num(l['totalAmount'])),
+      'total_quantity': rows.fold(0.0, (sum, l) => sum + _num(l['quantity'])),
+      'total_count': rows.length,
+      'quantity_unit': units.length == 1 ? units.single : null,
+    };
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLoadPaymentsPage({
+    required String loadId,
+    required int offset,
+    required int limit,
+  }) async {
+    final rows =
+        (await readPayments())
+            .where((payment) => payment['loadId'] == loadId)
+            .map(Map<String, dynamic>.from)
+            .toList()
+          ..sort((a, b) {
+            final byTime = (b['paidAt'] as String? ?? '').compareTo(
+              a['paidAt'] as String? ?? '',
+            );
+            if (byTime != 0) return byTime;
+            return (b['id'] as String? ?? '').compareTo(
+              a['id'] as String? ?? '',
+            );
+          });
+    return rows.skip(offset).take(limit + 1).toList();
   }
 
   @override

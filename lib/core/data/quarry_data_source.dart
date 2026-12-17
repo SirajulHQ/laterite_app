@@ -102,6 +102,22 @@ abstract class QuarryDataSource {
     String? searchQuery,
   });
 
+  Future<Map<String, dynamic>> readLoadsSummary({
+    String? customerId,
+    String? productId,
+    String? truckId,
+    String? paymentStatus,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? searchQuery,
+  });
+
+  Future<List<Map<String, dynamic>>> readLoadPaymentsPage({
+    required String loadId,
+    required int offset,
+    required int limit,
+  });
+
   Future<List<Map<String, dynamic>>> readPaymentsPage({
     required int offset,
     required int limit,

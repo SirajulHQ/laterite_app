@@ -483,28 +483,31 @@ void main() {
       return c;
     }
 
-    test('replaces the list with page 0 and resets paging on success', () async {
-      final f = _ControlledFetcher();
-      final c = await loaded25(f);
+    test(
+      'replaces the list with page 0 and resets paging on success',
+      () async {
+        final f = _ControlledFetcher();
+        final c = await loaded25(f);
 
-      final refresh = c.refresh();
-      f.calls[2].complete(items('fresh-', 3));
-      await refresh;
+        final refresh = c.refresh();
+        f.calls[2].complete(items('fresh-', 3));
+        await refresh;
 
-      expect(c.items.map((i) => i.id), ['fresh-0', 'fresh-1', 'fresh-2']);
-      expect(c.hasMore, isFalse);
-      expect(c.error, isNull);
+        expect(c.items.map((i) => i.id), ['fresh-0', 'fresh-1', 'fresh-2']);
+        expect(c.hasMore, isFalse);
+        expect(c.error, isNull);
 
-      final full = c.refresh();
-      f.calls[3].complete(items('again-', kPageSize + 1));
-      await full;
-      expect(c.hasMore, isTrue);
-      final more = c.loadMore();
-      expect(f.calls[4].offset, kPageSize);
-      f.calls[4].complete(const []);
-      await more;
-      c.dispose();
-    });
+        final full = c.refresh();
+        f.calls[3].complete(items('again-', kPageSize + 1));
+        await full;
+        expect(c.hasMore, isTrue);
+        final more = c.loadMore();
+        expect(f.calls[4].offset, kPageSize);
+        f.calls[4].complete(const []);
+        await more;
+        c.dispose();
+      },
+    );
 
     test('on failure it throws and changes nothing', () async {
       final f = _ControlledFetcher();
