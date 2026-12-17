@@ -16,13 +16,13 @@ tests. This document records the decisions and the order things shipped in.
 
 ## What changed
 
-| Step | Where | What |
-| ---- | ----- | ---- |
+| Step | Where | What                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | H.1  | app   | The load update sends only `customer_id`, `truck_id`, `driver_name`, `driver_phone`, `quantity`, `total_amount`, `notes`, `loaded_at`. The edit form shows product, unit, rate and the payment fields as read-only rows with a one-line hint. The Padhaar form rounds quantity to 4 decimals and works out the total in decimal arithmetic, half-up to 2, and previews the stored value. |
-| H.2  | db    | `0027` `loads.product_name` (backfilled, NOT NULL, no UPDATE grant, BEFORE INSERT freeze trigger, `create_load` copies it). `0028` `customer_ledger()` reads it. `0029` `sync_load_payment_state` becomes SECURITY DEFINER with an authorization check. `0030` an edit of `quantity` or `total_amount` re-derives the payment status. |
-| H.2b | app   | `LoadEntry.productName`, shown on the challan PDF, challan page, load detail, sales history, truck detail, the ledger and the locked row of the edit form. `updateLoad` re-reads the load by id and returns that row. |
-| H.3  | db    | `0031` revokes UPDATE on `loads.product_id`, `rate`, `unit`, `payment_status`, `paid_amount`, `payment_method` and on all of `payments`. |
-| H.4  | db    | `0032` Padhaar `amount = round(quantity * rate, 2)` by trigger, plus `expenses_padhaar_amount_ck` (added `NOT VALID`, validated by hand in production). |
+| H.2  | db    | `0027` `loads.product_name` (backfilled, NOT NULL, no UPDATE grant, BEFORE INSERT freeze trigger, `create_load` copies it). `0028` `customer_ledger()` reads it. `0029` `sync_load_payment_state` becomes SECURITY DEFINER with an authorization check. `0030` an edit of `quantity` or `total_amount` re-derives the payment status.                                                    |
+| H.2b | app   | `LoadEntry.productName`, shown on the challan PDF, challan page, load detail, sales history, truck detail, the ledger and the locked row of the edit form. `updateLoad` re-reads the load by id and returns that row.                                                                                                                                                                    |
+| H.3  | db    | `0031` revokes UPDATE on `loads.product_id`, `rate`, `unit`, `payment_status`, `paid_amount`, `payment_method` and on all of `payments`.                                                                                                                                                                                                                                                 |
+| H.4  | db    | `0032` Padhaar `amount = round(quantity * rate, 2)` by trigger, plus `expenses_padhaar_amount_ck` (added `NOT VALID`, validated by hand in production).                                                                                                                                                                                                                                  |
 
 ---
 
@@ -30,12 +30,12 @@ tests. This document records the decisions and the order things shipped in.
 
 ### 1. What is locked, and why
 
-| Locked after creation | Why |
-| --------------------- | --- |
-| `loads.product_id`, `rate`, `unit` | They are the identity and the frozen price of the sale. A load sold at 100 a tonne must not be quietly repriced, or moved to another product, by an edit. |
-| `loads.payment_status`, `paid_amount`, `payment_method` | They are a snapshot of the `payments` table. Edited directly they disagreed with it: a load edited to "paid" with no payment showed Paid but still owed, while balances (which read `payments`) said otherwise. |
-| `loads.product_name` | Copied when the load is created, so a renamed or soft-deleted product does not rename or blank old challans and ledger rows. Never had an UPDATE grant. |
-| every `payments` column | Money received is recorded by `record_payment` and retired or restored by `soft_delete_payment` / `restore_payment`. Editing an amount, a load link or a date in place would move a customer's balance without moving the load's status. The app never updated payments. |
+| Locked after creation                                   | Why                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `loads.product_id`, `rate`, `unit`                      | They are the identity and the frozen price of the sale. A load sold at 100 a tonne must not be quietly repriced, or moved to another product, by an edit.                                                                                                                |
+| `loads.payment_status`, `paid_amount`, `payment_method` | They are a snapshot of the `payments` table. Edited directly they disagreed with it: a load edited to "paid" with no payment showed Paid but still owed, while balances (which read `payments`) said otherwise.                                                          |
+| `loads.product_name`                                    | Copied when the load is created, so a renamed or soft-deleted product does not rename or blank old challans and ledger rows. Never had an UPDATE grant.                                                                                                                  |
+| every `payments` column                                 | Money received is recorded by `record_payment` and retired or restored by `soft_delete_payment` / `restore_payment`. Editing an amount, a load link or a date in place would move a customer's balance without moving the load's status. The app never updated payments. |
 
 **Still editable on a load**, exactly the eight columns the edit form sends:
 `customer_id`, `truck_id`, `driver_name`, `driver_phone`, `quantity`,
@@ -44,6 +44,16 @@ tests. This document records the decisions and the order things shipped in.
 The `payments_update_superuser` policy from 0007 is left in place. It cannot be
 reached without a grant, and it means a grant added by mistake still meets a
 policy.
+
+### Labour assignment is locked after creation
+
+Migrations 0037 and 0039 apply the same correction rule to a load's crew. The
+ordered labour IDs and their frozen names are set by `create_load`; the edit
+form shows the names read-only and the eight-column update body sends none of
+`labour_ids`, `labour_names` or `dispatcher_name`. A later labour rename or soft
+delete does not rewrite the old load. If the wrong crew was assigned, soft-delete
+the load and enter it again (or duplicate it and choose the right crew), exactly
+like a wrong product or rate. The new load receives a new challan number.
 
 ### 2. A wrong product or rate is fixed by deleting the load and entering it again
 
@@ -210,13 +220,13 @@ needed, and the second would weaken the column grants this batch relies on.
 
 ## Tests
 
-| Where | What |
-| ----- | ---- |
-| `supabase/tests/database/01_structure.sql` | the exact set of updatable `loads` columns, `payments` without UPDATE, anon without UPDATE, and the rest of the catalog |
-| `supabase/tests/database/02_batch_h_integrity.sql` | frozen name, definer sync and its authorization check, resync without recursion, the lock, payment flows under the lock |
-| `supabase/tests/database/03_padhaar_amount.sql` | Padhaar trigger and check, rounding at 26.375 and 0.009 × 15, legacy rows, `VALIDATE` |
-| `scripts/test-security.mjs`, groups 24 to 26 | the same behaviour through the real API as real users |
-| `test/` | the eight-column update body, the read-only edit rows, Padhaar rounding, the frozen name on every screen after a rename and after a soft delete, the re-read after an update |
+| Where                                              | What                                                                                                                                                                         |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `supabase/tests/database/01_structure.sql`         | the exact set of updatable `loads` columns, `payments` without UPDATE, anon without UPDATE, and the rest of the catalog                                                      |
+| `supabase/tests/database/02_batch_h_integrity.sql` | frozen name, definer sync and its authorization check, resync without recursion, the lock, payment flows under the lock                                                      |
+| `supabase/tests/database/03_padhaar_amount.sql`    | Padhaar trigger and check, rounding at 26.375 and 0.009 × 15, legacy rows, `VALIDATE`                                                                                        |
+| `scripts/test-security.mjs`, groups 24 to 26       | the same behaviour through the real API as real users                                                                                                                        |
+| `test/`                                            | the eight-column update body, the read-only edit rows, Padhaar rounding, the frozen name on every screen after a rename and after a soft delete, the re-read after an update |
 
 At the close of the batch: `flutter analyze` clean, `flutter test` 761 passing,
 `supabase test db` 171 passing, `scripts/test-security.mjs` 335 passing, 0
