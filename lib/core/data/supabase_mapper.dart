@@ -222,11 +222,13 @@ class SupabaseRowMapper {
   ///
   /// Deliberately absent, because they are fixed when the load is created:
   ///   * product_id, unit, rate: the sale's identity and its frozen price;
+  ///   * labour_ids, labour_names, dispatcher_name: the frozen assignment and
+  ///     creator snapshot;
   ///   * payment_status, paid_amount, payment_method: kept in step with the
   ///     payments table by create_load, record_payment and the payment
   ///     soft-delete, never by a direct edit.
-  /// The server is moving to refuse updates to those columns, so a body that
-  /// carried them would be rejected with "permission denied for column".
+  /// The server refuses updates to those columns, so a body that carried them
+  /// would be rejected with "permission denied for column".
   static Map<String, dynamic> loadUpdateRow(Map<String, dynamic> json) => {
     'customer_id': json['customerId'],
     'truck_id': json['truckId'],
@@ -236,10 +238,6 @@ class SupabaseRowMapper {
     'total_amount': json['totalAmount'],
     'notes': json['notes'],
     'loaded_at': _utcIso(json['loadedAt']),
-    'labour_ids': (json['labourAssignments'] as List<dynamic>? ?? const [])
-        .whereType<Map>()
-        .map((item) => item['id'])
-        .toList(),
   };
 
   static Map<String, dynamic> createLoadRpcArgs(Map<String, dynamic> json) => {

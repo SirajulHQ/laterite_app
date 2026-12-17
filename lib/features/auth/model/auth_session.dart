@@ -33,6 +33,29 @@ class AuthSession {
     this.quarryGstin = '',
   });
 
+  factory AuthSession.fromProfile(Map<String, dynamic> profile) {
+    final role = AppRole.fromValue(profile['role'] as String?);
+    if (role == null) {
+      throw const FormatException('Unknown profile role');
+    }
+    final quarryValue = profile['quarries'];
+    final quarry = quarryValue is Map
+        ? Map<String, dynamic>.from(quarryValue)
+        : null;
+
+    return AuthSession(
+      userId: profile['id'] as String,
+      name: profile['name'] as String? ?? '',
+      phone: profile['phone'] as String? ?? '',
+      role: role,
+      quarryId: profile['quarry_id'] as String?,
+      quarryName: quarry?['name'] as String?,
+      quarryAddress: quarry?['address'] as String? ?? '',
+      quarryPhone: quarry?['phone'] as String? ?? '',
+      quarryGstin: quarry?['gstin'] as String? ?? '',
+    );
+  }
+
   final String userId;
   final String name;
   final String phone;

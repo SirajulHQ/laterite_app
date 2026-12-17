@@ -219,50 +219,14 @@ class LocalDataSource implements QuarryDataSource {
     if (index < 0) {
       throw StateError('This load no longer exists');
     }
-    // The challan number, product name and dispatcher are fixed at creation.
-    final requestedAssignments =
-        (row['labourAssignments'] as List<dynamic>? ?? const [])
-            .whereType<Map>()
-            .map((item) => Map<String, dynamic>.from(item))
-            .toList();
-    final ids = requestedAssignments
-        .map((item) => item['id'] as String? ?? '')
-        .where((id) => id.isNotEmpty)
-        .toList();
-    if (ids.toSet().length != ids.length) {
-      throw StateError('A labourer can only be assigned once');
-    }
-    final previousAssignments =
-        (loads[index]['labourAssignments'] as List<dynamic>? ?? const [])
-            .whereType<Map>()
-            .map((item) => Map<String, dynamic>.from(item))
-            .toList();
-    final labour = await readLabour();
-    final resolvedAssignments = <Map<String, dynamic>>[];
-    for (final id in ids) {
-      final previous = previousAssignments
-          .where((item) => item['id'] == id)
-          .firstOrNull;
-      if (previous != null) {
-        resolvedAssignments.add(previous);
-        continue;
-      }
-      final current = labour.where((item) => item['id'] == id).firstOrNull;
-      if (current == null) {
-        throw StateError('Labour is not available in this quarry');
-      }
-      resolvedAssignments.add({
-        'id': id,
-        'name': current['name'] as String? ?? '',
-      });
-    }
+    // These values are frozen at creation, including the ordered labour names.
     final updated = <String, dynamic>{
       ...loads[index],
       ...row,
       'challanNumber': loads[index]['challanNumber'],
       'productName': loads[index]['productName'],
       'dispatcherName': loads[index]['dispatcherName'] ?? '',
-      'labourAssignments': resolvedAssignments,
+      'labourAssignments': loads[index]['labourAssignments'] ?? const [],
     };
     loads[index] = updated;
     await writeLoads(loads);

@@ -72,21 +72,7 @@ class AuthController extends ChangeNotifier {
     final role = AppRole.fromValue(data['role'] as String?);
     if (role == null) return (session: null, disabled: false);
 
-    final quarry = data['quarries'] as Map<String, dynamic>?;
-    return (
-      session: AuthSession(
-        userId: data['id'] as String,
-        name: data['name'] as String? ?? '',
-        phone: data['phone'] as String? ?? '',
-        role: role,
-        quarryId: data['quarry_id'] as String?,
-        quarryName: quarry?['name'] as String?,
-        quarryAddress: quarry?['address'] as String? ?? '',
-        quarryPhone: quarry?['phone'] as String? ?? '',
-        quarryGstin: quarry?['gstin'] as String? ?? '',
-      ),
-      disabled: false,
-    );
+    return (session: AuthSession.fromProfile(data), disabled: false);
   }
 
   Future<void> login(String phone, String password) async {

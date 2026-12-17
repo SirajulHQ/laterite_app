@@ -35,8 +35,9 @@ class LoadFormPage extends StatefulWidget {
       prefill = null;
 
   /// Opens the form to edit an existing load. The challan number, id, product,
-  /// unit, rate and payment state are preserved (shown read-only); customer,
-  /// truck, driver, quantity, total, date and notes can be changed.
+  /// unit, rate, assigned crew and payment state are preserved (shown
+  /// read-only); customer, truck, driver, quantity, total, date and notes can
+  /// be changed.
   const LoadFormPage.edit(this.editing, {super.key})
     : initialCustomerId = null,
       prefill = null;
@@ -263,7 +264,6 @@ class _LoadFormPageState extends State<LoadFormPage>
         quantity: quantity,
         totalAmount: total,
         notes: _notes.text.trim(),
-        labourAssignments: _labourAssignments,
         loadedAt: _loadedAt,
       );
       try {
@@ -484,6 +484,16 @@ class _LoadFormPageState extends State<LoadFormPage>
                     ),
                   ),
                 ],
+              ),
+              SizedBox(height: (Dimensions.height10 * 1.2)),
+              _LockedField(
+                label: 'Assigned crew',
+                icon: Icons.groups_outlined,
+                value: widget.editing!.labourAssignments.isEmpty
+                    ? 'None assigned'
+                    : widget.editing!.labourAssignments
+                          .map((assignment) => assignment.name)
+                          .join(', '),
               ),
               SizedBox(height: (Dimensions.height10 * 1.2)),
               // ── Product / material ──────────────────────────────────────

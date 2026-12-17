@@ -50,11 +50,11 @@ abstract class QuarryDataSource {
   Future<Map<String, dynamic>?> fetchLoad(String id);
 
   /// Updates one load by `row['id']` and returns the updated row (app
-  /// camelCase shape). Only the columns the server lets an edit change are
-  /// sent: never id, quarry_id, created_at or challan_number. The server does
-  /// not re-derive paid amount or payment status on a direct edit, so the
-  /// returned row is the truth. Throws `StateError('This load no longer
-  /// exists')` when no row comes back (missing or soft-deleted).
+  /// camelCase shape). Only the eight editable columns are sent. Identity,
+  /// labour assignment, dispatcher snapshot and payment fields stay fixed.
+  /// The server does not re-derive paid amount or payment status on a direct
+  /// edit, so the returned row is the truth. Throws `StateError('This load no
+  /// longer exists')` when no row comes back (missing or soft-deleted).
   Future<Map<String, dynamic>> updateLoad(Map<String, dynamic> row);
 
   Future<Map<String, dynamic>> recordLabourPayment(Map<String, dynamic> input);
