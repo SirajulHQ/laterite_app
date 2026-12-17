@@ -8634,6 +8634,864 @@ async function testDailyReportRange() {
   });
 }
 
+// ── 28. Migrations 0034-0039 ───────────────────────────────────────────────
+
+async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
+  group("0034-0039: labour, dispatcher, GSTIN, summary, payment history");
+
+  const QA = fx.quarries.a.id;
+  const A = fx.data.a;
+  const B = fx.data.b;
+  const aToken = fx.tokens.aSuper;
+  const readerToken = fx.tokens.aReader;
+  const bToken = fx.tokens.bSuper;
+
+  const createLoad = (token, d = A, over = {}) =>
+    rpc(
+      "create_load",
+      {
+        p_id: randomUUID(),
+        p_customer_id: d.customer.id,
+        p_truck_id: d.truck.id,
+        p_product_id: d.product.id,
+        p_quantity: 1,
+        p_rate: 100,
+        p_total_amount: 100,
+        p_payment_status: "credit",
+        p_payment_method: "cash",
+        p_paid_amount: 0,
+        p_unit: d.product.unit,
+        p_driver_name: `${TAG}-driver`,
+        p_driver_phone: "",
+        p_notes: "",
+        p_loaded_at: "2040-01-01T06:00:00Z",
+        ...over,
+      },
+      token,
+    );
+
+  async function mustCreateLoad(token, d = A, over = {}) {
+    const res = await createLoad(token, d, over);
+    assert(res.status < 300, `create_load failed: ${res.status} ${res.raw}`);
+    return res.row;
+  }
+
+  const storedLoad = async (id) =>
+    (await sql(`/loads?id=eq.${id}&select=*`))[0] ?? null;
+
+  async function insertOne(table, token, body) {
+    const res = await rest(`/${table}`, {
+      token,
+      method: "POST",
+      prefer: "return=representation",
+      body,
+    });
+    assert(res.status < 300, `${table} insert failed: ${res.status} ${res.raw}`);
+    return Array.isArray(res.body) ? res.body[0] : res.body;
+  }
+
+  // ── 0037/0039: labour and dispatcher snapshots ──────────────────────────
+
+  let secondLabour;
+  let snapshotLoad;
+  let originalCrewNames;
+
+  await t("create_load freezes labour names in labour_ids order and the creator's dispatcher name", async () => {
+    secondLabour = await insertOne("labour", aToken, {
+      quarry_id: QA,
+      name: `${TAG} Labour Two`,
+      salary: 1200,
+    });
+    originalCrewNames = [A.labour.name, secondLabour.name];
+    snapshotLoad = await mustCreateLoad(aToken, A, {
+      p_labour_ids: [A.labour.id, secondLabour.id],
+      p_driver_name: `${TAG}-crew-snapshot`,
+    });
+    eq(
+      snapshotLoad.labour_ids,
+      [A.labour.id, secondLabour.id],
+      "labour IDs keep the caller's order",
+    );
+    eq(
+      snapshotLoad.labour_names,
+      originalCrewNames,
+      "names are frozen in the same order",
+    );
+    eq(snapshotLoad.dispatcher_name, "A Superuser", "dispatcher is the creator profile name");
+  });
+
+  await t("renaming and then soft-deleting labour does not change the frozen load name", async () => {
+    const renamed = await rest(`/labour?id=eq.${A.labour.id}`, {
+      token: aToken,
+      method: "PATCH",
+      prefer: "return=representation",
+      body: { name: `${TAG} Labour Renamed` },
+    });
+    eq(renamed.status, 200, `labour rename failed: ${renamed.raw}`);
+    eq((await storedLoad(snapshotLoad.id)).labour_names, originalCrewNames, "rename leaves the snapshot alone");
+
+    const deleted = await rpc("soft_delete_labour", { p_id: A.labour.id }, aToken);
+    assert(deleted.status < 300, `soft_delete_labour failed: ${deleted.raw}`);
+    eq((await storedLoad(snapshotLoad.id)).labour_names, originalCrewNames, "soft delete leaves the old name");
+  });
+
+  await t("dispatcher_name remains frozen after the creator profile is renamed", async () => {
+    const originalName = fx.users.aSuper.name;
+    try {
+      const renamed = await rest(`/profiles?id=eq.${fx.users.aSuper.id}`, {
+        method: "PATCH",
+        prefer: "return=representation",
+        body: { name: `${TAG} Renamed Dispatcher` },
+      });
+      eq(renamed.status, 200, `profile rename failed: ${renamed.raw}`);
+      eq(
+        (await storedLoad(snapshotLoad.id)).dispatcher_name,
+        originalName,
+        "existing load keeps the creator name from insertion",
+      );
+    } finally {
+      const restored = await rest(`/profiles?id=eq.${fx.users.aSuper.id}`, {
+        method: "PATCH",
+        body: { name: originalName },
+      });
+      assert(restored.status < 300, `profile-name cleanup failed: ${restored.raw}`);
+    }
+  });
+
+  await t("create_load refuses labour from another quarry", async () => {
+    const res = await createLoad(aToken, A, { p_labour_ids: [B.labour.id] });
+    assert(res.status >= 400, `cross-quarry labour was accepted: ${res.status} ${res.raw}`);
+    eq(res.body?.code, "P0002", "cross-quarry labour uses the not-available error");
+    eq(res.body?.message, "Labour is not available in this quarry", "the error is safe and specific");
+  });
+
+  await t("create_load refuses soft-deleted labour", async () => {
+    const res = await createLoad(aToken, A, { p_labour_ids: [A.labour.id] });
+    assert(res.status >= 400, `deleted labour was accepted: ${res.status} ${res.raw}`);
+    eq(res.body?.code, "P0002", "deleted labour uses the not-available error");
+    eq(res.body?.message, "Labour is not available in this quarry", "the deleted row is unavailable");
+  });
+
+  await t("create_load refuses duplicate labour IDs", async () => {
+    const res = await createLoad(aToken, A, {
+      p_labour_ids: [secondLabour.id, secondLabour.id],
+    });
+    eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
+    eq(res.body?.code, "22023", "duplicates use invalid_parameter_value");
+    eq(res.body?.message, "A labourer can only be assigned once", "duplicate message");
+  });
+
+  await t("create_load refuses a null labour ID element", async () => {
+    const res = await createLoad(aToken, A, {
+      p_labour_ids: [secondLabour.id, null],
+    });
+    assert(res.status >= 400, `null labour ID was accepted: ${res.status} ${res.raw}`);
+    assert(
+      ["P0002", "23514"].includes(res.body?.code),
+      `expected trigger/check refusal, got ${res.status} ${res.raw}`,
+    );
+  });
+
+  let boundaryLabour = [];
+  await t("20 labour IDs are accepted but 21 labour IDs are refused", async () => {
+    const body = Array.from({ length: 21 }, (_, i) => ({
+      quarry_id: QA,
+      name: `${TAG} Boundary Labour ${String(i + 1).padStart(2, "0")}`,
+      salary: 1000 + i,
+    }));
+    const inserted = await rest("/labour", {
+      token: aToken,
+      method: "POST",
+      prefer: "return=representation",
+      body,
+    });
+    assert(inserted.status < 300, `boundary labour seed failed: ${inserted.raw}`);
+    boundaryLabour = inserted.body ?? [];
+    eq(boundaryLabour.length, 21, "all 21 distinct live labour rows exist");
+
+    const twenty = await mustCreateLoad(aToken, A, {
+      p_labour_ids: boundaryLabour.slice(0, 20).map((row) => row.id),
+    });
+    eq(twenty.labour_ids.length, 20, "the documented maximum is accepted");
+    eq(
+      twenty.labour_names,
+      boundaryLabour.slice(0, 20).map((row) => row.name),
+      "all 20 names are frozen in order",
+    );
+
+    const twentyOne = await createLoad(aToken, A, {
+      p_labour_ids: boundaryLabour.map((row) => row.id),
+    });
+    eq(twentyOne.status, 400, `expected 400, got ${twentyOne.status} ${twentyOne.raw}`);
+    eq(twentyOne.body?.code, "23514", "the 20-person CHECK rejects 21 IDs");
+  });
+
+  async function genuineAnonPatch(loadId, body) {
+    const res = await fetch(`${URL_BASE}/rest/v1/loads?id=eq.${loadId}`, {
+      method: "PATCH",
+      headers: {
+        apikey: ANON_KEY,
+        "Content-Type": "application/json",
+        Prefer: "return=representation",
+      },
+      body: JSON.stringify(body),
+    });
+    const raw = await res.text();
+    let parsed = null;
+    try {
+      parsed = raw ? JSON.parse(raw) : null;
+    } catch {
+      /* Keep raw for the assertion message. */
+    }
+    return { status: res.status, body: parsed, raw };
+  }
+
+  for (const [column, value] of [
+    ["labour_ids", () => [boundaryLabour[0].id]],
+    ["labour_names", () => ["Forged Name"]],
+    ["dispatcher_name", () => "Forged Dispatcher"],
+  ]) {
+    await t(`direct PATCH of loads.${column} is refused for superuser, reader, other quarry and genuine anon`, async () => {
+      const before = await storedLoad(snapshotLoad.id);
+      for (const [who, request] of [
+        ["superuser", () => rest(`/loads?id=eq.${snapshotLoad.id}`, {
+          token: aToken,
+          method: "PATCH",
+          prefer: "return=representation",
+          body: { [column]: value() },
+        })],
+        ["reader", () => rest(`/loads?id=eq.${snapshotLoad.id}`, {
+          token: readerToken,
+          method: "PATCH",
+          prefer: "return=representation",
+          body: { [column]: value() },
+        })],
+        ["another quarry", () => rest(`/loads?id=eq.${snapshotLoad.id}`, {
+          token: bToken,
+          method: "PATCH",
+          prefer: "return=representation",
+          body: { [column]: value() },
+        })],
+        ["genuine anon", () => genuineAnonPatch(snapshotLoad.id, { [column]: value() })],
+      ]) {
+        const res = await request();
+        if (who === "genuine anon") {
+          assert(
+            res.status === 401 || res.status === 403,
+            `genuine anon PATCH of ${column} must fail: ${res.status} ${res.raw}`,
+          );
+        } else {
+          denied(res, `${who} PATCH of ${column} must lack column permission`);
+        }
+      }
+      eq(await storedLoad(snapshotLoad.id), before, `${column} and the rest of the row are unchanged`);
+    });
+  }
+
+  await t("a direct insert cannot forge labour_names or dispatcher_name", async () => {
+    const inserted = await insertOne("loads", aToken, {
+      id: randomUUID(),
+      quarry_id: QA,
+      customer_id: A.customer.id,
+      truck_id: A.truck.id,
+      product_id: A.product.id,
+      product_name: "Forged Product",
+      driver_name: `${TAG}-direct-insert`,
+      driver_phone: "",
+      quantity: 1,
+      unit: "truckLoad",
+      rate: 100,
+      total_amount: 100,
+      payment_status: "credit",
+      payment_method: "cash",
+      paid_amount: 0,
+      notes: "",
+      loaded_at: "2040-02-01T06:00:00Z",
+      challan_number: "FORGED-2040-0001",
+      labour_ids: [secondLabour.id],
+      labour_names: ["Forged Labour"],
+      dispatcher_name: "Forged Dispatcher",
+    });
+    eq(inserted.labour_ids, [secondLabour.id], "the valid assignment is retained");
+    eq(inserted.labour_names, [secondLabour.name], "labour_names is server-derived");
+    eq(inserted.dispatcher_name, "A Superuser", "dispatcher_name is server-derived");
+  });
+
+  await t("the old 15-argument named create_load call still works with an empty crew", async () => {
+    const res = await rpc(
+      "create_load",
+      {
+        p_customer_id: A.customer.id,
+        p_truck_id: A.truck.id,
+        p_product_id: A.product.id,
+        p_quantity: 1,
+        p_rate: 100,
+        p_total_amount: 100,
+        p_payment_status: "credit",
+        p_payment_method: "cash",
+        p_paid_amount: 0,
+        p_unit: "truckLoad",
+        p_driver_name: `${TAG}-old-client`,
+        p_driver_phone: "",
+        p_notes: "old named call",
+        p_loaded_at: "2040-02-02T06:00:00Z",
+        p_id: randomUUID(),
+      },
+      aToken,
+    );
+    assert(res.status < 300, `old named call failed: ${res.status} ${res.raw}`);
+    eq(res.row.labour_ids, [], "omitted p_labour_ids defaults to an empty crew");
+    eq(res.row.labour_names, [], "the matching frozen names are empty");
+  });
+
+  // ── 0034/0038: loads_summary ─────────────────────────────────────────────
+
+  const SUMMARY_PATH = "/rest/v1/rpc/loads_summary";
+  async function loadSummary(args, token) {
+    const res = await http(SUMMARY_PATH, { method: "POST", token, body: args });
+    const row = Array.isArray(res.body) ? res.body[0] : res.body;
+    return {
+      status: res.status,
+      raw: res.raw,
+      body: res.body,
+      amount: Number(row?.total_amount ?? NaN),
+      quantity: Number(row?.total_quantity ?? NaN),
+      count: Number(row?.total_count ?? NaN),
+      unit: row?.quantity_unit ?? null,
+    };
+  }
+
+  await t("genuine anon cannot call loads_summary()", async () => {
+    const res = await fetch(`${URL_BASE}${SUMMARY_PATH}`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const raw = await res.text();
+    assert(
+      res.status === 401 || res.status === 403,
+      `expected 401/403 for genuine anon, got ${res.status} ${raw}`,
+    );
+  });
+
+  await t("admin gets 0 amount, 0 quantity, 0 count and null unit from loads_summary()", async () => {
+    const res = await loadSummary({}, fx.tokens.admin);
+    eq(res.status, 200, `admin got ${res.status} ${res.raw}`);
+    eq([res.amount, res.quantity, res.count, res.unit], [0, 0, 0, null], "admin has no quarry rows");
+  });
+
+  let summaryCustomer;
+  let summaryProductA;
+  let summaryProductB;
+  let summaryTruckA;
+  let summaryTruckB;
+  const summaryLoads = [];
+  const SUMMARY_SEARCH = `${TAG}-summary`;
+  const SUMMARY_FROM = "2042-01-01T00:00:00Z";
+  const SUMMARY_TO = "2042-02-01T00:00:00Z";
+
+  await t("seeding isolated mixed-unit loads for loads_summary parity", async () => {
+    summaryCustomer = await insertOne("customers", aToken, {
+      quarry_id: QA,
+      name: `${TAG} Summary Customer`,
+      opening_balance: 0,
+    });
+    summaryProductA = await insertOne("products", aToken, {
+      quarry_id: QA,
+      name: `${TAG} Summary Truckload`,
+      unit: "truckLoad",
+      default_rate: 100,
+    });
+    summaryProductB = await insertOne("products", aToken, {
+      quarry_id: QA,
+      name: `${TAG} Summary Cubic Feet`,
+      unit: "cubicFeet",
+      default_rate: 120,
+    });
+    summaryTruckA = await insertOne("trucks", aToken, {
+      quarry_id: QA,
+      number: `KL-${RUN}-S1`,
+    });
+    summaryTruckB = await insertOne("trucks", aToken, {
+      quarry_id: QA,
+      number: `KL-${RUN}-S2`,
+    });
+
+    const specs = [
+      [summaryCustomer, summaryProductA, summaryTruckA, 2, 200, "credit", 0, "Alpha", "2042-01-02T06:00:00Z"],
+      [summaryCustomer, summaryProductA, summaryTruckB, 3, 330, "credit", 0, "Beta", "2042-01-03T06:00:00Z"],
+      [summaryCustomer, summaryProductB, summaryTruckA, 4, 480, "credit", 0, "Gamma", "2042-01-04T06:00:00Z"],
+      [A.customer2, summaryProductB, summaryTruckB, 5, 650, "credit", 0, "Delta", "2042-01-05T06:00:00Z"],
+      [summaryCustomer, summaryProductA, summaryTruckA, 6, 720, "paid", 720, "Paid", "2042-01-06T06:00:00Z"],
+      [summaryCustomer, summaryProductB, summaryTruckA, 7, 910, "partial", 100, "Partial", "2042-01-07T06:00:00Z"],
+    ];
+    for (const [customer, product, truck, quantity, amount, status, paid, suffix, at] of specs) {
+      summaryLoads.push(await mustCreateLoad(aToken, {
+        customer,
+        product,
+        truck,
+      }, {
+        p_quantity: quantity,
+        p_rate: amount / quantity,
+        p_total_amount: amount,
+        p_payment_status: status,
+        p_payment_method: paid > 0 ? "upi" : "cash",
+        p_paid_amount: paid,
+        p_unit: product.unit,
+        p_driver_name: `${SUMMARY_SEARCH}-${suffix}`,
+        p_loaded_at: at,
+      }));
+    }
+
+    const doomed = await mustCreateLoad(aToken, {
+      customer: summaryCustomer,
+      product: summaryProductA,
+      truck: summaryTruckA,
+    }, {
+      p_quantity: 99,
+      p_rate: 100,
+      p_total_amount: 9900,
+      p_driver_name: `${SUMMARY_SEARCH}-deleted`,
+      p_loaded_at: "2042-01-08T06:00:00Z",
+    });
+    const deleted = await rpc("soft_delete_load", { p_id: doomed.id }, aToken);
+    assert(deleted.status < 300, `summary soft-delete seed failed: ${deleted.raw}`);
+
+    const foreign = await mustCreateLoad(bToken, B, {
+      p_quantity: 88,
+      p_rate: 100,
+      p_total_amount: 8800,
+      p_driver_name: `${SUMMARY_SEARCH}-foreign`,
+      p_loaded_at: "2042-01-09T06:00:00Z",
+    });
+    assert(foreign.id, "foreign summary fixture exists");
+  });
+
+  function listParams(args, offset) {
+    const params = new URLSearchParams();
+    params.set("select", "id,total_amount,quantity,unit");
+    params.set("deleted_at", "is.null");
+    if (args.p_customer_id) params.set("customer_id", `eq.${args.p_customer_id}`);
+    if (args.p_product_id) params.set("product_id", `eq.${args.p_product_id}`);
+    if (args.p_truck_id) params.set("truck_id", `eq.${args.p_truck_id}`);
+    if (args.p_payment_status) params.set("payment_status", `eq.${args.p_payment_status}`);
+    if (args.p_from) params.set("loaded_at", `gte.${args.p_from}`);
+    if (args.p_to) params.append("loaded_at", `lt.${args.p_to}`);
+    if (args.p_search) {
+      params.set(
+        "or",
+        `(challan_number.ilike.*${args.p_search}*,driver_name.ilike.*${args.p_search}*)`,
+      );
+    }
+    params.set("order", "loaded_at.desc,id.desc");
+    params.set("limit", "21");
+    params.set("offset", String(offset));
+    return params;
+  }
+
+  async function independentLoadTotals(args, token = aToken) {
+    const rows = [];
+    let offset = 0;
+    for (let guard = 0; guard < 100; guard++) {
+      const res = await rest(`/loads?${listParams(args, offset).toString()}`, { token });
+      eq(res.status, 200, `independent loads page failed: ${res.status} ${res.raw}`);
+      const raw = res.body ?? [];
+      const hasMore = raw.length > 20;
+      const page = hasMore ? raw.slice(0, 20) : raw;
+      rows.push(...page);
+      offset += page.length;
+      if (!hasMore) break;
+      assert(page.length > 0, "paged load walk made no progress");
+    }
+    const units = new Set(rows.map((row) => row.unit));
+    return {
+      rows,
+      amount: rows.reduce((sum, row) => sum + Number(row.total_amount), 0),
+      quantity: rows.reduce((sum, row) => sum + Number(row.quantity), 0),
+      count: rows.length,
+      unit: units.size === 1 ? [...units][0] : null,
+    };
+  }
+
+  async function expectSummaryParity(label, args) {
+    const expected = await independentLoadTotals(args);
+    const actual = await loadSummary(args, aToken);
+    eq(actual.status, 200, `${label}: summary failed ${actual.status} ${actual.raw}`);
+    close(actual.amount, expected.amount, `${label}: amount`, 0.005);
+    close(actual.quantity, expected.quantity, `${label}: quantity`, 0.005);
+    eq(actual.count, expected.count, `${label}: count`);
+    eq(actual.unit, expected.unit, `${label}: quantity unit`);
+    assert(expected.count > 0, `${label}: fixture must select at least one row`);
+  }
+
+  await t("read-only user can call loads_summary() and sees the same tenant total", async () => {
+    const args = { p_search: SUMMARY_SEARCH };
+    const writer = await loadSummary(args, aToken);
+    const reader = await loadSummary(args, readerToken);
+    eq(reader.status, 200, `reader got ${reader.status} ${reader.raw}`);
+    eq(
+      [reader.amount, reader.quantity, reader.count, reader.unit],
+      [writer.amount, writer.quantity, writer.count, writer.unit],
+      "reader and superuser see the same live rows",
+    );
+  });
+
+  await t("loads_summary is tenant-isolated", async () => {
+    const args = { p_search: SUMMARY_SEARCH };
+    const a = await loadSummary(args, aToken);
+    const b = await loadSummary(args, bToken);
+    const aTruth = await independentLoadTotals(args, aToken);
+    const bTruth = await independentLoadTotals(args, bToken);
+    eq(a.count, aTruth.count, "A count");
+    close(a.amount, aTruth.amount, "A amount");
+    eq(b.count, bTruth.count, "B count");
+    close(b.amount, bTruth.amount, "B amount");
+    assert(b.amount >= 8800, "B sees its own foreign-sentinel load");
+    assert(a.amount < 8800, "A does not see B's foreign-sentinel load");
+  });
+
+  const summaryScenarios = [
+    ["customer", () => ({ p_customer_id: summaryCustomer.id })],
+    ["product", () => ({ p_product_id: summaryProductA.id })],
+    ["truck", () => ({ p_truck_id: summaryTruckB.id })],
+    ["status", () => ({ p_payment_status: "paid" })],
+    ["date window", () => ({ p_from: "2042-01-03T00:00:00Z", p_to: "2042-01-06T00:00:00Z" })],
+    ["search", () => ({ p_search: SUMMARY_SEARCH })],
+    ["all combined", () => ({
+      p_customer_id: summaryCustomer.id,
+      p_product_id: summaryProductA.id,
+      p_truck_id: summaryTruckA.id,
+      p_payment_status: "credit",
+      p_from: SUMMARY_FROM,
+      p_to: SUMMARY_TO,
+      p_search: `${SUMMARY_SEARCH}-Alpha`,
+    })],
+  ];
+  for (const [label, args] of summaryScenarios) {
+    await t(`loads_summary amount, quantity and count match independent list sums for ${label}`, async () => {
+      await expectSummaryParity(label, args());
+    });
+  }
+
+  await t("loads_summary quantity_unit is the sole unit or null when units are mixed", async () => {
+    const oneUnit = await loadSummary({ p_product_id: summaryProductA.id }, aToken);
+    eq(oneUnit.unit, "truckLoad", "one product has one quantity unit");
+    const mixed = await loadSummary({ p_customer_id: summaryCustomer.id }, aToken);
+    eq(mixed.unit, null, "the customer's truckLoad and cubicFeet rows cannot be labelled as one unit");
+  });
+
+  await t("a soft-deleted load is excluded from loads_summary immediately", async () => {
+    const marker = `${TAG}-summary-soft-delete`;
+    const load = await mustCreateLoad(aToken, {
+      customer: summaryCustomer,
+      product: summaryProductA,
+      truck: summaryTruckA,
+    }, {
+      p_quantity: 9,
+      p_rate: 10,
+      p_total_amount: 90,
+      p_driver_name: marker,
+      p_loaded_at: "2042-01-20T06:00:00Z",
+    });
+    const before = await loadSummary({ p_search: marker }, aToken);
+    eq([before.amount, before.quantity, before.count, before.unit], [90, 9, 1, "truckLoad"], "live row contributes");
+    const deleted = await rpc("soft_delete_load", { p_id: load.id }, aToken);
+    assert(deleted.status < 300, `soft_delete_load failed: ${deleted.raw}`);
+    const after = await loadSummary({ p_search: marker }, aToken);
+    eq([after.amount, after.quantity, after.count, after.unit], [0, 0, 0, null], "deleted row contributes nothing");
+  });
+
+  // ── 0036: per-load payment history ──────────────────────────────────────
+
+  let historyLoad;
+  let distractorPayment;
+  let deletedHistoryPayment;
+  let liveHistoryRows = [];
+
+  await t("seeding load payment history with tied instants, a deleted row and distractors", async () => {
+    historyLoad = await mustCreateLoad(aToken, {
+      customer: summaryCustomer,
+      product: summaryProductA,
+      truck: summaryTruckA,
+    }, {
+      p_quantity: 1,
+      p_rate: 100000,
+      p_total_amount: 100000,
+      p_driver_name: `${TAG}-history-load`,
+      p_loaded_at: "2043-01-01T06:00:00Z",
+    });
+
+    const made = [];
+    for (let i = 0; i < 26; i++) {
+      const res = await rpc(
+        "record_payment",
+        {
+          p_id: randomUUID(),
+          p_customer_id: summaryCustomer.id,
+          p_load_id: historyLoad.id,
+          p_amount: 10 + i,
+          p_method: "cash",
+          p_notes: `${TAG}-history-${i}`,
+          // Every four rows share an instant, exercising the id tie-breaker.
+          p_paid_at: new Date(Date.UTC(2043, 0, 1 + Math.floor(i / 4), 6)).toISOString(),
+        },
+        aToken,
+      );
+      assert(res.status < 300, `history payment ${i} failed: ${res.raw}`);
+      made.push(res.row);
+    }
+    deletedHistoryPayment = made[7];
+    const deleted = await rpc("soft_delete_payment", { p_id: deletedHistoryPayment.id }, aToken);
+    assert(deleted.status < 300, `history payment delete failed: ${deleted.raw}`);
+    liveHistoryRows = plainOrder(
+      made.filter((row) => row.id !== deletedHistoryPayment.id),
+      "paid_at",
+    );
+
+    const otherLoad = await mustCreateLoad(aToken, {
+      customer: summaryCustomer,
+      product: summaryProductA,
+      truck: summaryTruckA,
+    }, {
+      p_total_amount: 1000,
+      p_driver_name: `${TAG}-history-other-load`,
+      p_loaded_at: "2043-01-02T06:00:00Z",
+    });
+    const other = await rpc("record_payment", {
+      p_customer_id: summaryCustomer.id,
+      p_load_id: otherLoad.id,
+      p_amount: 1,
+      p_method: "cash",
+      p_paid_at: "2043-01-10T06:00:00Z",
+    }, aToken);
+    assert(other.status < 300, `distractor payment failed: ${other.raw}`);
+    distractorPayment = other.row;
+
+    const bLoad = await mustCreateLoad(bToken, B, {
+      p_total_amount: 1000,
+      p_driver_name: `${TAG}-history-b`,
+      p_loaded_at: "2043-01-03T06:00:00Z",
+    });
+    const foreign = await rpc("record_payment", {
+      p_customer_id: B.customer.id,
+      p_load_id: bLoad.id,
+      p_amount: 1,
+      p_method: "cash",
+      p_paid_at: "2043-01-11T06:00:00Z",
+    }, bToken);
+    assert(foreign.status < 300, `foreign history payment failed: ${foreign.raw}`);
+  });
+
+  async function walkPaymentHistory(token) {
+    const accepted = [];
+    const rawSizes = [];
+    let offset = 0;
+    for (let guard = 0; guard < 20; guard++) {
+      const params = new URLSearchParams({
+        select: "id,customer_id,load_id,amount,method,reference,notes,paid_at",
+        load_id: `eq.${historyLoad.id}`,
+        deleted_at: "is.null",
+        order: "paid_at.desc,id.desc",
+        limit: "21",
+        offset: String(offset),
+      });
+      const res = await rest(`/payments?${params.toString()}`, { token });
+      eq(res.status, 200, `payment-history page failed: ${res.status} ${res.raw}`);
+      const raw = res.body ?? [];
+      rawSizes.push(raw.length);
+      const hasMore = raw.length > 20;
+      const page = hasMore ? raw.slice(0, 20) : raw;
+      accepted.push(...page);
+      offset += page.length;
+      if (!hasMore) break;
+      assert(page.length > 0, "payment-history walk made no progress");
+    }
+    return { rows: accepted, rawSizes };
+  }
+
+  await t("load payment history uses bounded 20 + sentinel pages in paid_at then id descending order", async () => {
+    const walk = await walkPaymentHistory(aToken);
+    eq(walk.rawSizes, [21, 5], "first request gets 20 plus a sentinel; second gets the remainder");
+    eq(
+      walk.rows.map((row) => row.id),
+      liveHistoryRows.map((row) => row.id),
+      "every live row follows the independent paid_at/id ordering",
+    );
+    eq(new Set(walk.rows.map((row) => row.id)).size, 25, "each payment appears exactly once across pages");
+  });
+
+  await t("soft-deleted and other-load payments are excluded from load payment history", async () => {
+    const ids = (await walkPaymentHistory(aToken)).rows.map((row) => row.id);
+    assert(!ids.includes(deletedHistoryPayment.id), "the soft-deleted payment is absent");
+    assert(!ids.includes(distractorPayment.id), "a payment linked to another load is absent");
+    eq(ids.length, 25, "only the 25 live payments linked to this load remain");
+  });
+
+  await t("another quarry sees no rows in the load payment history", async () => {
+    eq((await walkPaymentHistory(bToken)).rows, [], "quarry B cannot read quarry A's linked payments");
+  });
+
+  await t("a read-only user sees the same load payment history rows", async () => {
+    const writer = await walkPaymentHistory(aToken);
+    const reader = await walkPaymentHistory(readerToken);
+    eq(reader.rows.map((row) => row.id), writer.rows.map((row) => row.id), "reader history equals superuser history");
+  });
+
+  // ── 0035: GSTIN storage, tenant reads and Edge validation ────────────────
+
+  const VALID_GSTIN = "32ABCDE1234F1Z5";
+  await t("own-quarry superuser and reader can read GSTIN but cannot read another quarry's", async () => {
+    const set = await rest(`/quarries?id=eq.${QA}`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: { gstin: VALID_GSTIN },
+    });
+    eq(set.status, 200, `GSTIN fixture update failed: ${set.raw}`);
+    for (const [who, token] of [
+      ["superuser", aToken],
+      ["reader", readerToken],
+    ]) {
+      const own = await rest(`/quarries?select=id,gstin`, { token });
+      eq(own.status, 200, `${who} own-quarry read failed: ${own.raw}`);
+      eq(own.body, [{ id: QA, gstin: VALID_GSTIN }], `${who} sees exactly the own quarry GSTIN`);
+      const other = await rest(`/quarries?id=eq.${fx.quarries.b.id}&select=id,gstin`, { token });
+      eq(other.body, [], `${who} cannot read quarry B's GSTIN`);
+    }
+  });
+
+  await t("the database CHECK refuses a service-role direct malformed GSTIN update", async () => {
+    const res = await rest(`/quarries?id=eq.${QA}`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: { gstin: "32ABCDE1234F0Z5" },
+    });
+    eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
+    eq(res.body?.code, "23514", "database CHECK violation");
+    eq((await sql(`/quarries?id=eq.${QA}&select=gstin`))[0].gstin, VALID_GSTIN, "valid value remains stored");
+  });
+
+  const invoke = (name, body, token) =>
+    http(`/functions/v1/${name}`, { token, method: "POST", body });
+  const edgeTestNames = [
+    "create-quarry accepts lowercase GSTIN and returns uppercase",
+    "list-quarries returns GSTIN and remains admin-only",
+    "update-quarry accepts uppercase, lowercase and empty GSTIN values",
+    "create-quarry and update-quarry refuse malformed GSTIN values",
+  ];
+  let functionsReachable = true;
+  try {
+    const probe = await invoke("list-quarries", {}, fx.tokens.admin);
+    functionsReachable = probe.status !== 404;
+  } catch {
+    functionsReachable = false;
+  }
+
+  if (!functionsReachable) {
+    for (const name of edgeTestNames) {
+      skip(name, "run `supabase functions serve`");
+    }
+    return;
+  }
+
+  let thirdQuarryId;
+  try {
+    await t(edgeTestNames[0], async () => {
+      const res = await invoke("create-quarry", {
+        name: `${TAG}-GSTIN-THIRD`,
+        address: "GSTIN test",
+        phone: "0000000000",
+        challanPrefix: "GT",
+        gstin: "32abcde1234f1z5",
+      }, fx.tokens.admin);
+      eq(res.status, 200, `create-quarry failed: ${res.status} ${res.raw}`);
+      const quarry = res.body?.data?.quarry;
+      assert(quarry?.id, "created quarry has an id");
+      thirdQuarryId = quarry.id;
+      eq(quarry.gstin, VALID_GSTIN, "lowercase input is normalized to uppercase");
+    });
+
+    await t(edgeTestNames[1], async () => {
+      const listed = await invoke("list-quarries", {}, fx.tokens.admin);
+      eq(listed.status, 200, `admin list failed: ${listed.raw}`);
+      const quarry = (listed.body?.data?.quarries ?? []).find((q) => q.id === thirdQuarryId);
+      assert(quarry, "the third quarry is listed");
+      eq(quarry.gstin, VALID_GSTIN, "list-quarries includes GSTIN");
+      for (const [who, token] of [
+        ["superuser", aToken],
+        ["reader", readerToken],
+      ]) {
+        const refused = await invoke("list-quarries", {}, token);
+        eq(refused.status, 403, `${who} cannot call list-quarries`);
+        eq(refused.body?.error?.code, "forbidden", `${who} gets the forbidden code`);
+      }
+    });
+
+    await t(edgeTestNames[2], async () => {
+      assert(thirdQuarryId, "the third quarry must have been created");
+      for (const [input, expected] of [
+        ["29ABCDE1234F1Z5", "29ABCDE1234F1Z5"],
+        ["27abcde1234f1z5", "27ABCDE1234F1Z5"],
+        ["", ""],
+      ]) {
+        const res = await invoke("update-quarry", {
+          quarryId: thirdQuarryId,
+          gstin: input,
+        }, fx.tokens.admin);
+        eq(res.status, 200, `update-quarry(${JSON.stringify(input)}) failed: ${res.raw}`);
+        eq(res.body?.data?.quarry?.gstin, expected, `stored GSTIN for ${JSON.stringify(input)}`);
+      }
+    });
+
+    await t(edgeTestNames[3], async () => {
+      const malformed = [
+        "32ABCDE1234F0Z5",
+        "32ABCDE1234F1Z",
+        "not-a-gstin",
+      ];
+      for (const gstin of malformed) {
+        const update = await invoke("update-quarry", {
+          quarryId: thirdQuarryId,
+          gstin,
+        }, fx.tokens.admin);
+        eq(update.status, 400, `malformed update ${gstin} should be 400`);
+        eq(update.body?.error?.code, "bad_request", "bad-request code");
+        eq(
+          update.body?.error?.message,
+          "GSTIN must be a valid 15-character Indian GSTIN",
+          "validate.ts message",
+        );
+      }
+
+      const badName = `${TAG}-BAD-GSTIN-SHOULD-NOT-EXIST`;
+      const create = await invoke("create-quarry", {
+        name: badName,
+        challanPrefix: "BG",
+        gstin: "not-a-gstin",
+      }, fx.tokens.admin);
+      eq(create.status, 400, "malformed create should be 400");
+      eq(create.body?.error?.code, "bad_request", "create bad-request code");
+      eq(
+        create.body?.error?.message,
+        "GSTIN must be a valid 15-character Indian GSTIN",
+        "create uses the same validate.ts message",
+      );
+      eq(await sql(`/quarries?name=eq.${badName}&select=id`), [], "invalid create leaves no quarry");
+    });
+  } finally {
+    if (thirdQuarryId) {
+      const counter = await rest(`/quarry_counters?quarry_id=eq.${thirdQuarryId}`, {
+        method: "DELETE",
+      });
+      assert(counter.status < 300, `third-quarry counter cleanup failed: ${counter.raw}`);
+      const quarry = await rest(`/quarries?id=eq.${thirdQuarryId}`, {
+        method: "DELETE",
+      });
+      assert(quarry.status < 300, `third-quarry cleanup failed: ${quarry.raw}`);
+      eq(await sql(`/quarries?id=eq.${thirdQuarryId}&select=id`), [], "third quarry was removed locally");
+    }
+  }
+}
+
 async function main() {
   console.log(`# target ${URL_BASE}`);
   await setUp();
@@ -8665,6 +9523,7 @@ async function main() {
   await testLockedColumns();
   await testPadhaarAmountRule();
   await testDailyReportRange();
+  await testLabourDispatcherGstinSummaryAndPaymentHistory();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);
