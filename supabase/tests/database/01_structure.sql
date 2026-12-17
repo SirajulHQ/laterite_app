@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(65);
+select plan(68);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -143,6 +143,9 @@ select set_eq(
     -- 0023: filtered total for the Expenses screen. Deliberately listed here
     -- so adding it was a decision, not an oversight.
     'expenses_summary',
+    -- 0034/0038: filtered Sales History totals and truthful quantity unit.
+    -- This must remain the only function added to this allow-list here.
+    'loads_summary',
     -- 0022: filtered total for the Payments screen. Deliberately listed here
     -- so adding it was a decision, not an oversight.
     'payments_summary',
@@ -223,6 +226,22 @@ select set_eq(
   array['customer_id', 'truck_id', 'driver_name', 'driver_phone',
         'quantity', 'total_amount', 'notes', 'loaded_at'],
   'authenticated can UPDATE exactly the eight editable columns of loads'
+);
+
+select ok(
+  not has_column_privilege('authenticated', 'public.loads', 'labour_ids', 'UPDATE')
+  and not has_column_privilege('authenticated', 'public.loads', 'labour_names', 'UPDATE')
+  and not has_column_privilege('authenticated', 'public.loads', 'dispatcher_name', 'UPDATE'),
+  'authenticated cannot UPDATE loads labour_ids, labour_names or dispatcher_name'
+);
+
+select is(
+  (select pg_get_constraintdef(c.oid)
+   from pg_constraint c
+   where c.conrelid = 'public.loads'::regclass
+     and c.conname = 'loads_labour_max_ck'),
+  'CHECK ((cardinality(labour_ids) <= 20))',
+  'loads_labour_max_ck limits a load to 20 labour IDs'
 );
 
 -- Money received is recorded and retired only through the RPCs (0031).
@@ -504,15 +523,24 @@ select is(
   'anon cannot call payments_summary()'
 );
 
--- The paging order is (paid_at desc, id desc); without the id tiebreaker in
--- the index two rows sharing a paid_at could swap between pages.
+-- The paging order is (paid_at desc, id desc); both indexes are pinned by
+-- name and definition so the general and per-load reads keep stable paging.
 select is(
-  (select count(*)::int from pg_indexes
+  (select indexdef from pg_indexes
    where schemaname = 'public'
      and tablename = 'payments'
-     and indexdef like '%paid_at DESC%id DESC%'),
-  1,
-  'payments is indexed on (quarry_id, paid_at desc, id desc) for stable paging'
+     and indexname = 'idx_payments_paid_at_id'),
+  'CREATE INDEX idx_payments_paid_at_id ON public.payments USING btree (quarry_id, paid_at DESC, id DESC) WHERE (deleted_at IS NULL)',
+  'idx_payments_paid_at_id has the expected stable page-order definition'
+);
+
+select is(
+  (select indexdef from pg_indexes
+   where schemaname = 'public'
+     and tablename = 'payments'
+     and indexname = 'idx_payments_load_paid_at_id'),
+  'CREATE INDEX idx_payments_load_paid_at_id ON public.payments USING btree (quarry_id, load_id, paid_at DESC, id DESC) WHERE ((deleted_at IS NULL) AND (load_id IS NOT NULL))',
+  'idx_payments_load_paid_at_id has the expected per-load page-order definition'
 );
 
 -- The trigram index has to resolve its operator class out of the extensions

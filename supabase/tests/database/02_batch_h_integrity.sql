@@ -18,7 +18,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(78);
+select plan(79);
 
 
 -- ── Fixtures (as postgres) ──────────────────────────────────────────────────
@@ -120,8 +120,8 @@ select is(
   (select p.pronargs::int from pg_proc p
    join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = 'create_load'),
-  15,
-  'create_load keeps its 15 parameters (same signature)'
+  16,
+  'create_load has 16 parameters including the defaulted labour array'
 );
 
 select is(
@@ -263,6 +263,23 @@ select is(
 -- ============================================================================
 select public.zz_login('aaaaaaaa-0000-0000-0000-0000000000a1');
 set local role authenticated;
+
+select lives_ok(
+  $$prepare old_create_load_call(
+      uuid, uuid, uuid, numeric, numeric, numeric,
+      public.payment_status, public.payment_method, numeric,
+      public.measurement_unit, text, text, text, timestamptz, uuid
+    ) as
+    select public.create_load(
+      p_customer_id => $1, p_truck_id => $2, p_product_id => $3,
+      p_quantity => $4, p_rate => $5, p_total_amount => $6,
+      p_payment_status => $7, p_payment_method => $8, p_paid_amount => $9,
+      p_unit => $10, p_driver_name => $11, p_driver_phone => $12,
+      p_notes => $13, p_loaded_at => $14, p_id => $15
+    )$$,
+  'the old 15-argument named create_load call still resolves'
+);
+deallocate old_create_load_call;
 
 -- L1: paid in full at loading.
 insert into ids
