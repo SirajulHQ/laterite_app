@@ -1,5 +1,8 @@
 import 'package:laterite_app/core/data/quarry_data_source.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
+import 'package:laterite_app/features/reports/model/daily_report.dart';
+import 'package:laterite_app/features/reports/model/product_report.dart';
+import 'package:laterite_app/features/reports/model/report_range.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 
 /// A [QuarryDataSource] stub whose writes throw [StateError] when [shouldFail] is true.
@@ -363,6 +366,130 @@ class FailingDataSource implements QuarryDataSource {
           'total_collected': collected,
         };
       }).toList();
+
+  String? _istDayKey(dynamic ts) {
+    if (ts is! String) return null;
+    final dt = DateTime.tryParse(ts);
+    if (dt == null) return null;
+    final ist = dt.toUtc().add(kIstOffset);
+    return '${ist.year.toString().padLeft(4, '0')}-'
+        '${ist.month.toString().padLeft(2, '0')}-'
+        '${ist.day.toString().padLeft(2, '0')}';
+  }
+
+  String _dayKey(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
+  @override
+  Future<DailyReport> readDailyReportRange(ReportRange range) async {
+    final message = range.validate();
+    if (message != null) throw StateError(message);
+    final rows = <Map<String, dynamic>>[];
+    final totals = <String, double>{};
+    void add(String k, double v) => totals[k] = (totals[k] ?? 0) + v;
+    for (
+      var d = range.from;
+      !d.isAfter(range.to);
+      d = d.add(const Duration(days: 1))
+    ) {
+      final key = _dayKey(d);
+      final dl = _loads.where((l) => _istDayKey(l['loadedAt']) == key).toList();
+      final dp = _payments
+          .where((p) => _istDayKey(p['paidAt']) == key)
+          .toList();
+      final de = _expenses
+          .where((e) => _istDayKey(e['spentAt']) == key)
+          .toList();
+      final sales = dl.fold(0.0, (s, l) => s + _n(l['totalAmount']));
+      final spent = de.fold(0.0, (s, e) => s + _n(e['amount']));
+      final cash = dp
+          .where((p) => p['method'] == 'cash')
+          .fold(0.0, (s, p) => s + _n(p['amount']));
+      final upi = dp
+          .where((p) => p['method'] == 'upi')
+          .fold(0.0, (s, p) => s + _n(p['amount']));
+      final bank = dp
+          .where((p) => p['method'] == 'bank')
+          .fold(0.0, (s, p) => s + _n(p['amount']));
+      final cheque = dp
+          .where((p) => p['method'] == 'cheque')
+          .fold(0.0, (s, p) => s + _n(p['amount']));
+      final credit = dl
+          .where((l) => l['paymentStatus'] != 'paid')
+          .fold(0.0, (s, l) => s + _n(l['totalAmount']) - _n(l['paidAmount']));
+      rows.add({
+        'is_total': false,
+        'day': key,
+        'total_loads': dl.length,
+        'total_sales': sales,
+        'total_expenses': spent,
+        'cash_collected': cash,
+        'upi_collected': upi,
+        'bank_collected': bank,
+        'cheque_collected': cheque,
+        'total_collected': cash + upi + bank + cheque,
+        'credit_outstanding': credit,
+        'net_profit': sales - spent,
+      });
+      add('total_loads', dl.length.toDouble());
+      add('total_sales', sales);
+      add('total_expenses', spent);
+      add('cash_collected', cash);
+      add('upi_collected', upi);
+      add('bank_collected', bank);
+      add('cheque_collected', cheque);
+      add('total_collected', cash + upi + bank + cheque);
+      add('credit_outstanding', credit);
+      add('net_profit', sales - spent);
+    }
+    rows.add({
+      'is_total': true,
+      'day': null,
+      'total_loads': (totals['total_loads'] ?? 0).toInt(),
+      'total_sales': totals['total_sales'] ?? 0,
+      'total_expenses': totals['total_expenses'] ?? 0,
+      'cash_collected': totals['cash_collected'] ?? 0,
+      'upi_collected': totals['upi_collected'] ?? 0,
+      'bank_collected': totals['bank_collected'] ?? 0,
+      'cheque_collected': totals['cheque_collected'] ?? 0,
+      'total_collected': totals['total_collected'] ?? 0,
+      'credit_outstanding': totals['credit_outstanding'] ?? 0,
+      'net_profit': totals['net_profit'] ?? 0,
+    });
+    return DailyReport.fromRows(rows);
+  }
+
+  @override
+  Future<ProductReport> readProductReportRange(ReportRange range) async {
+    final message = range.validate();
+    if (message != null) throw StateError(message);
+    final from = _dayKey(range.from);
+    final to = _dayKey(range.to);
+    final byPid = <String, Map<String, dynamic>>{};
+    for (final l in _loads) {
+      final key = _istDayKey(l['loadedAt']);
+      if (key == null || key.compareTo(from) < 0 || key.compareTo(to) > 0) {
+        continue;
+      }
+      final pid = l['productId'] as String? ?? '';
+      final b = byPid.putIfAbsent(
+        pid,
+        () => {'product_id': pid, 'loads': 0, 'quantity': 0.0, 'amount': 0.0},
+      );
+      b['loads'] = (b['loads'] as int) + 1;
+      b['quantity'] = _n(b['quantity']) + _n(l['quantity']);
+      b['amount'] = _n(b['amount']) + _n(l['totalAmount']);
+    }
+    final rows = byPid.values.toList()
+      ..sort((a, b) {
+        final byAmount = _n(b['amount']).compareTo(_n(a['amount']));
+        if (byAmount != 0) return byAmount;
+        return (a['product_id'] as String).compareTo(b['product_id'] as String);
+      });
+    return ProductReport.fromRows(rows);
+  }
 
   @override
   Future<List<Map<String, dynamic>>> readLoadsPage({

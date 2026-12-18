@@ -897,6 +897,35 @@ payments not tied to a load. Over a range it reads "unpaid on the sales made in
 this period, as of now". The customer balance is `v_customer_balances` and the
 dashboard's `total_outstanding`.
 
+### Reports data layer (Dart, G.2)
+
+The app side of 0033 lives in `lib/features/reports/model/`:
+
+- **`ReportRange`** (`report_range.dart`) is an inclusive pair of date-only IST
+  days plus a `ReportPreset` (`today`, `yesterday`, `last7Days`, `thisMonth`,
+  `custom`). `ReportRange.preset(preset, now:)` takes an **injected instant** and
+  computes "today" in IST with a fixed **UTC+05:30** offset (no DST), never from
+  the device zone — a phone set to Dubai still reports the quarry's day. Dates
+  are held at UTC midnight so `dayCount` cannot be skewed by a DST-observing
+  device. `validate()` mirrors `private.check_report_range` exactly and returns
+  the same three messages (`Choose a start date and an end date`, `The end date
+is before the start date`, `A report can cover at most 31 days`); the client
+  refuses a bad range before any call, but the server stays the authority.
+  `toRpcArgs()` formats `p_from`/`p_to` as `yyyy-MM-dd`.
+- **`DailyReport` / `ProductReport`** (`daily_report.dart`, `product_report.dart`)
+  parse the RPC rows. The total row is found by its `is_total` flag wherever it
+  appears, never by position; a response with no total row is a `StateError`, not
+  a silent zero. Numbers are parsed robustly from int, double or numeric string
+  (`report_numbers.dart`).
+
+`QuarryDataSource.readDailyReportRange` / `readProductReportRange` call the two
+RPCs (`SupabaseDataSource`) or compute the same IST-bucketed, zero-filled,
+soft-delete-excluding result from in-memory rows (`LocalDataSource`, demo mode);
+both enforce the range rules. `QuarryRepository.fetchDailyReport` /
+`fetchProductReport` validate the range first, then read — never cached, like
+loads/payments/expenses — and de-duplicate identical in-flight requests for the
+same range so two concurrent callers share one data-source call.
+
 ---
 
 ## 7. Audit log

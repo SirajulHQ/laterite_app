@@ -14,6 +14,9 @@ import '../../labour/model/labour.dart';
 import '../../payments/model/payment.dart';
 import '../../products/model/product.dart';
 import '../../recently_deleted/model/deleted_entry.dart';
+import '../../reports/model/daily_report.dart';
+import '../../reports/model/product_report.dart';
+import '../../reports/model/report_range.dart';
 import '../../trucks/model/truck.dart';
 import '../../trucks/model/truck_stats.dart';
 
@@ -578,6 +581,51 @@ class QuarryRepository extends ChangeNotifier {
 
   Future<List<Map<String, dynamic>>> fetchCustomerBalances() =>
       _dataSource.readCustomerBalances();
+
+  // ── Date-range reports (never cached, like loads/payments/expenses) ──────
+  //
+  // Identical in-flight requests for the same range share one data-source call:
+  // the pending future is kept in a small map keyed by range and shape, and
+  // reused by any caller that arrives while it is outstanding. The range is
+  // validated on the client first, throwing the server's own message without
+  // touching the data source; the server stays the authority.
+  final Map<String, Future<DailyReport>> _dailyReportInFlight = {};
+  final Map<String, Future<ProductReport>> _productReportInFlight = {};
+
+  Future<DailyReport> fetchDailyReport(ReportRange range) {
+    final message = range.validate();
+    if (message != null) return Future.error(StateError(message));
+    return _coalesce(
+      _dailyReportInFlight,
+      range.cacheKey,
+      () => _dataSource.readDailyReportRange(range),
+    );
+  }
+
+  Future<ProductReport> fetchProductReport(ReportRange range) {
+    final message = range.validate();
+    if (message != null) return Future.error(StateError(message));
+    return _coalesce(
+      _productReportInFlight,
+      range.cacheKey,
+      () => _dataSource.readProductReportRange(range),
+    );
+  }
+
+  static Future<T> _coalesce<T>(
+    Map<String, Future<T>> inFlight,
+    String key,
+    Future<T> Function() start,
+  ) {
+    final existing = inFlight[key];
+    if (existing != null) return existing;
+    final future = start();
+    inFlight[key] = future;
+    future.whenComplete(() {
+      if (identical(inFlight[key], future)) inFlight.remove(key);
+    });
+    return future;
+  }
 
   Future<List<LoadEntry>> fetchLoadsPage({
     required int offset,

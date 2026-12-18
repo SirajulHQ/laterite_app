@@ -9,6 +9,9 @@ import 'package:laterite_app/features/loading/controller/quarry_repository.dart'
 import 'package:laterite_app/features/loading/model/load_entry.dart';
 import 'package:laterite_app/features/payments/model/payment.dart';
 import 'package:laterite_app/features/products/model/product.dart';
+import 'package:laterite_app/features/reports/model/daily_report.dart';
+import 'package:laterite_app/features/reports/model/product_report.dart';
+import 'package:laterite_app/features/reports/model/report_range.dart';
 import 'package:laterite_app/features/trucks/model/truck.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 
@@ -720,6 +723,12 @@ class FailingReadDataSource implements QuarryDataSource {
   @override
   Future<List<Map<String, dynamic>>> readCustomerBalances() =>
       _inner.readCustomerBalances();
+  @override
+  Future<DailyReport> readDailyReportRange(ReportRange range) =>
+      _inner.readDailyReportRange(range);
+  @override
+  Future<ProductReport> readProductReportRange(ReportRange range) =>
+      _inner.readProductReportRange(range);
   @override
   Future<List<Map<String, dynamic>>> readLoadsPage({
     required int offset,

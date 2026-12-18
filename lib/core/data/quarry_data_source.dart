@@ -1,3 +1,6 @@
+import '../../features/reports/model/daily_report.dart';
+import '../../features/reports/model/product_report.dart';
+import '../../features/reports/model/report_range.dart';
 import '../../features/trucks/model/truck_stats.dart';
 import 'export_chunk.dart';
 
@@ -87,6 +90,13 @@ abstract class QuarryDataSource {
   Future<Map<String, dynamic>> readDashboardTotals();
 
   Future<List<Map<String, dynamic>>> readCustomerBalances();
+
+  /// Per-day report with a total row over [range] (see migration 0033).
+  /// Refuses an invalid range with the server's `22023` message.
+  Future<DailyReport> readDailyReportRange(ReportRange range);
+
+  /// Per-product report over [range] (see migration 0033). Same range rules.
+  Future<ProductReport> readProductReportRange(ReportRange range);
 
   // ── Paged reads ────────────────────────────────────────────────────────
 

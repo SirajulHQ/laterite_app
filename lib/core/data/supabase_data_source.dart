@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../features/reports/model/daily_report.dart';
+import '../../features/reports/model/product_report.dart';
+import '../../features/reports/model/report_range.dart';
 import '../../features/trucks/model/truck_stats.dart';
 import '../utils/error_helper.dart';
 import 'quarry_data_source.dart';
@@ -440,6 +443,40 @@ class SupabaseDataSource implements QuarryDataSource {
     return (rows as List)
         .map((row) => Map<String, dynamic>.from(row as Map))
         .toList();
+  }
+
+  @override
+  Future<DailyReport> readDailyReportRange(ReportRange range) async {
+    try {
+      final result = await _client.rpc(
+        'daily_report_range',
+        params: range.toRpcArgs(),
+      );
+      final rows = (result as List)
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList();
+      return DailyReport.fromRows(rows);
+    } on PostgrestException catch (e) {
+      // A bad range comes back as 22023; _throwRpcError surfaces the server's
+      // own message ('A report can cover at most 31 days', etc.).
+      _throwRpcError(e);
+    }
+  }
+
+  @override
+  Future<ProductReport> readProductReportRange(ReportRange range) async {
+    try {
+      final result = await _client.rpc(
+        'product_report_range',
+        params: range.toRpcArgs(),
+      );
+      final rows = (result as List)
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList();
+      return ProductReport.fromRows(rows);
+    } on PostgrestException catch (e) {
+      _throwRpcError(e);
+    }
   }
 
   // ── Paged reads ─────────────────────────────────────────────────────────

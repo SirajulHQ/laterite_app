@@ -1,5 +1,8 @@
 import 'package:uuid/uuid.dart';
 
+import '../../features/reports/model/daily_report.dart';
+import '../../features/reports/model/product_report.dart';
+import '../../features/reports/model/report_range.dart';
 import '../../features/trucks/model/truck_stats.dart';
 import 'local_store.dart';
 import 'quarry_data_source.dart';
@@ -540,6 +543,132 @@ class LocalDataSource implements QuarryDataSource {
         'total_collected': collected,
       };
     }).toList();
+  }
+
+  // ── Date-range reports (migration 0033 parity) ──────────────────────────
+  // Local deletes are physical, so the stored rows are already the live rows;
+  // no deleted_at filter is needed. Days are bucketed in IST (fixed UTC+05:30),
+  // never device-local time, matching the server and [ReportRange].
+
+  /// The IST calendar date of a stored timestamp as a `'yyyy-MM-dd'` key.
+  String? _istDayKey(dynamic ts) {
+    if (ts is! String) return null;
+    final dt = DateTime.tryParse(ts);
+    if (dt == null) return null;
+    final ist = dt.toUtc().add(kIstOffset);
+    return '${ist.year.toString().padLeft(4, '0')}-'
+        '${ist.month.toString().padLeft(2, '0')}-'
+        '${ist.day.toString().padLeft(2, '0')}';
+  }
+
+  String _dayKey(DateTime day) =>
+      '${day.year.toString().padLeft(4, '0')}-'
+      '${day.month.toString().padLeft(2, '0')}-'
+      '${day.day.toString().padLeft(2, '0')}';
+
+  @override
+  Future<DailyReport> readDailyReportRange(ReportRange range) async {
+    final message = range.validate();
+    if (message != null) throw StateError(message);
+
+    final loads = await readLoads();
+    final payments = await readPayments();
+    final expenses = await readExpenses();
+
+    // One empty bucket per IST day in the range, zero-filled.
+    final buckets = <String, _DayAccumulator>{};
+    final order = <String>[];
+    for (
+      var d = range.from;
+      !d.isAfter(range.to);
+      d = d.add(const Duration(days: 1))
+    ) {
+      final key = _dayKey(d);
+      buckets[key] = _DayAccumulator(DateTime.utc(d.year, d.month, d.day));
+      order.add(key);
+    }
+
+    for (final l in loads) {
+      final b = buckets[_istDayKey(l['loadedAt'])];
+      if (b == null) continue;
+      b.loads += 1;
+      final amount = _num(l['totalAmount']);
+      b.sales += amount;
+      if ((l['paymentStatus'] as String? ?? 'credit') != 'paid') {
+        b.credit += amount - _num(l['paidAmount']);
+      }
+    }
+    for (final p in payments) {
+      final b = buckets[_istDayKey(p['paidAt'])];
+      if (b == null) continue;
+      final amount = _num(p['amount']);
+      switch (p['method'] as String? ?? 'cash') {
+        case 'cash':
+          b.cash += amount;
+        case 'upi':
+          b.upi += amount;
+        case 'bank':
+          b.bank += amount;
+        case 'cheque':
+          b.cheque += amount;
+      }
+    }
+    for (final e in expenses) {
+      final b = buckets[_istDayKey(e['spentAt'])];
+      if (b == null) continue;
+      b.expenses += _num(e['amount']);
+    }
+
+    final days = [for (final key in order) buckets[key]!.toDay()];
+    final totals = DailyReportTotals(
+      totalLoads: days.fold(0, (s, d) => s + d.totalLoads),
+      totalSales: days.fold(0.0, (s, d) => s + d.totalSales),
+      totalExpenses: days.fold(0.0, (s, d) => s + d.totalExpenses),
+      cashCollected: days.fold(0.0, (s, d) => s + d.cashCollected),
+      upiCollected: days.fold(0.0, (s, d) => s + d.upiCollected),
+      bankCollected: days.fold(0.0, (s, d) => s + d.bankCollected),
+      chequeCollected: days.fold(0.0, (s, d) => s + d.chequeCollected),
+      totalCollected: days.fold(0.0, (s, d) => s + d.totalCollected),
+      creditOutstanding: days.fold(0.0, (s, d) => s + d.creditOutstanding),
+      netProfit: days.fold(0.0, (s, d) => s + d.netProfit),
+    );
+    return DailyReport(days: List.unmodifiable(days), totals: totals);
+  }
+
+  @override
+  Future<ProductReport> readProductReportRange(ReportRange range) async {
+    final message = range.validate();
+    if (message != null) throw StateError(message);
+
+    final loads = await readLoads();
+    final from = _dayKey(range.from);
+    final to = _dayKey(range.to);
+
+    final byProduct = <String, ProductReportRow>{};
+    for (final l in loads) {
+      final key = _istDayKey(l['loadedAt']);
+      if (key == null || key.compareTo(from) < 0 || key.compareTo(to) > 0) {
+        continue;
+      }
+      final pid = l['productId'] as String? ?? '';
+      final current =
+          byProduct[pid] ??
+          ProductReportRow(productId: pid, loads: 0, quantity: 0, amount: 0);
+      byProduct[pid] = ProductReportRow(
+        productId: pid,
+        loads: current.loads + 1,
+        quantity: current.quantity + _num(l['quantity']),
+        amount: current.amount + _num(l['totalAmount']),
+      );
+    }
+
+    final rows = byProduct.values.toList()
+      ..sort((a, b) {
+        final byAmount = b.amount.compareTo(a.amount);
+        if (byAmount != 0) return byAmount;
+        return a.productId.compareTo(b.productId);
+      });
+    return ProductReport(rows: List.unmodifiable(rows));
   }
 
   @override
@@ -1150,4 +1279,33 @@ class LocalDataSource implements QuarryDataSource {
   /// row at 23:50 on [day] is still inside it.
   static DateTime? _dayEndExclusive(DateTime? day) =>
       day == null ? null : DateTime(day.year, day.month, day.day + 1);
+}
+
+/// Mutable per-day tally used while building a [DailyReport] locally.
+class _DayAccumulator {
+  _DayAccumulator(this.day);
+
+  final DateTime day;
+  int loads = 0;
+  double sales = 0;
+  double expenses = 0;
+  double cash = 0;
+  double upi = 0;
+  double bank = 0;
+  double cheque = 0;
+  double credit = 0;
+
+  DailyReportDay toDay() => DailyReportDay(
+    day: day,
+    totalLoads: loads,
+    totalSales: sales,
+    totalExpenses: expenses,
+    cashCollected: cash,
+    upiCollected: upi,
+    bankCollected: bank,
+    chequeCollected: cheque,
+    totalCollected: cash + upi + bank + cheque,
+    creditOutstanding: credit,
+    netProfit: sales - expenses,
+  );
 }
