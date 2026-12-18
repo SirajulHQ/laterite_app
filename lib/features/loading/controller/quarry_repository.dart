@@ -621,9 +621,12 @@ class QuarryRepository extends ChangeNotifier {
     if (existing != null) return existing;
     final future = start();
     inFlight[key] = future;
+    // The cleanup runs on a derived future; ignore its copy of any error so a
+    // failed read is reported once (through the future returned to the caller)
+    // and never leaks as an unhandled rejection.
     future.whenComplete(() {
       if (identical(inFlight[key], future)) inFlight.remove(key);
-    });
+    }).ignore();
     return future;
   }
 

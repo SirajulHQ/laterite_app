@@ -61,8 +61,8 @@ class MorePage extends StatelessWidget {
         builder: () => const LabourPage(),
       ),
       _MoreItem(
-        'Daily Report',
-        'Sales, product & payment mix',
+        'Reports',
+        'Sales, product & payment mix over a date range',
         Icons.bar_chart_outlined,
         builder: () => const ReportsPage(),
       ),

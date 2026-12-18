@@ -6,6 +6,9 @@ import 'package:laterite_app/core/data/local_data_source.dart';
 import 'package:laterite_app/core/data/local_store.dart';
 import 'package:laterite_app/core/data/quarry_data_source.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
+import 'package:laterite_app/features/reports/model/daily_report.dart';
+import 'package:laterite_app/features/reports/model/product_report.dart';
+import 'package:laterite_app/features/reports/model/report_range.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 
 /// A [LocalDataSource] test double with controllable read failures and latencies.
@@ -340,6 +343,31 @@ class FlakyReadDataSource extends LocalDataSource {
   Future<List<Map<String, dynamic>>> readProductBreakdown(String isoDay) async {
     if (failSummaryReads) throw StateError(summaryError);
     return super.readProductBreakdown(isoDay);
+  }
+
+  // ── Date-range report reads (the Reports screen) ────────────────────────
+
+  bool failReportReads = false;
+  String reportError = 'simulated report outage';
+  int dailyReportCalls = 0;
+  int productReportCalls = 0;
+  Duration? Function(int callNumber)? dailyReportLatency;
+
+  @override
+  Future<DailyReport> readDailyReportRange(ReportRange range) async {
+    final call = ++dailyReportCalls;
+    if (failReportReads) throw StateError(reportError);
+    final delay = dailyReportLatency?.call(call);
+    if (delay != null) await Future<void>.delayed(delay);
+    if (failReportReads) throw StateError(reportError);
+    return super.readDailyReportRange(range);
+  }
+
+  @override
+  Future<ProductReport> readProductReportRange(ReportRange range) async {
+    productReportCalls++;
+    if (failReportReads) throw StateError(reportError);
+    return super.readProductReportRange(range);
   }
 
   @override

@@ -3,350 +3,411 @@ import 'package:flutter/material.dart';
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
-import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/slate_app_bar.dart';
+import '../../auth/controller/auth_scope.dart';
+import '../../loading/controller/quarry_repository.dart';
 import '../../loading/controller/repository_scope.dart';
+import '../model/daily_report.dart';
+import '../model/product_report.dart';
+import '../model/report_range.dart';
+import '../widgets/report_day_tile.dart';
+import '../widgets/report_product_tile.dart';
+import '../widgets/report_range_chips.dart';
+import '../widgets/report_totals_card.dart';
 
-/// Daily sales report for a selected date.
+/// Picks a custom date range. Returns the inclusive (from, to) the user chose,
+/// or null if they cancelled. Injectable so widget tests need no real dialog.
+typedef ReportRangePick =
+    Future<(DateTime, DateTime)?> Function(
+      BuildContext context,
+      DateTime lastSelectableDay,
+    );
+
+/// Sales, product and payment-mix report over a selectable date range.
+///
+/// Days are IST, a range is at most 31 days inclusive, and the only range
+/// error texts are the three the server (and [ReportRange.validate]) use. A
+/// late answer for a range the user has moved away from is ignored.
 class ReportsPage extends StatefulWidget {
-  const ReportsPage({super.key});
+  const ReportsPage({super.key, this.clock, this.rangePicker});
+
+  /// Source of "now". Defaults to [DateTime.now]; injected in tests.
+  final DateTime Function()? clock;
+
+  /// Custom-range picker. Defaults to [showDateRangePicker]; injected in tests.
+  final ReportRangePick? rangePicker;
 
   @override
   State<ReportsPage> createState() => _ReportsPageState();
 }
 
 class _ReportsPageState extends State<ReportsPage> {
-  DateTime _day = DateTime.now();
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
 
-  Map<String, dynamic>? _summary;
-  List<Map<String, dynamic>> _products = const [];
+  ReportPreset _preset = ReportPreset.today;
+  late ReportRange _range;
+  ReportRange? _customRange;
+  String? _rangeError;
+
+  DailyReport? _report;
+  ProductReport? _products;
   String? _error;
   bool _loading = false;
   int _requestSeq = 0;
 
+  bool _initialised = false;
+
+  DateTime _now() => (widget.clock ?? DateTime.now)();
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _fetchDay(_day);
+    if (_initialised) return;
+    _initialised = true;
+    _range = ReportRange.preset(ReportPreset.today, now: _now());
+    _fetch(_range);
   }
 
-  Future<Object?> _fetchDay(DateTime day) async {
+  // ── Range selection ──────────────────────────────────────────────────────
+
+  void _onSelectPreset(ReportPreset preset) {
+    if (preset == ReportPreset.custom) {
+      _pickCustomRange();
+      return;
+    }
+    final range = ReportRange.preset(preset, now: _now());
+    setState(() {
+      _preset = preset;
+      _customRange = null;
+      _rangeError = null;
+      _range = range;
+      _report = null;
+      _products = null;
+    });
+    _fetch(range);
+  }
+
+  Future<void> _pickCustomRange() async {
+    final istToday = ReportRange.istToday(_now());
+    final last = DateTime(istToday.year, istToday.month, istToday.day);
+    final pick = widget.rangePicker ?? _showRealPicker;
+    final picked = await pick(context, last);
+    if (!mounted || picked == null) return;
+
+    final range = ReportRange.custom(picked.$1, picked.$2);
+    final error = range.validate();
+    if (error != null) {
+      // Refuse before any fetch; keep the previous report on screen.
+      setState(() => _rangeError = error);
+      return;
+    }
+    setState(() {
+      _preset = ReportPreset.custom;
+      _customRange = range;
+      _rangeError = null;
+      _range = range;
+      _report = null;
+      _products = null;
+    });
+    _fetch(range);
+  }
+
+  Future<(DateTime, DateTime)?> _showRealPicker(
+    BuildContext context,
+    DateTime last,
+  ) async {
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: last,
+      initialDateRange: _customRange == null
+          ? null
+          : DateTimeRange(
+              start: DateTime(
+                _customRange!.from.year,
+                _customRange!.from.month,
+                _customRange!.from.day,
+              ),
+              end: DateTime(
+                _customRange!.to.year,
+                _customRange!.to.month,
+                _customRange!.to.day,
+              ),
+            ),
+    );
+    if (picked == null) return null;
+    return (picked.start, picked.end);
+  }
+
+  // ── Fetching ───────────────────────────────────────────────────────────
+
+  /// Fetches both reads for [range]. Only the newest request may update the
+  /// screen: a late answer for a range the user has moved away from is dropped
+  /// by the sequence guard.
+  Future<Object?> _fetch(ReportRange range, {bool keepOnError = false}) async {
     final seq = ++_requestSeq;
     setState(() {
       _loading = true;
-      _error = null;
+      if (!keepOnError) _error = null;
     });
     final repo = RepositoryScope.read(context);
-    try {
-      final results = await Future.wait([
-        repo.fetchDailySummary(day),
-        repo.fetchProductBreakdown(day),
-      ]);
-      if (!mounted || seq != _requestSeq) return null;
+
+    // Both reads run together, but each error is caught on its own future so a
+    // second failure never becomes an unhandled rejection. If either fails the
+    // whole screen shows the error (no half-filled report).
+    DailyReport? daily;
+    ProductReport? products;
+    Object? failure;
+    await Future.wait<void>([
+      repo
+          .fetchDailyReport(range)
+          .then<void>(
+            (value) => daily = value,
+            onError: (Object error) => failure ??= error,
+          ),
+      repo
+          .fetchProductReport(range)
+          .then<void>(
+            (value) => products = value,
+            onError: (Object error) => failure ??= error,
+          ),
+    ]);
+
+    if (!mounted || seq != _requestSeq) return null;
+    final failed = failure;
+    if (failed != null) {
       setState(() {
-        _summary = results[0] as Map<String, dynamic>;
-        _products = results[1] as List<Map<String, dynamic>>;
         _loading = false;
+        if (!keepOnError) {
+          _report = null;
+          _products = null;
+        }
+        _error = friendlyErrorMessage(failed);
       });
-      return null;
-    } catch (e) {
-      if (!mounted || seq != _requestSeq) return null;
-      setState(() {
-        _loading = false;
-        _error = friendlyErrorMessage(e);
-      });
-      return e;
+      return failed;
     }
+    setState(() {
+      _report = daily;
+      _products = products;
+      _error = null;
+      _loading = false;
+    });
+    return null;
   }
 
   Future<void> _refresh() async {
-    final error = await _fetchDay(_day);
+    final error = await _fetch(_range, keepOnError: true);
     if (error != null && mounted) {
       ToastificationHelper.showError(context, friendlyErrorMessage(error));
     }
   }
 
-  Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _day,
-      firstDate: DateTime(2020),
-      lastDate: DateTime.now().add(const Duration(days: 1)),
-    );
-    if (picked != null) {
-      setState(() {
-        _day = picked;
-        _summary = null; // show loading state for the new day
-        _products = const [];
-      });
-      _fetchDay(picked);
-    }
-  }
+  // ── Build ────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    final repo = RepositoryScope.of(context);
-    final colors = context.colors;
-
+    final quarryName = AuthScope.of(context).session?.quarryName?.trim();
     return Scaffold(
-      appBar: AppBar(title: const Text('Daily Report')),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: _loading && _summary == null
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null && _summary == null
-            ? ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: [
-                  SizedBox(height: Dimensions.height10 * 6),
-                  EmptyState(
-                    icon: Icons.error_outline,
-                    title: 'Could not load',
-                    message: _error,
-                  ),
-                ],
-              )
-            : _buildContent(context, repo, colors),
+      backgroundColor: context.colors.background,
+      appBar: SlateAppBar(
+        title: 'Reports',
+        subtitle: quarryName == null || quarryName.isEmpty ? null : quarryName,
+        toolbarHeight: context.dimensions.height(66, minScale: 0.9),
+        titleSpacing: context.dimensions.width(16),
       ),
+      body: RefreshIndicator(onRefresh: _refresh, child: _buildBody(context)),
     );
   }
 
-  Widget _buildContent(BuildContext context, repo, AppThemeColors colors) {
-    final summary = _summary!;
-    final num totalLoads = summary['total_loads'] as num? ?? 0;
-    final double totalSales = (summary['total_sales'] as num?)?.toDouble() ?? 0;
-    final double totalExpenses =
-        (summary['total_expenses'] as num?)?.toDouble() ?? 0;
-    final double netProfit = (summary['net_profit'] as num?)?.toDouble() ?? 0;
-    final double cash = (summary['cash_collected'] as num?)?.toDouble() ?? 0;
-    final double upi = (summary['upi_collected'] as num?)?.toDouble() ?? 0;
-    final double bank = (summary['bank_collected'] as num?)?.toDouble() ?? 0;
-    final double cheque =
-        (summary['cheque_collected'] as num?)?.toDouble() ?? 0;
-    final double totalCollected = cash + upi + bank + cheque;
-    final double credit =
-        (summary['credit_outstanding'] as num?)?.toDouble() ?? 0;
+  Widget _buildBody(BuildContext context) {
+    final dimensions = context.dimensions;
+    final repo = RepositoryScope.of(context);
+
+    final header = <Widget>[
+      SizedBox(height: dimensions.height(12)),
+      ReportRangeChips(
+        selected: _preset,
+        onSelect: _onSelectPreset,
+        customLabel: _customRange == null ? null : _customLabel(_customRange!),
+      ),
+      SizedBox(height: dimensions.height(10)),
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: dimensions.width(16)),
+        child: _rangeNote(context),
+      ),
+      SizedBox(height: dimensions.height(12)),
+    ];
+
+    final Widget content;
+    if (_loading && _report == null) {
+      content = SizedBox(
+        height: dimensions.height(240),
+        child: const Center(child: CircularProgressIndicator()),
+      );
+    } else if (_error != null && _report == null) {
+      content = Padding(
+        padding: EdgeInsets.only(top: dimensions.height(28)),
+        child: EmptyState(
+          icon: Icons.error_outline,
+          title: 'Could not load',
+          message: _error,
+          action: ElevatedButton(
+            onPressed: () => _fetch(_range),
+            child: const Text('Retry'),
+          ),
+        ),
+      );
+    } else if (_report == null) {
+      content = const SizedBox.shrink();
+    } else {
+      content = _buildReport(context, repo);
+    }
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
       children: [
-        // Date picker row
-        InkWell(
-          borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
-          onTap: _pickDate,
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: (Dimensions.width10 * 1.6),
-              vertical: (Dimensions.height10 * 1.4),
-            ),
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
-              border: Border.all(color: colors.border),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.event, color: AppColors.primary),
-                SizedBox(width: (Dimensions.width10 * 1.2)),
-                Expanded(
-                  child: Text(
-                    Fmt.date(_day),
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                ),
-                Icon(Icons.arrow_drop_down, color: colors.textSecondary),
-              ],
-            ),
-          ),
-        ),
-        SizedBox(height: (Dimensions.height10 * 1.2)),
-        Row(
-          children: [
-            Expanded(child: _stat(context, 'Loads', '${totalLoads.toInt()}')),
-            SizedBox(width: (Dimensions.width10 * 1.2)),
-            Expanded(child: _stat(context, 'Sales', Fmt.money(totalSales))),
-          ],
-        ),
-        SizedBox(height: (Dimensions.height10 * 1.2)),
-        Row(
-          children: [
-            Expanded(
-              child: _stat(
-                context,
-                'Expenses',
-                Fmt.money(totalExpenses),
-                valueColor: totalExpenses > 0 ? AppColors.warn : null,
-              ),
-            ),
-            SizedBox(width: (Dimensions.width10 * 1.2)),
-            Expanded(
-              child: _stat(
-                context,
-                'Net profit',
-                Fmt.money(netProfit),
-                valueColor: netProfit < 0 ? AppColors.warn : AppColors.ok,
-              ),
-            ),
-          ],
-        ),
-        SizedBox(height: (Dimensions.height10 * 1.2)),
-        SectionCard(
-          title: 'Product report',
-          child: _products.isEmpty
-              ? Text(
-                  'No loads on this day.',
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: (Dimensions.font16 * 0.875),
-                  ),
-                )
-              : Column(
-                  children: _products.map((row) {
-                    final productId = row['product_id'] as String?;
-                    final product = productId != null
-                        ? repo.productById(productId)
-                        : null;
-                    final loads = (row['loads'] as num?)?.toInt() ?? 0;
-                    final qty = (row['quantity'] as num?)?.toDouble() ?? 0;
-                    final amount = (row['amount'] as num?)?.toDouble() ?? 0;
-                    return Padding(
-                      padding: EdgeInsets.symmetric(
-                        vertical: (Dimensions.height10 * 0.5),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  product?.name ?? 'Product',
-                                  style: TextStyle(
-                                    color: colors.textPrimary,
-                                    fontSize: (Dimensions.font16 * 0.84375),
-                                  ),
-                                ),
-                                Text(
-                                  '$loads loads · ${Fmt.qty(qty)} ${product?.unit.shortLabel ?? ''}',
-                                  style: TextStyle(
-                                    color: colors.textSecondary,
-                                    fontSize: (Dimensions.font16 * 0.75),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          SizedBox(width: Dimensions.width10),
-                          Text(
-                            Fmt.money(amount),
-                            textAlign: TextAlign.right,
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.visible,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: colors.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }).toList(),
-                ),
-        ),
-        SizedBox(height: (Dimensions.height10 * 1.2)),
-        SectionCard(
-          title: 'Payment mix (collections)',
-          child: Column(
-            children: [
-              _row(context, 'Cash', cash),
-              _row(context, 'UPI', upi),
-              _row(context, 'Bank transfer', bank),
-              _row(context, 'Cheque', cheque),
-              Divider(height: Dimensions.height20),
-              _row(context, 'Total collected', totalCollected, bold: true),
-              _row(
-                context,
-                'Credit (outstanding)',
-                credit,
-                color: AppColors.warn,
-              ),
-            ],
-          ),
-        ),
+        ...header,
+        content,
+        SizedBox(height: dimensions.height(32)),
       ],
     );
   }
 
-  Widget _stat(
-    BuildContext context,
-    String label,
-    String value, {
-    Color? valueColor,
-  }) {
+  Widget _rangeNote(BuildContext context) {
+    final dimensions = context.dimensions;
     final colors = context.colors;
-    return SectionCard(
-      padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${_rangeWords(_range)} · days in IST',
+          style: TextStyle(
+            color: colors.textSecondary,
+            fontSize: dimensions.font(12),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (_rangeError != null) ...[
+          SizedBox(height: dimensions.height(6)),
+          Row(
+            children: [
+              Icon(
+                Icons.error_outline,
+                size: dimensions.scale(15),
+                color: AppColors.warn,
+              ),
+              SizedBox(width: dimensions.width(6)),
+              Expanded(
+                child: Text(
+                  _rangeError!,
+                  style: TextStyle(
+                    color: AppColors.warn,
+                    fontSize: dimensions.font(12),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildReport(BuildContext context, QuarryRepository repo) {
+    final dimensions = context.dimensions;
+    final report = _report!;
+    final products = _products ?? const ProductReport(rows: []);
+    final totals = report.totals;
+
+    final isEmpty =
+        totals.totalLoads == 0 &&
+        totals.totalSales == 0 &&
+        totals.totalExpenses == 0 &&
+        totals.totalCollected == 0 &&
+        totals.creditOutstanding == 0 &&
+        products.rows.isEmpty;
+
+    if (isEmpty) {
+      return Padding(
+        padding: EdgeInsets.only(top: dimensions.height(28)),
+        child: const EmptyState(
+          icon: Icons.inbox_outlined,
+          title: 'No sales in this period',
+          message: 'Nothing was loaded, collected or spent in this range.',
+        ),
+      );
+    }
+
+    // Newest day first; a quiet day stays visible (dimmed) so the range reads
+    // as complete.
+    final days = report.days.reversed.toList();
+
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: dimensions.width(16)),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: colors.textSecondary,
-              fontSize: (Dimensions.font16 * 0.78125),
+          ReportTotalsCard(totals: totals),
+          SizedBox(height: dimensions.height(12)),
+          SectionCard(
+            title: 'By day',
+            child: Column(
+              children: [for (final day in days) ReportDayTile(day: day)],
             ),
           ),
-          SizedBox(height: (Dimensions.height10 * 0.4)),
-          Text(
-            value,
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: (Dimensions.font16 * 1.125),
-              color: valueColor ?? colors.textPrimary,
-            ),
+          SizedBox(height: dimensions.height(12)),
+          SectionCard(
+            title: 'By product',
+            child: products.rows.isEmpty
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'No loads in this period.',
+                      style: TextStyle(
+                        color: context.colors.textSecondary,
+                        fontSize: dimensions.font(13),
+                      ),
+                    ),
+                  )
+                : Column(
+                    children: [
+                      for (final row in products.rows) _productTile(repo, row),
+                    ],
+                  ),
           ),
         ],
       ),
     );
   }
 
-  Widget _row(
-    BuildContext context,
-    String label,
-    double value, {
-    bool bold = false,
-    Color? color,
-  }) {
-    final colors = context.colors;
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: (Dimensions.height10 * 0.4)),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: colors.textSecondary,
-                fontSize: (Dimensions.font16 * 0.8125),
-                fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
-          ),
-          Text(
-            Fmt.money(value),
-            style: TextStyle(
-              fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
-              color: color ?? colors.textPrimary,
-            ),
-          ),
-        ],
-      ),
+  Widget _productTile(QuarryRepository repo, row) {
+    final product = repo.productById(row.productId);
+    return ReportProductTile(
+      row: row,
+      name: product?.name ?? 'Removed product',
+      unitLabel: product?.unit.shortLabel ?? '',
     );
+  }
+
+  // ── Labels ───────────────────────────────────────────────────────────────
+
+  String _short(DateTime d) => '${d.day} ${_months[d.month - 1]}';
+
+  String _customLabel(ReportRange range) => range.from == range.to
+      ? _short(range.from)
+      : '${_short(range.from)} – ${_short(range.to)}';
+
+  String _rangeWords(ReportRange range) {
+    final days = range.dayCount;
+    final dayLabel = '$days ${days == 1 ? 'day' : 'days'}';
+    if (range.from == range.to) {
+      return '${_short(range.from)} ${range.from.year} · $dayLabel';
+    }
+    return '${_short(range.from)} – ${_short(range.to)} ${range.to.year} · $dayLabel';
   }
 }

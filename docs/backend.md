@@ -926,6 +926,24 @@ both enforce the range rules. `QuarryRepository.fetchDailyReport` /
 loads/payments/expenses — and de-duplicate identical in-flight requests for the
 same range so two concurrent callers share one data-source call.
 
+### Reports screen (Dart, G.3)
+
+`lib/features/reports/view/reports_page.dart` (`ReportsPage`, reached from the
+**More** tab, open to every signed-in quarry role including read-only) is the
+date-range report. A chip row (Today, Yesterday, Last 7 days, This month,
+Custom) selects a [ReportRange]; **Custom** opens `showDateRangePicker` whose
+last selectable day is **today in IST**. The clock and the picker are injectable
+so widget tests never touch the real date or dialog. A picked range longer than
+31 days (or otherwise invalid) shows the server's exact message inline and does
+**not** fetch, keeping the previous report on screen; days are IST throughout.
+The screen fetches the daily and product reads together and shows a single
+error-with-Retry state if either fails (never a half-filled screen); totals come
+from `DailyReportTotals` (the unpaid figure labelled "Unpaid on these sales (as
+of now)"), the day list runs newest-first with quiet days dimmed rather than
+hidden, and product rows join the products master (a deleted product reads
+"Removed product"). A sequence guard drops a late answer for a range the user
+has moved away from, so only the current range may update the screen.
+
 ---
 
 ## 7. Audit log

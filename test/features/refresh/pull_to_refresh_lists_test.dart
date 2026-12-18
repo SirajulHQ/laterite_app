@@ -266,18 +266,19 @@ void main() {
     });
   });
 
-  group('Daily Report', () {
-    testWidgets('a failed pull keeps the figures and shows ONE toast (it used '
-        'to show none)', (tester) async {
+  group('Reports (date range)', () {
+    testWidgets('a failed pull keeps the figures and shows ONE toast', (
+      tester,
+    ) async {
       final (repo, ds) = await buildFlakyRepository();
       await addTodayLoad(repo);
       await pumpScreen(tester, repo, const ReportsPage());
       expect(find.text(Fmt.money(1234)), findsWidgets);
 
-      ds.failSummaryReads = true;
+      ds.failReportReads = true;
       await pull(tester);
 
-      expect(find.text('simulated total outage'), findsOneWidget);
+      expect(find.text('simulated report outage'), findsOneWidget);
       expect(find.text(Fmt.money(1234)), findsWidgets, reason: 'figures kept');
       await flushToast(tester);
     });
@@ -285,11 +286,11 @@ void main() {
     testWidgets('can be pulled out of the error state', (tester) async {
       final (repo, ds) = await buildFlakyRepository();
       await addTodayLoad(repo);
-      ds.failSummaryReads = true;
+      ds.failReportReads = true;
       await pumpScreen(tester, repo, const ReportsPage());
       expect(find.text('Could not load'), findsOneWidget);
 
-      ds.failSummaryReads = false;
+      ds.failReportReads = false;
       await pull(tester);
 
       expect(find.text('Could not load'), findsNothing);
