@@ -357,6 +357,7 @@ class FlakyReadDataSource extends LocalDataSource {
   int dailyReportCalls = 0;
   int productReportCalls = 0;
   Duration? Function(int callNumber)? dailyReportLatency;
+  Duration? Function(int callNumber)? productReportLatency;
 
   @override
   Future<DailyReport> readDailyReportRange(ReportRange range) async {
@@ -370,7 +371,10 @@ class FlakyReadDataSource extends LocalDataSource {
 
   @override
   Future<ProductReport> readProductReportRange(ReportRange range) async {
-    productReportCalls++;
+    final call = ++productReportCalls;
+    if (failReportReads) throw StateError(reportError);
+    final delay = productReportLatency?.call(call);
+    if (delay != null) await Future<void>.delayed(delay);
     if (failReportReads) throw StateError(reportError);
     return super.readProductReportRange(range);
   }

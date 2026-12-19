@@ -41,7 +41,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(47);
+select plan(49);
 
 
 -- ── Fixtures (as postgres) ──────────────────────────────────────────────────
@@ -95,17 +95,18 @@ insert into public.loads
 select 'dddddddd-0000-0000-0000-000000000001',
        'dddddddd-0000-0000-0000-0000000000d1',
        'dddddddd-0000-0000-0000-0000000000e1',
-       v.product_id, v.quantity, 'truckLoad', 100,
+       v.product_id, v.quantity, v.unit::public.measurement_unit, 100,
        v.total, v.status::public.payment_status, v.paid, v.at::timestamptz
 from (values
-  -- inside 1-3 March
-  ('dddddddd-0000-0000-0000-0000000000c1'::uuid, 10, 1000, 'paid',    1000, '2026-03-01 00:00:00+05:30'),
-  ('dddddddd-0000-0000-0000-0000000000c2'::uuid,  4,  600, 'credit',     0, '2026-03-01 23:59:59+05:30'),
-  ('dddddddd-0000-0000-0000-0000000000c1'::uuid,  5,  500, 'partial',  200, '2026-03-02 00:00:00+05:30'),
+  -- inside 1-3 March; Laterite deliberately changes unit so the product report
+  -- must say "mixed" instead of labelling 15 unlike units as one quantity.
+  ('dddddddd-0000-0000-0000-0000000000c1'::uuid, 10, 'truckLoad', 1000, 'paid',    1000, '2026-03-01 00:00:00+05:30'),
+  ('dddddddd-0000-0000-0000-0000000000c2'::uuid,  4, 'truckLoad',  600, 'credit',     0, '2026-03-01 23:59:59+05:30'),
+  ('dddddddd-0000-0000-0000-0000000000c1'::uuid,  5, 'tonnes',     500, 'partial',  200, '2026-03-02 00:00:00+05:30'),
   -- one second outside, on each side
-  ('dddddddd-0000-0000-0000-0000000000c1'::uuid,  1, 7777, 'credit',     0, '2026-02-28 23:59:59+05:30'),
-  ('dddddddd-0000-0000-0000-0000000000c1'::uuid,  1, 8888, 'credit',     0, '2026-03-04 00:00:00+05:30')
-) as v(product_id, quantity, total, status, paid, at);
+  ('dddddddd-0000-0000-0000-0000000000c1'::uuid,  1, 'truckLoad', 7777, 'credit',     0, '2026-02-28 23:59:59+05:30'),
+  ('dddddddd-0000-0000-0000-0000000000c1'::uuid,  1, 'truckLoad', 8888, 'credit',     0, '2026-03-04 00:00:00+05:30')
+) as v(product_id, quantity, unit, total, status, paid, at);
 
 -- Quarry B's load on 1 March.
 insert into public.loads
@@ -542,6 +543,22 @@ select is(
    where product_id = 'dddddddd-0000-0000-0000-0000000000c2'),
   array[1, 4, 600]::numeric[],
   'Murram: one load, 4 units, 600'
+);
+
+select is(
+  (select quantity_unit
+   from public.product_report_range('2026-03-01', '2026-03-03')
+   where product_id = 'dddddddd-0000-0000-0000-0000000000c1'),
+  'mixed',
+  'a product sold using two frozen units reports mixed instead of a false unit'
+);
+
+select is(
+  (select quantity_unit
+   from public.product_report_range('2026-03-01', '2026-03-03')
+   where product_id = 'dddddddd-0000-0000-0000-0000000000c2'),
+  'truckLoad',
+  'a product sold using one frozen unit reports that exact unit'
 );
 
 

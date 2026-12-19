@@ -22,6 +22,7 @@ import '../../loading/model/load_entry.dart';
 import '../../payments/view/payment_form_page.dart';
 import '../../sales/view/load_form_page.dart';
 import '../../sales/view/sales_history_page.dart';
+import '../../sales/widgets/load_list_tile.dart';
 
 /// Owner's daily dashboard overview.
 class DashboardPage extends StatefulWidget {

@@ -9040,6 +9040,11 @@ async function testDailyReportRange() {
       close(res.body[0].loads, sum.loads, "loads");
       close(res.body[0].quantity, sum.quantity, "quantity");
       close(res.body[0].amount, sum.amount, "amount");
+      eq(
+        res.body[0].quantity_unit,
+        "truckLoad",
+        "the report returns the unit frozen on its loads",
+      );
       // And the absolute figures: L1 10 + L2 4 + L3 5 units, 1000 + 600 + 500.
       close(res.body[0].loads, 3, "three live loads in the window");
       close(res.body[0].quantity, 19, "19 units");

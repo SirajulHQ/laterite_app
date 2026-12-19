@@ -23,6 +23,7 @@ void main() {
     double total = 1000,
     double paid = 0,
     String status = 'credit',
+    String unit = 'truckLoad',
     required String at,
   }) => {
     'id': id,
@@ -32,7 +33,7 @@ void main() {
     'driverName': '',
     'driverPhone': '',
     'quantity': quantity,
-    'unit': 'truckLoad',
+    'unit': unit,
     'rate': total,
     'totalAmount': total,
     'paymentStatus': status,
@@ -255,8 +256,37 @@ void main() {
       expect(p1.loads, 2);
       expect(p1.quantity, 5.0);
       expect(p1.amount, 2500.0);
+      expect(p1.quantityUnit, 'truckLoad');
       final p2 = report.rows.firstWhere((r) => r.productId == 'p2');
       expect(p2.amount, 5000.0);
+      expect(p2.quantityUnit, 'truckLoad');
+    });
+
+    test('mixed frozen units are reported instead of one false unit', () async {
+      await ds.writeLoads([
+        load(
+          'a',
+          productId: 'p1',
+          quantity: 2,
+          unit: 'truckLoad',
+          at: '2026-12-10T06:00:00Z',
+        ),
+        load(
+          'b',
+          productId: 'p1',
+          quantity: 3,
+          unit: 'tonnes',
+          at: '2026-12-11T06:00:00Z',
+        ),
+      ]);
+
+      final report = await ds.readProductReportRange(
+        rangeOf('2026-12-10', '2026-12-11'),
+      );
+
+      expect(report.rows.single.loads, 2);
+      expect(report.rows.single.quantity, 5);
+      expect(report.rows.single.quantityUnit, 'mixed');
     });
 
     test('a load outside the IST range is not counted', () async {

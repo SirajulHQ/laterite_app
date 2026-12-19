@@ -20,9 +20,12 @@ class Coalescer {
     });
   }
 
-  /// Cancels a scheduled fire. Safe to call more than once.
-  void dispose() {
+  /// Cancels a scheduled fire without preventing future [trigger] calls.
+  void cancel() {
     _timer?.cancel();
     _timer = null;
   }
+
+  /// Cancels a scheduled fire. Safe to call more than once.
+  void dispose() => cancel();
 }

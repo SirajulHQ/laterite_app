@@ -7,8 +7,9 @@ enum ProductFilter { all, active, inactive }
 /// What the Products list shows: search, status filter and order, as pure
 /// functions of the data so they can be tested without a screen.
 abstract final class ProductFilters {
-  /// * Search: [query] (trimmed, case-insensitive) against the product name.
-  ///   An empty or all-whitespace query matches everything.
+  /// * Search: [query] (trimmed, case-insensitive) against the product name
+  ///   and its category label. An empty or all-whitespace query matches
+  ///   everything.
   /// * [ProductFilter.active] / [ProductFilter.inactive]: by `Product.active`.
   /// * Order: by name, case-insensitive. Ties fall back to the exact name and
   ///   then the id, so the order never depends on the input order.
@@ -20,7 +21,7 @@ abstract final class ProductFilters {
     required ProductFilter filter,
   }) {
     final result = products.where((p) {
-      if (!matchesQuery(query, [p.name])) return false;
+      if (!matchesQuery(query, [p.name, p.category?.label])) return false;
       return switch (filter) {
         ProductFilter.all => true,
         ProductFilter.active => p.active,

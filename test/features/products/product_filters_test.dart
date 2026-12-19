@@ -53,9 +53,28 @@ void main() {
       expect(apply(range, query: 'zzz'), isEmpty);
     });
 
-    test('only the name is searched, not the unit or the status', () {
+    test('the unit and the status are not searched', () {
       expect(apply(range, query: 'truck'), isEmpty);
       expect(apply(range, query: 'inactive'), isEmpty);
+    });
+
+    test('the category label is searched too; an unset one never matches', () {
+      final withCategories = [
+        p(
+          '1',
+          '20mm Metal',
+        ).copyWith(category: ProductCategory.crushedAggregate),
+        p('2', 'M-Sand').copyWith(category: ProductCategory.sandDust),
+        p('3', 'Aggregate Mix'),
+        p('4', 'Laterite 8 inch'),
+      ];
+
+      expect(names(apply(withCategories, query: 'AGGREGATE')), [
+        '20mm Metal',
+        'Aggregate Mix',
+      ]);
+      expect(names(apply(withCategories, query: 'sand / dust')), ['M-Sand']);
+      expect(apply(withCategories, query: 'other'), isEmpty);
     });
   });
 

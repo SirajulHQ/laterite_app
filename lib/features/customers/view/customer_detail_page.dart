@@ -9,6 +9,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/widgets/paged_list_controller.dart';
+import '../../../core/widgets/paged_list_footer.dart';
 import '../../../core/widgets/slate_app_bar.dart';
 import '../model/customer.dart';
 import '../model/ledger_entry.dart';
@@ -265,7 +266,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
               final roundBottom = j == c.items.length - 1 && !c.hasMore;
               return _row(context, c.items[j], roundBottom: roundBottom);
             }
-            return _BottomRow(controller: c);
+            return PagedListFooter(controller: c);
           },
         ),
       ),
@@ -926,64 +927,5 @@ class _EmptyTab extends StatelessWidget {
       padding: EdgeInsets.all(d.width(16)),
       child: Text(text, style: TextStyle(color: colors.textSecondary)),
     );
-  }
-}
-
-// ── Bottom row ───────────────────────────────────────────────────────────────
-
-class _BottomRow extends StatelessWidget {
-  const _BottomRow({required this.controller});
-
-  final PagedListController<LedgerEntry> controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    if (c.isLoading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
-        child: Center(
-          child: SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      );
-    }
-    if (c.error != null && !c.isLoadingFirst) {
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: (Dimensions.height10)),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              'Could not load more',
-              style: TextStyle(
-                color: context.colors.textSecondary,
-                fontSize: (Dimensions.font16 * 0.8125),
-              ),
-            ),
-            SizedBox(width: (Dimensions.width10)),
-            TextButton(onPressed: c.retry, child: const Text('Retry')),
-          ],
-        ),
-      );
-    }
-    if (!c.hasMore) {
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: (Dimensions.height10)),
-        child: Center(
-          child: Text(
-            '— end of list —',
-            style: TextStyle(
-              color: context.colors.textTertiary,
-              fontSize: (Dimensions.font16 * 0.75),
-            ),
-          ),
-        ),
-      );
-    }
-    return const SizedBox.shrink();
   }
 }

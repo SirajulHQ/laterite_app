@@ -3,15 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:laterite_app/core/data/local_store.dart';
-import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/core/widgets/app_widgets.dart';
 import 'package:laterite_app/core/widgets/list_filter_bar.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/labour/model/labour.dart';
 import 'package:laterite_app/features/labour/view/labour_page.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/products/model/product.dart';
-import 'package:laterite_app/features/products/view/products_page.dart';
 import 'package:laterite_app/features/trucks/view/trucks_page.dart';
 
 import '../../helpers/fake_data_source.dart';
@@ -19,14 +16,15 @@ import '../../helpers/flaky_read_data_source.dart';
 import '../../helpers/load_seed.dart';
 
 /// Step 5 as a whole: the master lists that share one search-and-chips bar
-/// (Trucks, Products, Labour) use one "no matches" state, filter only what is
-/// already on the phone, and behave the same way around Clear and
-/// pull-to-refresh. Each screen's own rules are tested next to it; this file
-/// checks that they stay alike.
+/// (Trucks, Labour) use one "no matches" state, filter only what is already on
+/// the phone, and behave the same way around Clear and pull-to-refresh. Each
+/// screen's own rules are tested next to it; this file checks that they stay
+/// alike.
 ///
-/// The Customers screen was redesigned to the Quarry Manager reference with its
-/// own bespoke search and All / Due / Clear pills, so it no longer uses the
-/// shared bar and is covered entirely by customers_page_filters_test.dart.
+/// The Customers and Products screens were redesigned to the Quarry Manager
+/// reference with their own search pill, so they no longer use the shared bar
+/// and are covered by customers_page_filters_test.dart and
+/// products_page_test.dart.
 void main() {
   final specs = <_Spec>[
     _Spec(
@@ -43,30 +41,6 @@ void main() {
       noMatch: "No trucks match 'zzz'",
       add: 'Add Truck',
       emptyTitle: 'No trucks yet',
-    ),
-    _Spec(
-      title: 'Products',
-      page: () => const ProductsPage(),
-      seed: (repo) async {
-        await seedMasters(repo);
-        await repo.saveProduct(
-          Product(
-            id: 'p2',
-            name: 'Gravel',
-            unit: MeasurementUnit.truckLoad,
-            defaultRate: 80,
-            active: false,
-            createdAt: DateTime(2026, 1, 1),
-          ),
-        );
-      },
-      chip: 'Inactive',
-      query: 'grav',
-      keep: 'Gravel',
-      drop: 'Laterite',
-      noMatch: "No products match 'zzz'",
-      add: 'Add Product',
-      emptyTitle: 'No products yet',
     ),
     _Spec(
       title: 'Labour',

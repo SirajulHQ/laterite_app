@@ -11,6 +11,7 @@ import 'package:laterite_app/features/loading/controller/quarry_repository.dart'
 import 'package:laterite_app/features/sales/view/load_form_page.dart';
 import 'package:laterite_app/features/sales/view/load_detail_page.dart';
 import 'package:laterite_app/features/sales/view/sales_history_page.dart';
+import 'package:laterite_app/features/sales/widgets/load_list_tile.dart';
 import 'package:laterite_app/features/trucks/view/truck_detail_page.dart';
 
 import '../../helpers/detail_host.dart';

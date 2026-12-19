@@ -147,7 +147,13 @@ void main() {
     test('posts to product_report_range with the same date args', () async {
       final ds = sourceAnswering(
         (_) => json([
-          {'product_id': 'p1', 'loads': 3, 'quantity': 12.5, 'amount': 5000},
+          {
+            'product_id': 'p1',
+            'loads': 3,
+            'quantity': 12.5,
+            'amount': 5000,
+            'quantity_unit': 'tonnes',
+          },
         ]),
       );
 
@@ -162,6 +168,7 @@ void main() {
       expect(report.rows.single.productId, 'p1');
       expect(report.rows.single.loads, 3);
       expect(report.rows.single.amount, 5000.0);
+      expect(report.rows.single.quantityUnit, 'tonnes');
     });
 
     test('an empty product list is a valid answer', () async {

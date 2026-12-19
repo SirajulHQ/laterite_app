@@ -9,7 +9,7 @@ import 'package:laterite_app/features/customers/model/customer.dart';
 import 'package:laterite_app/features/dashboard/view/dashboard_page.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/products/model/product.dart';
-import 'package:laterite_app/features/sales/view/sales_history_page.dart';
+import 'package:laterite_app/features/sales/widgets/load_list_tile.dart';
 import 'package:laterite_app/features/trucks/model/truck.dart';
 
 import '../../helpers/fake_data_source.dart';

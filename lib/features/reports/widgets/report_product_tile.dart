@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
+import '../../../core/enums/enums.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/formatters.dart';
 import '../model/product_report.dart';
@@ -24,9 +25,16 @@ class ReportProductTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final dimensions = context.dimensions;
     final colors = context.colors;
-    final quantityLabel = unitLabel.isEmpty
-        ? Fmt.qty(row.quantity)
-        : '${Fmt.qty(row.quantity)} $unitLabel';
+    final quantityLabel = row.quantityUnit == 'mixed'
+        ? 'mixed units'
+        : () {
+            final frozenUnit = row.quantityUnit.isEmpty
+                ? unitLabel
+                : MeasurementUnit.fromName(row.quantityUnit).shortLabel;
+            return frozenUnit.isEmpty
+                ? Fmt.qty(row.quantity)
+                : '${Fmt.qty(row.quantity)} $frozenUnit';
+          }();
 
     return Padding(
       padding: EdgeInsets.symmetric(vertical: dimensions.height(6)),

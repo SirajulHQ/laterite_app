@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(78);
+select plan(81);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -475,6 +475,32 @@ select is(
 );
 
 
+-- ── Product category (0044) ─────────────────────────────────────────────────
+select is(
+  (select count(*)::int from information_schema.column_privileges
+   where table_schema = 'public' and table_name = 'products'
+     and grantee = 'authenticated' and privilege_type = 'UPDATE'
+     and column_name = 'category'),
+  1,
+  'authenticated can update products.category'
+);
+
+select is(
+  (select is_nullable from information_schema.columns
+   where table_schema = 'public' and table_name = 'products'
+     and column_name = 'category'),
+  'YES',
+  'products.category is nullable, so existing products need no value'
+);
+
+select is(
+  (select pg_get_constraintdef(oid) from pg_constraint
+   where conname = 'products_category_ck' and contype = 'c'),
+  'CHECK (((category IS NULL) OR (category = ANY (ARRAY[''lateriteStone''::text, ''crushedAggregate''::text, ''sandDust''::text, ''ballast''::text, ''boulders''::text, ''other''::text]))))',
+  'products accept only the six ProductCategory names, or null'
+);
+
+
 -- ── Audit trigger on all eight domain tables ────────────────────────────────
 select is(
   (select count(*)::int from pg_trigger t
@@ -901,8 +927,8 @@ select is(
    from pg_proc p
    join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = 'product_report_range'),
-  'TABLE(product_id uuid, loads bigint, quantity numeric, amount numeric)',
-  'product_report_range() returns exactly product_id, loads, quantity and amount'
+  'TABLE(product_id uuid, loads bigint, quantity numeric, amount numeric, quantity_unit text)',
+  'product_report_range() returns product totals plus the truthful frozen unit'
 );
 
 

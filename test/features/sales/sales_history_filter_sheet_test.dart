@@ -10,6 +10,7 @@ import 'package:laterite_app/features/loading/controller/quarry_repository.dart'
 import 'package:laterite_app/features/products/model/product.dart';
 import 'package:laterite_app/features/sales/model/loads_filters.dart';
 import 'package:laterite_app/features/sales/view/sales_history_page.dart';
+import 'package:laterite_app/features/sales/widgets/load_list_tile.dart';
 import 'package:laterite_app/features/sales/widgets/sales_filter_sheet.dart';
 
 import '../../helpers/fake_data_source.dart';

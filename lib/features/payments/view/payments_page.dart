@@ -7,8 +7,10 @@ import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/quarry_time.dart';
 import '../../../core/utils/toastification_helper.dart';
+import '../../../core/widgets/app_search_field.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/widgets/paged_list_controller.dart';
+import '../../../core/widgets/paged_list_footer.dart';
 import '../../../core/widgets/slate_app_bar.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_repository.dart';
@@ -300,7 +302,7 @@ class _PaymentsPageState extends State<PaymentsPage> {
           padding: dimensions.insets(left: 16, top: 4, right: 16, bottom: 96),
           itemCount: itemCount,
           itemBuilder: (_, i) {
-            if (i == c.items.length) return _BottomRow(controller: c);
+            if (i == c.items.length) return PagedListFooter(controller: c);
             final payment = c.items[i];
             final startsDay =
                 i == 0 ||
@@ -654,65 +656,6 @@ class _MethodChip extends StatelessWidget {
   }
 }
 
-// ── Bottom row ───────────────────────────────────────────────────────────────
-
-class _BottomRow extends StatelessWidget {
-  const _BottomRow({required this.controller});
-
-  final PagedListController<Payment> controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    if (c.isLoading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
-        child: Center(
-          child: SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      );
-    }
-    if (c.error != null && !c.isLoadingFirst) {
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: (Dimensions.height10)),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              'Could not load more',
-              style: TextStyle(
-                color: context.colors.textSecondary,
-                fontSize: (Dimensions.font16 * 0.8125),
-              ),
-            ),
-            SizedBox(width: (Dimensions.width10)),
-            TextButton(onPressed: c.retry, child: const Text('Retry')),
-          ],
-        ),
-      );
-    }
-    if (!c.hasMore) {
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: (Dimensions.height10)),
-        child: Center(
-          child: Text(
-            '— end of list —',
-            style: TextStyle(
-              color: context.colors.textTertiary,
-              fontSize: (Dimensions.font16 * 0.75),
-            ),
-          ),
-        ),
-      );
-    }
-    return const SizedBox.shrink();
-  }
-}
-
 // ── Active filter chips ──────────────────────────────────────────────────────
 
 class _ActiveFilterRow extends StatelessWidget {
@@ -886,14 +829,10 @@ class _PaymentsFilterSheetState extends State<_PaymentsFilterSheet> {
                 SizedBox(height: (Dimensions.height10 * 1.2)),
 
                 // Search: customer name, phone digits or a note.
-                TextField(
-                  key: const ValueKey('payments-filter-search'),
+                AppSearchField(
+                  fieldKey: const ValueKey('payments-filter-search'),
                   controller: _search,
-                  textInputAction: TextInputAction.search,
-                  decoration: const InputDecoration(
-                    hintText: 'Search customer, note',
-                    prefixIcon: Icon(Icons.search_rounded),
-                  ),
+                  hint: 'Search customer, note',
                   onChanged: (v) =>
                       setState(() => _draft = _draft.copyWith(searchQuery: v)),
                 ),

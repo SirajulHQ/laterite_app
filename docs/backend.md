@@ -142,6 +142,8 @@ regardless of the confirmation setting.
 | `0041_payment_receipt_number.sql`          | backfills immutable payment receipt numbers, adds the server-only yearly counter/insert trigger, and returns receipts in the ledger |
 | `0042_payment_receipt_hardening.sql`       | removes synthetic audit rows from the 0041 backfill and adds the receipt-counter non-negative invariant                             |
 | `0043_customer_credit_limit_and_notes.sql` | optional non-negative `customers.credit_limit` (null = no limit, not enforced) and `customers.notes`, both client-updatable         |
+| `0044_product_category.sql`                | checked `products.category`; DB-nullable for old clients/rows, while the redesigned form requires a category on save                |
+| `0045_product_report_quantity_unit.sql`    | product reports return the frozen unit actually sold, or `mixed`, so unlike quantities are never given one false unit label         |
 
 ### Edge Functions
 
@@ -222,7 +224,7 @@ app cannot read, edit, or burn numbers directly.
 
 | Table             | Mirrors         | Notable columns                                                                                                                                                                                                                                                      |
 | ----------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `products`        | `Product`       | `name`, `unit`, `default_rate`, `active`                                                                                                                                                                                                                             |
+| `products`        | `Product`       | `name`, `unit`, `default_rate`, `active`, optional `category` (0044)                                                                                                                                                                                                 |
 | `customers`       | `Customer`      | `name`, `phone`, `address`, `company`, `gst_number`, `opening_balance`, optional `credit_limit`, `notes` (0043)                                                                                                                                                      |
 | `trucks`          | `Truck`         | `number`, `owner_name`, `driver_name`, `driver_phone`, `truck_type`, `capacity`                                                                                                                                                                                      |
 | `labour`          | `Labour`        | `name`, `phone`, `salary`, `ot_hours`, `ot_rate`                                                                                                                                                                                                                     |

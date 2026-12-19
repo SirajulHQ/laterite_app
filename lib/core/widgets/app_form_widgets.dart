@@ -1,0 +1,166 @@
+import 'package:flutter/material.dart';
+
+import '../apptheme/apptheme.dart';
+import '../utils/dimensions.dart';
+
+/// Standard label above a field on the redesigned business forms.
+class AppFormLabel extends StatelessWidget {
+  const AppFormLabel(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
+    return Padding(
+      padding: EdgeInsets.only(bottom: dimensions.height(6)),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: dimensions.font(12.5),
+          fontWeight: FontWeight.w700,
+          color: context.colors.textPrimary,
+        ),
+      ),
+    );
+  }
+}
+
+/// Standard filled-field decoration used by the redesigned business forms.
+///
+/// Field behavior such as validation, formatters, capitalization and line
+/// count deliberately stays with each feature.
+InputDecoration appFormInputDecoration(
+  BuildContext context, {
+  String? hint,
+  Widget? suffix,
+}) {
+  final dimensions = context.dimensions;
+  final colors = context.colors;
+
+  OutlineInputBorder border(Color color, [double width = 1]) =>
+      OutlineInputBorder(
+        borderRadius: BorderRadius.circular(dimensions.scale(10)),
+        borderSide: BorderSide(color: color, width: width),
+      );
+
+  return InputDecoration(
+    hintText: hint,
+    hintStyle: TextStyle(
+      color: colors.textTertiary,
+      fontSize: dimensions.font(14.5),
+      fontWeight: FontWeight.w400,
+    ),
+    filled: true,
+    fillColor: colors.card,
+    isDense: true,
+    contentPadding: EdgeInsets.symmetric(
+      horizontal: dimensions.width(16),
+      vertical: dimensions.height(14),
+    ),
+    suffixIcon: suffix,
+    border: border(colors.textTertiary),
+    enabledBorder: border(colors.textTertiary),
+    disabledBorder: border(colors.border),
+    focusedBorder: border(AppColors.primary, 1.5),
+    errorBorder: border(AppColors.error),
+    focusedErrorBorder: border(AppColors.error, 1.5),
+  );
+}
+
+/// Amber Save action shown in a [SlateAppBar] on redesigned forms.
+class AppFormSaveAction extends StatelessWidget {
+  const AppFormSaveAction({
+    super.key,
+    this.buttonKey,
+    required this.submitting,
+    required this.onPressed,
+  });
+
+  final Key? buttonKey;
+  final bool submitting;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
+    return Padding(
+      padding: EdgeInsets.only(right: dimensions.width(4)),
+      child: TextButton(
+        key: buttonKey,
+        onPressed: submitting ? null : onPressed,
+        style: TextButton.styleFrom(
+          foregroundColor: AppColors.accent,
+          disabledForegroundColor: AppColors.accent.withValues(alpha: 0.5),
+          textStyle: TextStyle(
+            fontSize: dimensions.font(15),
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        child: const Text('Save'),
+      ),
+    );
+  }
+}
+
+/// Fixed amber submit action at the bottom of a redesigned business form.
+class AppFormSubmitBar extends StatelessWidget {
+  const AppFormSubmitBar({
+    super.key,
+    this.buttonKey,
+    required this.submitting,
+    required this.onPressed,
+    required this.label,
+  });
+
+  final Key? buttonKey;
+  final bool submitting;
+  final VoidCallback onPressed;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
+    final colors = context.colors;
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.background,
+        border: Border(top: BorderSide(color: colors.border)),
+      ),
+      child: SafeArea(
+        minimum: dimensions.insets(left: 16, top: 16, right: 16, bottom: 12),
+        child: SizedBox(
+          height: dimensions.touchHeight(48),
+          child: ElevatedButton(
+            key: buttonKey,
+            onPressed: submitting ? null : onPressed,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.accent,
+              foregroundColor: AppColors.onAccent,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(dimensions.scale(10)),
+              ),
+              textStyle: TextStyle(
+                fontSize: dimensions.font(14.5),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            child: submitting
+                ? SizedBox(
+                    width: dimensions.scale(22),
+                    height: dimensions.scale(22),
+                    child: CircularProgressIndicator(
+                      strokeWidth: dimensions.scale(2.4),
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        AppColors.onAccent,
+                      ),
+                    ),
+                  )
+                : Text(label),
+          ),
+        ),
+      ),
+    );
+  }
+}

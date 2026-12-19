@@ -6,6 +6,7 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
+import '../../../core/widgets/app_form_widgets.dart';
 import '../../../core/widgets/slate_app_bar.dart';
 import '../model/customer.dart';
 import '../widgets/delete_customer_dialog.dart';
@@ -175,22 +176,11 @@ class _CustomerFormPageState extends State<CustomerFormPage>
           title: _isEdit ? 'Edit Customer' : 'Add Customer',
           toolbarHeight: dimensions.touchHeight(56),
           actions: [
-            TextButton(
-              key: const ValueKey('customer-form-save-action'),
-              onPressed: _submitting ? null : _save,
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.accent,
-                disabledForegroundColor: AppColors.accent.withValues(
-                  alpha: 0.5,
-                ),
-                textStyle: TextStyle(
-                  fontSize: dimensions.font(15),
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              child: const Text('Save'),
+            AppFormSaveAction(
+              buttonKey: const ValueKey('customer-form-save-action'),
+              submitting: _submitting,
+              onPressed: _save,
             ),
-            SizedBox(width: dimensions.width(4)),
           ],
         ),
         body: Form(
@@ -203,7 +193,7 @@ class _CustomerFormPageState extends State<CustomerFormPage>
               bottom: 24,
             ),
             children: [
-              _label('Customer / Company name'),
+              AppFormLabel('Customer / Company name'),
               _field(
                 key: const ValueKey('customer-form-name'),
                 controller: _name,
@@ -212,7 +202,7 @@ class _CustomerFormPageState extends State<CustomerFormPage>
                 validator: _validateName,
               ),
               _gap(),
-              _label('Phone number'),
+              AppFormLabel('Phone number'),
               _field(
                 key: const ValueKey('customer-form-phone'),
                 controller: _phone,
@@ -221,7 +211,7 @@ class _CustomerFormPageState extends State<CustomerFormPage>
                 formatters: const [phoneInputFormatter],
               ),
               _gap(),
-              _label('Site / Billing address'),
+              AppFormLabel('Site / Billing address'),
               _field(
                 key: const ValueKey('customer-form-address'),
                 controller: _address,
@@ -237,7 +227,7 @@ class _CustomerFormPageState extends State<CustomerFormPage>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _label('Opening balance (₹)'),
+                        AppFormLabel('Opening balance (₹)'),
                         _field(
                           key: const ValueKey('customer-form-opening'),
                           controller: _opening,
@@ -262,7 +252,7 @@ class _CustomerFormPageState extends State<CustomerFormPage>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _label('Credit limit (₹)'),
+                        AppFormLabel('Credit limit (₹)'),
                         _field(
                           key: const ValueKey('customer-form-credit-limit'),
                           controller: _creditLimit,
@@ -284,7 +274,7 @@ class _CustomerFormPageState extends State<CustomerFormPage>
                 ],
               ),
               _gap(),
-              _label('Notes (optional)'),
+              AppFormLabel('Notes (optional)'),
               _field(
                 key: const ValueKey('customer-form-notes'),
                 controller: _notes,
@@ -316,7 +306,12 @@ class _CustomerFormPageState extends State<CustomerFormPage>
             ],
           ),
         ),
-        bottomNavigationBar: _bottomBar(context),
+        bottomNavigationBar: AppFormSubmitBar(
+          buttonKey: const ValueKey('customer-form-submit'),
+          submitting: _submitting,
+          onPressed: _save,
+          label: _isEdit ? 'Save Changes' : 'Save Customer',
+        ),
       ),
     );
   }
@@ -324,21 +319,6 @@ class _CustomerFormPageState extends State<CustomerFormPage>
   // ── Pieces ──────────────────────────────────────────────────────────────
 
   Widget _gap() => SizedBox(height: context.dimensions.height(16));
-
-  Widget _label(String text) {
-    final dimensions = context.dimensions;
-    return Padding(
-      padding: EdgeInsets.only(bottom: dimensions.height(6)),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: dimensions.font(12.5),
-          fontWeight: FontWeight.w700,
-          color: context.colors.textPrimary,
-        ),
-      ),
-    );
-  }
 
   Widget _field({
     required Key key,
@@ -353,12 +333,6 @@ class _CustomerFormPageState extends State<CustomerFormPage>
   }) {
     final dimensions = context.dimensions;
     final colors = context.colors;
-
-    OutlineInputBorder border(Color color, [double width = 1]) =>
-        OutlineInputBorder(
-          borderRadius: BorderRadius.circular(dimensions.scale(10)),
-          borderSide: BorderSide(color: color, width: width),
-        );
 
     return TextFormField(
       key: key,
@@ -378,72 +352,7 @@ class _CustomerFormPageState extends State<CustomerFormPage>
         fontSize: dimensions.font(emphasis ? 16 : 14.5),
         fontWeight: emphasis ? FontWeight.w700 : FontWeight.w500,
       ),
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: TextStyle(
-          color: colors.textTertiary,
-          fontSize: dimensions.font(14.5),
-          fontWeight: FontWeight.w400,
-        ),
-        filled: true,
-        fillColor: colors.card,
-        isDense: true,
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: dimensions.width(16),
-          vertical: dimensions.height(14),
-        ),
-        border: border(colors.textTertiary),
-        enabledBorder: border(colors.textTertiary),
-        disabledBorder: border(colors.border),
-        focusedBorder: border(AppColors.primary, 1.5),
-        errorBorder: border(AppColors.error),
-        focusedErrorBorder: border(AppColors.error, 1.5),
-      ),
-    );
-  }
-
-  Widget _bottomBar(BuildContext context) {
-    final dimensions = context.dimensions;
-    final colors = context.colors;
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.background,
-        border: Border(top: BorderSide(color: colors.border)),
-      ),
-      child: SafeArea(
-        minimum: dimensions.insets(left: 16, top: 16, right: 16, bottom: 12),
-        child: SizedBox(
-          height: dimensions.touchHeight(48),
-          child: ElevatedButton(
-            key: const ValueKey('customer-form-submit'),
-            onPressed: _submitting ? null : _save,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.accent,
-              foregroundColor: AppColors.onAccent,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(dimensions.scale(10)),
-              ),
-              textStyle: TextStyle(
-                fontSize: dimensions.font(14.5),
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            child: _submitting
-                ? SizedBox(
-                    width: dimensions.scale(22),
-                    height: dimensions.scale(22),
-                    child: CircularProgressIndicator(
-                      strokeWidth: dimensions.scale(2.4),
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        AppColors.onAccent,
-                      ),
-                    ),
-                  )
-                : Text(_isEdit ? 'Save Changes' : 'Save Customer'),
-          ),
-        ),
-      ),
+      decoration: appFormInputDecoration(context, hint: hint),
     );
   }
 }

@@ -661,12 +661,17 @@ class LocalDataSource implements QuarryDataSource {
     final to = _dayKey(range.to);
 
     final byProduct = <String, ProductReportRow>{};
+    final unitsByProduct = <String, Set<String>>{};
     for (final l in loads) {
       final key = _istDayKey(l['loadedAt']);
       if (key == null || key.compareTo(from) < 0 || key.compareTo(to) > 0) {
         continue;
       }
       final pid = l['productId'] as String? ?? '';
+      final unit = l['unit'] as String? ?? '';
+      if (unit.isNotEmpty) {
+        unitsByProduct.putIfAbsent(pid, () => <String>{}).add(unit);
+      }
       final current =
           byProduct[pid] ??
           ProductReportRow(productId: pid, loads: 0, quantity: 0, amount: 0);
@@ -678,12 +683,21 @@ class LocalDataSource implements QuarryDataSource {
       );
     }
 
-    final rows = byProduct.values.toList()
-      ..sort((a, b) {
-        final byAmount = b.amount.compareTo(a.amount);
-        if (byAmount != 0) return byAmount;
-        return a.productId.compareTo(b.productId);
-      });
+    final rows =
+        byProduct.values.map((row) {
+          final units = unitsByProduct[row.productId] ?? const <String>{};
+          return ProductReportRow(
+            productId: row.productId,
+            loads: row.loads,
+            quantity: row.quantity,
+            amount: row.amount,
+            quantityUnit: units.length == 1 ? units.single : 'mixed',
+          );
+        }).toList()..sort((a, b) {
+          final byAmount = b.amount.compareTo(a.amount);
+          if (byAmount != 0) return byAmount;
+          return a.productId.compareTo(b.productId);
+        });
     return ProductReport(rows: List.unmodifiable(rows));
   }
 

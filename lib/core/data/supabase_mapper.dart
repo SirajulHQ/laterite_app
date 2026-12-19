@@ -86,6 +86,7 @@ class SupabaseRowMapper {
     'unit': row['unit'],
     'defaultRate': row['default_rate'],
     'active': row['active'],
+    'category': row['category'],
     'createdAt': _localIso(row['created_at']),
   };
 
@@ -99,6 +100,7 @@ class SupabaseRowMapper {
     'unit': json['unit'],
     'default_rate': json['defaultRate'],
     'active': json['active'],
+    'category': json['category'],
   };
 
   // ── customers ───────────────────────────────────────────────────────────

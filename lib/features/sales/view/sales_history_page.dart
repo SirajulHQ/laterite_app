@@ -8,9 +8,11 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
+import '../../../core/widgets/app_search_field.dart';
 import '../../../core/widgets/app_widgets.dart';
-import '../../../core/widgets/slate_app_bar.dart';
 import '../../../core/widgets/paged_list_controller.dart';
+import '../../../core/widgets/paged_list_footer.dart';
+import '../../../core/widgets/slate_app_bar.dart';
 import '../../../core/enums/enums.dart';
 import '../../auth/controller/auth_scope.dart';
 import '../../auth/model/auth_session.dart';
@@ -20,8 +22,8 @@ import '../../loading/controller/quarry_repository.dart';
 import '../../loading/controller/repository_scope.dart';
 import '../../sales/view/load_form_page.dart';
 import '../model/loads_filters.dart';
+import '../widgets/load_list_tile.dart';
 import '../widgets/sales_filter_sheet.dart';
-import 'load_detail_page.dart';
 
 /// Paginated, server-filtered history of every load / sale.
 class SalesHistoryPage extends StatefulWidget {
@@ -325,35 +327,9 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
       children: [
         Padding(
           padding: dimensions.insets(left: 16, top: 14, right: 16),
-          child: TextField(
+          child: AppSearchField(
             controller: _searchController,
-            decoration: InputDecoration(
-              hintText: 'Search challan, customer, KL plate…',
-              fillColor: context.colors.card,
-              prefixIcon: Icon(
-                Icons.search_rounded,
-                size: dimensions.scale(21),
-              ),
-              contentPadding: EdgeInsets.symmetric(
-                horizontal: dimensions.width(16),
-                vertical: dimensions.height(12),
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadii.full),
-                borderSide: BorderSide(color: context.colors.border),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadii.full),
-                borderSide: BorderSide(color: context.colors.border),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadii.full),
-                borderSide: const BorderSide(
-                  color: AppColors.primary,
-                  width: 1.5,
-                ),
-              ),
-            ),
+            hint: 'Search challan, customer, KL plate…',
             onChanged: _onSearchChanged,
           ),
         ),
@@ -579,7 +555,7 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
           itemCount: itemCount,
           itemBuilder: (context, index) {
             if (index == c.items.length) {
-              return _BottomRow(controller: c);
+              return PagedListFooter(controller: c);
             }
             final load = c.items[index];
             final showHeader =
@@ -726,281 +702,6 @@ class _QuickFilterChip extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-// ── Bottom row ───────────────────────────────────────────────────────────────
-
-class _BottomRow extends StatelessWidget {
-  const _BottomRow({required this.controller});
-
-  final PagedListController<LoadEntry> controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    if (c.isLoading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
-        child: Center(
-          child: SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      );
-    }
-    if (c.error != null && !c.isLoadingFirst) {
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: (Dimensions.height10)),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              'Could not load more',
-              style: TextStyle(
-                color: context.colors.textSecondary,
-                fontSize: (Dimensions.font16 * 0.8125),
-              ),
-            ),
-            SizedBox(width: (Dimensions.width10)),
-            TextButton(onPressed: c.retry, child: const Text('Retry')),
-          ],
-        ),
-      );
-    }
-    if (!c.hasMore) {
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: (Dimensions.height10)),
-        child: Center(
-          child: Text(
-            '— end of list —',
-            style: TextStyle(
-              color: context.colors.textTertiary,
-              fontSize: (Dimensions.font16 * 0.75),
-            ),
-          ),
-        ),
-      );
-    }
-    return const SizedBox.shrink();
-  }
-}
-
-// ── LoadListTile (reusable, used in history and dashboard) ───────────────────
-
-/// Reusable list tile for a load.
-class LoadListTile extends StatelessWidget {
-  const LoadListTile({
-    super.key,
-    required this.load,
-    this.onMutated,
-    this.dashboardStyle = false,
-  });
-
-  final LoadEntry load;
-  final VoidCallback? onMutated;
-  final bool dashboardStyle;
-
-  Future<void> _open(BuildContext context) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => LoadDetailPage(loadId: load.id, initial: load),
-      ),
-    );
-    onMutated?.call();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final repo = RepositoryScope.of(context);
-    final colors = context.colors;
-    final customer = repo.customerById(load.customerId);
-    final truck = repo.truckById(load.truckId);
-    final unit = MeasurementUnit.fromName(load.unit);
-
-    return _buildDashboardTile(
-      context,
-      colors,
-      customer?.name ?? 'Customer',
-      truck?.number ?? 'Truck',
-      unit,
-    );
-  }
-
-  Widget _buildDashboardTile(
-    BuildContext context,
-    AppThemeColors colors,
-    String customerName,
-    String truckNumber,
-    MeasurementUnit unit,
-  ) {
-    final dimensions = context.dimensions;
-    final compact = dashboardStyle;
-    final challan = load.challanNumber.trim();
-    final challanLabel = challan.isEmpty
-        ? ''
-        : challan.startsWith('#')
-        ? challan
-        : '#$challan';
-
-    return Material(
-      color: colors.card,
-      borderRadius: BorderRadius.circular(dimensions.scale(compact ? 8 : 10)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(dimensions.scale(compact ? 8 : 10)),
-        onTap: () => _open(context),
-        child: Container(
-          padding: EdgeInsets.all(dimensions.width(compact ? 12 : 14)),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(
-              dimensions.scale(compact ? 8 : 10),
-            ),
-            border: Border.all(color: colors.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '$truckNumber'
-                      '${challanLabel.isEmpty ? '' : ' · $challanLabel'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: dimensions.font(compact ? 12.5 : 15),
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: dimensions.width(8)),
-                  _DashboardLoadStatusChip(
-                    status: load.paymentStatus,
-                    dense: compact,
-                  ),
-                ],
-              ),
-              SizedBox(height: dimensions.height(4)),
-              Text(
-                customerName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: colors.textSecondary,
-                  fontSize: dimensions.font(compact ? 10.5 : 13),
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.symmetric(
-                  vertical: dimensions.height(compact ? 8 : 10),
-                ),
-                child: Divider(height: 1, color: colors.border),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${load.productName} · ${Fmt.qty(load.quantity)} '
-                      '${_historyQuantityUnit(unit)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: dimensions.font(compact ? 10.5 : 13),
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: dimensions.width(8)),
-                  Text(
-                    Fmt.money(load.totalAmount),
-                    style: TextStyle(
-                      color: load.paymentStatus == PaymentStatus.credit
-                          ? AppColors.error
-                          : colors.textPrimary,
-                      fontSize: dimensions.font(compact ? 12.5 : 14),
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  static String _historyQuantityUnit(MeasurementUnit unit) => switch (unit) {
-    MeasurementUnit.tonnes => 'tons',
-    MeasurementUnit.truckLoad => 'loads',
-    _ => unit.shortLabel,
-  };
-}
-
-class _DashboardLoadStatusChip extends StatelessWidget {
-  const _DashboardLoadStatusChip({required this.status, this.dense = true});
-
-  final PaymentStatus status;
-  final bool dense;
-
-  @override
-  Widget build(BuildContext context) {
-    final dimensions = context.dimensions;
-    final (label, background, foreground, icon) = switch (status) {
-      PaymentStatus.paid => (
-        'Paid',
-        AppColors.successContainer,
-        AppColors.success,
-        Icons.check_circle_outline_rounded,
-      ),
-      PaymentStatus.partial => (
-        'Partial',
-        AppColors.warningContainer,
-        AppColors.warning,
-        Icons.schedule_rounded,
-      ),
-      PaymentStatus.credit => (
-        'Due',
-        AppColors.errorContainer,
-        AppColors.error,
-        Icons.error_outline_rounded,
-      ),
-    };
-
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: dimensions.width(dense ? 8 : 10),
-        vertical: dimensions.height(dense ? 3 : 5),
-      ),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(AppRadii.full),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            icon,
-            size: dimensions.scale(dense ? 11 : 13),
-            color: foreground,
-          ),
-          SizedBox(width: dimensions.width(dense ? 3 : 4)),
-          Text(
-            label,
-            style: TextStyle(
-              color: foreground,
-              fontSize: dimensions.font(dense ? 9.5 : 11.5),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
       ),
     );
   }

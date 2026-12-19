@@ -153,7 +153,7 @@ List<ExportStep> _exportSteps(QuarryRepository repo) => [
 ];
 
 String _productsCsv(QuarryRepository repo) => toCsv(
-  ['id', 'name', 'unit', 'default_rate', 'active', 'created_at'],
+  ['id', 'name', 'unit', 'default_rate', 'active', 'category', 'created_at'],
   [
     for (final p in repo.products)
       [
@@ -162,6 +162,7 @@ String _productsCsv(QuarryRepository repo) => toCsv(
         p.unit.name,
         p.defaultRate,
         p.active,
+        p.category?.name ?? '',
         p.createdAt.toIso8601String(),
       ],
   ],

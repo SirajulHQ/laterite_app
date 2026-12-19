@@ -8,6 +8,7 @@ import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/quarry_time.dart';
 import '../../../core/utils/toastification_helper.dart';
+import '../../../core/widgets/app_form_widgets.dart';
 import '../../../core/widgets/slate_app_bar.dart';
 import '../../auth/model/permissions.dart';
 import '../../customers/model/customer.dart';
@@ -337,22 +338,11 @@ class _PaymentFormPageState extends State<PaymentFormPage>
           title: 'Record Payment',
           toolbarHeight: dimensions.touchHeight(56),
           actions: [
-            TextButton(
-              key: const ValueKey('payment-form-save-action'),
-              onPressed: _submitting ? null : _save,
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.accent,
-                disabledForegroundColor: AppColors.accent.withValues(
-                  alpha: 0.5,
-                ),
-                textStyle: TextStyle(
-                  fontSize: dimensions.font(15),
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              child: const Text('Save'),
+            AppFormSaveAction(
+              buttonKey: const ValueKey('payment-form-save-action'),
+              submitting: _submitting,
+              onPressed: _save,
             ),
-            SizedBox(width: dimensions.width(4)),
           ],
         ),
         body: Form(
@@ -365,17 +355,17 @@ class _PaymentFormPageState extends State<PaymentFormPage>
               bottom: 24,
             ),
             children: [
-              _label('Customer'),
+              AppFormLabel('Customer'),
               _customerField(context, customers),
               if (_customerId != null) ...[
                 SizedBox(height: dimensions.height(8)),
                 _dueBanner(context),
                 _gap(),
-                _label('Apply payment to'),
+                AppFormLabel('Apply payment to'),
                 _targetField(context),
               ],
               _gap(),
-              _label('Amount received (₹)'),
+              AppFormLabel('Amount received (₹)'),
               _field(
                 key: const ValueKey('payment-form-amount'),
                 controller: _amount,
@@ -395,7 +385,7 @@ class _PaymentFormPageState extends State<PaymentFormPage>
                 validator: _validateAmountForTarget,
               ),
               _gap(),
-              _label('Payment mode'),
+              AppFormLabel('Payment mode'),
               _methodSelector(context),
               _gap(),
               Row(
@@ -404,7 +394,7 @@ class _PaymentFormPageState extends State<PaymentFormPage>
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [_label('Date'), _dateField(context)],
+                      children: [AppFormLabel('Date'), _dateField(context)],
                     ),
                   ),
                   SizedBox(width: dimensions.width(12)),
@@ -412,7 +402,7 @@ class _PaymentFormPageState extends State<PaymentFormPage>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _label('Reference no.'),
+                        AppFormLabel('Reference no.'),
                         _field(
                           key: const ValueKey('payment-form-reference'),
                           controller: _reference,
@@ -425,7 +415,7 @@ class _PaymentFormPageState extends State<PaymentFormPage>
                 ],
               ),
               _gap(),
-              _label('Notes (optional)'),
+              AppFormLabel('Notes (optional)'),
               _field(
                 key: const ValueKey('payment-form-notes'),
                 controller: _notes,
@@ -436,7 +426,12 @@ class _PaymentFormPageState extends State<PaymentFormPage>
             ],
           ),
         ),
-        bottomNavigationBar: _bottomBar(context),
+        bottomNavigationBar: AppFormSubmitBar(
+          buttonKey: const ValueKey('payment-form-submit'),
+          submitting: _submitting,
+          onPressed: _save,
+          label: 'Save Payment',
+        ),
       ),
     );
   }
@@ -444,54 +439,6 @@ class _PaymentFormPageState extends State<PaymentFormPage>
   // ── Pieces ──────────────────────────────────────────────────────────────
 
   Widget _gap() => SizedBox(height: context.dimensions.height(16));
-
-  Widget _label(String text) {
-    final dimensions = context.dimensions;
-    return Padding(
-      padding: EdgeInsets.only(bottom: dimensions.height(6)),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: dimensions.font(12.5),
-          fontWeight: FontWeight.w700,
-          color: context.colors.textPrimary,
-        ),
-      ),
-    );
-  }
-
-  OutlineInputBorder _border(Color color, [double width = 1]) =>
-      OutlineInputBorder(
-        borderRadius: BorderRadius.circular(context.dimensions.scale(10)),
-        borderSide: BorderSide(color: color, width: width),
-      );
-
-  InputDecoration _decoration({String? hint, Widget? suffix}) {
-    final dimensions = context.dimensions;
-    final colors = context.colors;
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: TextStyle(
-        color: colors.textTertiary,
-        fontSize: dimensions.font(14.5),
-        fontWeight: FontWeight.w400,
-      ),
-      filled: true,
-      fillColor: colors.card,
-      isDense: true,
-      contentPadding: EdgeInsets.symmetric(
-        horizontal: dimensions.width(16),
-        vertical: dimensions.height(14),
-      ),
-      suffixIcon: suffix,
-      border: _border(colors.textTertiary),
-      enabledBorder: _border(colors.textTertiary),
-      disabledBorder: _border(colors.border),
-      focusedBorder: _border(AppColors.primary, 1.5),
-      errorBorder: _border(AppColors.error),
-      focusedErrorBorder: _border(AppColors.error, 1.5),
-    );
-  }
 
   Widget _field({
     required Key key,
@@ -528,7 +475,7 @@ class _PaymentFormPageState extends State<PaymentFormPage>
             fontSize: dimensions.font(14.5),
             fontWeight: FontWeight.w500,
           ),
-      decoration: _decoration(hint: hint),
+      decoration: appFormInputDecoration(context, hint: hint),
     );
   }
 
@@ -554,7 +501,8 @@ class _PaymentFormPageState extends State<PaymentFormPage>
         fontSize: dimensions.font(14.5),
         fontWeight: FontWeight.w500,
       ),
-      decoration: _decoration(
+      decoration: appFormInputDecoration(
+        context,
         hint: customers.isEmpty ? 'Add a customer first' : 'Choose a customer',
       ),
       items: [
@@ -699,7 +647,8 @@ class _PaymentFormPageState extends State<PaymentFormPage>
           onTap: _submitting || _customerLocked ? null : _pickTarget,
           child: InputDecorator(
             decoration:
-                _decoration(
+                appFormInputDecoration(
+                  context,
                   suffix: _targetLoading
                       ? Padding(
                           padding: EdgeInsets.all(dimensions.scale(14)),
@@ -830,7 +779,7 @@ class _PaymentFormPageState extends State<PaymentFormPage>
       borderRadius: BorderRadius.circular(dimensions.scale(10)),
       onTap: _submitting ? null : _pickDate,
       child: InputDecorator(
-        decoration: _decoration(),
+        decoration: appFormInputDecoration(context),
         child: Text(
           Fmt.date(_paidDay),
           maxLines: 1,
@@ -839,51 +788,6 @@ class _PaymentFormPageState extends State<PaymentFormPage>
             color: colors.textPrimary,
             fontSize: dimensions.font(14.5),
             fontWeight: FontWeight.w500,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _bottomBar(BuildContext context) {
-    final dimensions = context.dimensions;
-    final colors = context.colors;
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.background,
-        border: Border(top: BorderSide(color: colors.border)),
-      ),
-      child: SafeArea(
-        minimum: dimensions.insets(left: 16, top: 16, right: 16, bottom: 12),
-        child: SizedBox(
-          height: dimensions.touchHeight(48),
-          child: ElevatedButton(
-            key: const ValueKey('payment-form-submit'),
-            onPressed: _submitting ? null : _save,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.accent,
-              foregroundColor: AppColors.onAccent,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(dimensions.scale(10)),
-              ),
-              textStyle: TextStyle(
-                fontSize: dimensions.font(14.5),
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            child: _submitting
-                ? SizedBox(
-                    width: dimensions.scale(22),
-                    height: dimensions.scale(22),
-                    child: CircularProgressIndicator(
-                      strokeWidth: dimensions.scale(2.4),
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        AppColors.onAccent,
-                      ),
-                    ),
-                  )
-                : const Text('Save Payment'),
           ),
         ),
       ),

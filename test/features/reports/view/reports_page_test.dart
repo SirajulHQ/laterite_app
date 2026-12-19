@@ -82,6 +82,7 @@ void main() {
     required String productId,
     required double total,
     required DateTime at,
+    String unit = 'truckLoad',
   }) => repo.createLoad(
     customerId: 'c1',
     truckId: 't1',
@@ -89,7 +90,7 @@ void main() {
     driverName: '',
     driverPhone: '',
     quantity: 1,
-    unit: 'truckLoad',
+    unit: unit,
     rate: total,
     totalAmount: total,
     paymentStatus: PaymentStatus.credit,
@@ -265,6 +266,25 @@ void main() {
 
       expect(find.text('Laterite'), findsOneWidget);
       expect(find.text('Removed product'), findsOneWidget);
+    });
+
+    testWidgets('mixed product units show one truthful subtitle', (
+      tester,
+    ) async {
+      final (repo, _) = await build();
+      await addProduct(repo, 'p1', 'Laterite');
+      await addLoad(repo, productId: 'p1', total: 1000, at: clockNow());
+      await addLoad(
+        repo,
+        productId: 'p1',
+        total: 500,
+        at: clockNow(),
+        unit: 'tonnes',
+      );
+      await pump(tester, repo);
+
+      expect(find.text('2 loads · mixed units'), findsOneWidget);
+      expect(find.text('2 loads · 2 loads · mixed units'), findsNothing);
     });
 
     testWidgets('an all-zero range is the empty state', (tester) async {

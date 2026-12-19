@@ -7,6 +7,7 @@ import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/app_search_field.dart';
 import '../../../core/widgets/slate_app_bar.dart';
 import '../model/customer.dart';
 import '../../auth/model/permissions.dart';
@@ -215,8 +216,9 @@ class _CustomersPageState extends State<CustomersPage> {
               ),
               child: Column(
                 children: [
-                  _SearchPill(
+                  AppSearchField(
                     controller: _search,
+                    hint: 'Search name or phone...',
                     onChanged: (v) => setState(() => _query = v),
                   ),
                   SizedBox(height: d.height(12)),
@@ -320,75 +322,6 @@ class _CustomersPageState extends State<CustomersPage> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// The rounded white search field in the reference.
-class _SearchPill extends StatelessWidget {
-  const _SearchPill({required this.controller, required this.onChanged});
-
-  final TextEditingController controller;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final d = context.dimensions;
-    final colors = context.colors;
-    return ValueListenableBuilder<TextEditingValue>(
-      valueListenable: controller,
-      builder: (context, value, _) => Container(
-        decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: BorderRadius.circular(AppRadii.full),
-          border: Border.all(color: colors.border),
-        ),
-        padding: EdgeInsets.symmetric(horizontal: d.width(14)),
-        child: Row(
-          children: [
-            Icon(
-              Icons.search_rounded,
-              size: d.scale(20),
-              color: colors.textTertiary,
-            ),
-            SizedBox(width: d.width(8)),
-            Expanded(
-              child: TextField(
-                controller: controller,
-                onChanged: onChanged,
-                textInputAction: TextInputAction.search,
-                style: TextStyle(
-                  fontSize: d.font(14),
-                  color: colors.textPrimary,
-                ),
-                decoration: InputDecoration(
-                  isCollapsed: true,
-                  border: InputBorder.none,
-                  hintText: 'Search name or phone...',
-                  hintStyle: TextStyle(
-                    color: colors.textTertiary,
-                    fontSize: d.font(14),
-                  ),
-                  contentPadding: EdgeInsets.symmetric(vertical: d.height(13)),
-                ),
-              ),
-            ),
-            if (value.text.isNotEmpty)
-              GestureDetector(
-                key: const ValueKey('list-search-clear'),
-                onTap: () {
-                  controller.clear();
-                  onChanged('');
-                },
-                child: Icon(
-                  Icons.close_rounded,
-                  size: d.scale(18),
-                  color: colors.textTertiary,
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }
