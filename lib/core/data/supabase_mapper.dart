@@ -48,14 +48,24 @@ class SupabaseRowMapper {
 
   // ── Day windows for date-range filters ──────────────────────────────────
 
+  /// Converts a quarry-calendar day to its UTC boundary. Laterite quarries use
+  /// IST (UTC+05:30), regardless of the phone or test machine timezone.
+  static DateTime _quarryDayStartUtc(DateTime day) => DateTime.utc(
+    day.year,
+    day.month,
+    day.day,
+  ).subtract(const Duration(hours: 5, minutes: 30));
+
   static String? dayStartUtcIso(DateTime? day) {
     if (day == null) return null;
-    return DateTime(day.year, day.month, day.day).toUtc().toIso8601String();
+    return _quarryDayStartUtc(day).toIso8601String();
   }
 
   static String? dayEndExclusiveUtcIso(DateTime? day) {
     if (day == null) return null;
-    return DateTime(day.year, day.month, day.day + 1).toUtc().toIso8601String();
+    return _quarryDayStartUtc(
+      DateTime(day.year, day.month, day.day + 1),
+    ).toIso8601String();
   }
 
   static bool rowsEqual(

@@ -76,6 +76,7 @@ class Fmt {
   static final DateFormat _dayLabel = DateFormat('EEE, dd MMM');
   static final DateFormat _shortDay = DateFormat('dd/MM');
   static final DateFormat _dayMonth = DateFormat('dd MMM');
+  static final DateFormat _monthYear = DateFormat('MMMM yyyy');
   static final DateFormat _istDateTime = DateFormat('dd MMM yyyy, hh:mm a');
 
   /// ₹1,86,800 — whole rupees.
@@ -100,6 +101,9 @@ class Fmt {
 
   /// 16 Dec — compact day + month, for dense tables like the customer ledger.
   static String dayMonth(DateTime d) => _dayMonth.format(d);
+
+  /// December 2026 — a calendar's month heading.
+  static String monthYear(DateTime d) => _monthYear.format(d);
 
   /// Formats [instant] in IST (+05:30) regardless of device timezone.
   static String istDateTime(DateTime instant) {

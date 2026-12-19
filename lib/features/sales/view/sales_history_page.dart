@@ -13,12 +13,14 @@ import '../../../core/widgets/slate_app_bar.dart';
 import '../../../core/widgets/paged_list_controller.dart';
 import '../../../core/enums/enums.dart';
 import '../../auth/controller/auth_scope.dart';
+import '../../auth/model/auth_session.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/model/load_entry.dart';
 import '../../loading/controller/quarry_repository.dart';
 import '../../loading/controller/repository_scope.dart';
 import '../../sales/view/load_form_page.dart';
 import '../model/loads_filters.dart';
+import '../widgets/sales_filter_sheet.dart';
 import 'load_detail_page.dart';
 
 /// Paginated, server-filtered history of every load / sale.
@@ -70,12 +72,13 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
     return PagedListController<LoadEntry>(
       idOf: (l) => l.id,
       fetch: ({required int offset, required int limit}) async {
-        final resolved = _resolvedFilters(repo);
+        final resolved = _resolve(repo, _filters);
         return repo.fetchLoadsPage(
           offset: offset,
           limit: limit,
           customerId: resolved.customerId,
           productId: resolved.productId,
+          truckId: resolved.truckId,
           paymentStatus: _filters.paymentStatus?.name,
           dateFrom: _filters.dateRange?.start,
           dateTo: _filters.dateRange?.end,
@@ -85,11 +88,19 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
     );
   }
 
-  ({String? customerId, String? productId, String? searchQuery})
-  _resolvedFilters(QuarryRepository repo) {
-    String? customerId = _filters.customerId;
-    String? productId = _filters.productId;
-    final queryText = _filters.searchQuery.trim();
+  /// Turns [filters] into the server query: a search that matches exactly one
+  /// customer or product becomes that id, as the list and the totals expect.
+  static ({
+    String? customerId,
+    String? productId,
+    String? truckId,
+    String? searchQuery,
+  })
+  _resolve(QuarryRepository repo, LoadsFilters filters) {
+    String? customerId = filters.customerId;
+    String? productId = filters.productId;
+    String? truckId;
+    final queryText = filters.searchQuery.trim();
     String? searchQuery = queryText.isEmpty ? null : queryText;
 
     if (searchQuery != null && customerId == null) {
@@ -116,21 +127,63 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
         searchQuery = null;
       }
     }
+    if (searchQuery != null) {
+      final query = searchQuery.toLowerCase();
+      final matches = repo.trucks
+          .where((truck) => truck.number.toLowerCase().contains(query))
+          .toList();
+      if (matches.length == 1) {
+        truckId = matches.first.id;
+        searchQuery = null;
+      }
+    }
     return (
       customerId: customerId,
       productId: productId,
+      truckId: truckId,
       searchQuery: searchQuery,
     );
+  }
+
+  /// How many loads [filters] would show, from the server's exact summary.
+  /// Feeds the filter sheet's "Apply Filters (N)".
+  static Future<int?> _countMatching(
+    QuarryRepository repo,
+    LoadsFilters filters,
+  ) async {
+    final resolved = _resolve(repo, filters);
+    final summary = await repo.fetchLoadsSummary(
+      customerId: resolved.customerId,
+      productId: resolved.productId,
+      truckId: resolved.truckId,
+      paymentStatus: filters.paymentStatus?.name,
+      dateFrom: filters.dateRange?.start,
+      dateTo: filters.dateRange?.end,
+      searchQuery: resolved.searchQuery,
+    );
+    return (summary['total_count'] as num?)?.toInt();
+  }
+
+  /// "Name · Address" for the signed-in quarry, or null without a name.
+  static String? _quarryLabel(AuthSession? session) {
+    final name = session?.quarryName?.trim() ?? '';
+    if (name.isEmpty) return null;
+    final address = session!.quarryAddress.trim().replaceAll(
+      RegExp(r'\s*\n\s*'),
+      ', ',
+    );
+    return address.isEmpty ? name : '$name · $address';
   }
 
   Future<Object?> _loadSummary({bool keepOnError = false}) async {
     final seq = ++_summarySeq;
     final repo = RepositoryScope.read(context);
-    final resolved = _resolvedFilters(repo);
+    final resolved = _resolve(repo, _filters);
     try {
       final summary = await repo.fetchLoadsSummary(
         customerId: resolved.customerId,
         productId: resolved.productId,
+        truckId: resolved.truckId,
         paymentStatus: _filters.paymentStatus?.name,
         dateFrom: _filters.dateRange?.start,
         dateTo: _filters.dateRange?.end,
@@ -223,15 +276,13 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
     final dimensions = context.dimensions;
     final repo = RepositoryScope.of(context);
     final canWrite = Permissions.of(context).canWrite;
-    final quarryName = AuthScope.of(context).session?.quarryName?.trim();
+    final quarryLabel = _quarryLabel(AuthScope.of(context).session);
 
     return Scaffold(
       backgroundColor: context.colors.background,
       appBar: SlateAppBar(
         title: 'Sales History',
-        subtitle: quarryName == null || quarryName.isEmpty
-            ? 'All quarry loads'
-            : quarryName,
+        subtitle: quarryLabel ?? 'All quarry loads',
         toolbarHeight: dimensions.height(66, minScale: 0.9),
         titleSpacing: dimensions.width(16),
         actions: [
@@ -240,10 +291,7 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
             icon: Badge(
               isLabelVisible: !_filters.isEmpty,
               backgroundColor: AppColors.accent,
-              child: Icon(
-                Icons.filter_list_outlined,
-                size: dimensions.scale(23),
-              ),
+              child: Icon(Icons.tune_rounded, size: dimensions.scale(23)),
             ),
             onPressed: () => _openFilterSheet(context, repo),
           ),
@@ -326,7 +374,7 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
     final dimensions = context.dimensions;
     final dateLabel = _filters.dateRange == null
         ? 'All Dates'
-        : _compactRange(_filters.dateRange!);
+        : LoadsDateRanges.compactLabel(_filters.dateRange!);
     return SizedBox(
       height: dimensions.touchHeight(44),
       child: SingleChildScrollView(
@@ -343,7 +391,7 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
             ),
             SizedBox(width: dimensions.width(8)),
             _QuickFilterChip(
-              label: 'Any Status',
+              label: 'All Status',
               selected: _filters.paymentStatus == null,
               onTap: () => _applyFilters(_filters.copyWith(clearStatus: true)),
             ),
@@ -599,46 +647,33 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
   static bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
-  static String _compactRange(DateTimeRange range) {
-    String day(DateTime value) => value.day.toString().padLeft(2, '0');
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    if (range.start.month == range.end.month &&
-        range.start.year == range.end.year) {
-      return '${day(range.start)}–${day(range.end)} '
-          '${months[range.start.month - 1]}';
-    }
-    return '${day(range.start)} ${months[range.start.month - 1]}–'
-        '${day(range.end)} ${months[range.end.month - 1]}';
-  }
-
   Future<void> _openFilterSheet(
     BuildContext context,
     QuarryRepository repo,
   ) async {
-    final result = await showModalBottomSheet<LoadsFilters>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _LoadsFilterSheet(current: _filters, repository: repo),
+    // The visible search may still be inside its 300 ms debounce. Freeze that
+    // value into the sheet draft and cancel the timer so Apply/Reset cannot
+    // overwrite it with an older query.
+    _searchDebounce?.cancel();
+    final visibleSearch = _searchController.text;
+    final current = _filters.copyWith(searchQuery: visibleSearch);
+    final result = await showSalesFilterSheet(
+      context,
+      current: current,
+      products: repo.products,
+      quarryLabel: _quarryLabel(AuthScope.read(context).session),
+      countMatching: (filters) => _countMatching(repo, filters),
     );
-    if (result != null) {
-      if (result.searchQuery.isEmpty && _filters.searchQuery.isNotEmpty) {
-        _searchController.clear();
-      }
-      _applyFilters(result);
+    if (!mounted) return;
+    if (result == null) {
+      // Closing the sheet still flushes any search text that was pending when
+      // it opened; it does not discard what the user typed on the page.
+      _applyFilters(_filters.copyWith(searchQuery: visibleSearch));
+      return;
     }
+    // Search lives in the page field, outside this sheet; every sheet action
+    // preserves it. Apply only commits date/status/product controls.
+    _applyFilters(result.copyWith(searchQuery: visibleSearch));
   }
 }
 
@@ -752,244 +787,6 @@ class _BottomRow extends StatelessWidget {
       );
     }
     return const SizedBox.shrink();
-  }
-}
-
-// ── Filter bottom sheet ──────────────────────────────────────────────────────
-
-class _LoadsFilterSheet extends StatefulWidget {
-  const _LoadsFilterSheet({required this.current, required this.repository});
-
-  final LoadsFilters current;
-
-  /// Typed explicitly so dropdown builders preserve String? item types.
-  final QuarryRepository repository;
-
-  @override
-  State<_LoadsFilterSheet> createState() => _LoadsFilterSheetState();
-}
-
-class _LoadsFilterSheetState extends State<_LoadsFilterSheet> {
-  late LoadsFilters _draft;
-
-  @override
-  void initState() {
-    super.initState();
-    _draft = widget.current;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final repo = widget.repository;
-    final colors = context.colors;
-
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          (Dimensions.width10 * 1.6),
-          (Dimensions.height10 * 1.6),
-          (Dimensions.width10 * 1.6),
-          (Dimensions.height10 * 1.6),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header
-            Row(
-              children: [
-                Text(
-                  'Filters',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: (Dimensions.font16 * 1.0625),
-                    color: colors.textPrimary,
-                  ),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () =>
-                      setState(() => _draft = const LoadsFilters()),
-                  child: const Text('Clear all'),
-                ),
-              ],
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.2)),
-
-            // Date range.
-            _sectionLabel(context, 'Date range'),
-            SizedBox(height: (Dimensions.height10 * 0.6)),
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => _pickDateRange(context),
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: (Dimensions.width10 * 1.4),
-                  vertical: (Dimensions.height10 * 1.0),
-                ),
-                decoration: BoxDecoration(
-                  border: Border.all(color: colors.border),
-                  borderRadius: BorderRadius.circular(10),
-                  color: colors.card,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.event_outlined,
-                      color: colors.textSecondary,
-                      size: 18,
-                    ),
-                    SizedBox(width: (Dimensions.width10 * 0.8)),
-                    Expanded(
-                      child: Text(
-                        _draft.dateRange == null
-                            ? 'Any date'
-                            : '${Fmt.date(_draft.dateRange!.start)} – ${Fmt.date(_draft.dateRange!.end)}',
-                        style: TextStyle(
-                          color: _draft.dateRange == null
-                              ? colors.textTertiary
-                              : colors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    if (_draft.dateRange != null)
-                      GestureDetector(
-                        onTap: () => setState(
-                          () => _draft = _draft.copyWith(clearDateRange: true),
-                        ),
-                        child: Icon(
-                          Icons.close,
-                          size: 16,
-                          color: colors.textTertiary,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-
-            // Customer.
-            _sectionLabel(context, 'Customer'),
-            SizedBox(height: (Dimensions.height10 * 0.6)),
-            DropdownButtonFormField<String?>(
-              initialValue: _draft.customerId,
-              decoration: const InputDecoration(hintText: 'Any customer'),
-              items: [
-                const DropdownMenuItem(
-                  value: null,
-                  child: Text('Any customer'),
-                ),
-                ...repo.customers.map<DropdownMenuItem<String?>>(
-                  (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
-                ),
-              ],
-              onChanged: (v) => setState(
-                () => _draft = _draft.copyWith(
-                  customerId: v,
-                  clearCustomer: v == null,
-                ),
-              ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-
-            // Product.
-            _sectionLabel(context, 'Product'),
-            SizedBox(height: (Dimensions.height10 * 0.6)),
-            DropdownButtonFormField<String?>(
-              initialValue: _draft.productId,
-              decoration: const InputDecoration(hintText: 'Any product'),
-              items: [
-                const DropdownMenuItem(value: null, child: Text('Any product')),
-                ...repo.products.map<DropdownMenuItem<String?>>(
-                  (p) => DropdownMenuItem(value: p.id, child: Text(p.name)),
-                ),
-              ],
-              onChanged: (v) => setState(
-                () => _draft = _draft.copyWith(
-                  productId: v,
-                  clearProduct: v == null,
-                ),
-              ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-
-            // Payment status chips.
-            _sectionLabel(context, 'Payment status'),
-            SizedBox(height: (Dimensions.height10 * 0.6)),
-            Wrap(
-              spacing: (Dimensions.width10 * 0.8),
-              children: [
-                FilterChip(
-                  label: const Text('Any'),
-                  selected: _draft.paymentStatus == null,
-                  onSelected: (_) => setState(
-                    () => _draft = _draft.copyWith(clearStatus: true),
-                  ),
-                ),
-                ...PaymentStatus.values.map(
-                  (s) => FilterChip(
-                    label: Text(s.label),
-                    selected: _draft.paymentStatus == s,
-                    onSelected: (v) => setState(
-                      () => _draft = _draft.copyWith(
-                        paymentStatus: v ? s : null,
-                        clearStatus: !v,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: (Dimensions.height10 * 2.0)),
-
-            // Apply button.
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => Navigator.pop(context, _draft),
-                child: const Text('Apply'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _sectionLabel(BuildContext context, String label) => Text(
-    label,
-    style: TextStyle(
-      fontWeight: FontWeight.w600,
-      fontSize: (Dimensions.font16 * 0.8125),
-      color: context.colors.textSecondary,
-    ),
-  );
-
-  Future<void> _pickDateRange(BuildContext context) async {
-    final now = DateTime.now();
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2020),
-      lastDate: now.add(const Duration(days: 1)),
-      initialDateRange:
-          _draft.dateRange ??
-          DateTimeRange(start: now.subtract(const Duration(days: 7)), end: now),
-    );
-    if (picked != null) {
-      setState(
-        () => _draft = _draft.copyWith(
-          dateRange: DateTimeRange(
-            start: DateTime(
-              picked.start.year,
-              picked.start.month,
-              picked.start.day,
-            ),
-            end: DateTime(picked.end.year, picked.end.month, picked.end.day),
-          ),
-        ),
-      );
-    }
   }
 }
 

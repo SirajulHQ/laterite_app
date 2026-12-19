@@ -196,9 +196,9 @@ void main() {
 
   // ── Day window helpers ──────────────────────────────────────────────────
   group('SupabaseRowMapper day windows', () {
-    test('a 23:50 row falls inside its own day window and no other', () {
+    test('a 23:50 IST row falls inside its own day window only', () {
       final day = DateTime(2026, 3, 5);
-      final instant = DateTime(2026, 3, 5, 23, 50).toUtc();
+      final instant = DateTime.utc(2026, 3, 5, 18, 20); // 23:50 IST
 
       final start = DateTime.parse(SupabaseRowMapper.dayStartUtcIso(day)!);
       final endExclusive = DateTime.parse(
@@ -232,11 +232,11 @@ void main() {
       );
     });
 
-    test('the window starts at local midnight of the given day', () {
+    test('the window starts at midnight IST, independent of device zone', () {
       final start = DateTime.parse(
         SupabaseRowMapper.dayStartUtcIso(DateTime(2026, 3, 5))!,
-      ).toLocal();
-      expect(start, DateTime(2026, 3, 5));
+      );
+      expect(start, DateTime.utc(2026, 3, 4, 18, 30));
     });
 
     test('a stray time component does not move the boundary', () {
@@ -250,11 +250,11 @@ void main() {
       );
     });
 
-    test('a month boundary rolls over correctly', () {
+    test('a month boundary rolls over correctly in IST', () {
       final end = DateTime.parse(
         SupabaseRowMapper.dayEndExclusiveUtcIso(DateTime(2026, 3, 31))!,
-      ).toLocal();
-      expect(end, DateTime(2026, 4, 1));
+      );
+      expect(end, DateTime.utc(2026, 3, 31, 18, 30));
     });
 
     test('no date means no filter on that side', () {
