@@ -9066,6 +9066,161 @@ async function testDailyReportRange() {
   );
 }
 
+// ── 29. Customer credit limit and notes (0043) ──────────────────────────────
+// The customer form sends credit_limit and notes on insert and update, through
+// the same row shapes as SupabaseRowMapper.customerInsertRow / UpdateRow.
+
+async function testCustomerCreditLimitAndNotes() {
+  group("0043: customer credit limit and notes, through the API");
+
+  const QA = fx.quarries.a.id;
+  const aToken = fx.tokens.aSuper;
+  const bToken = fx.tokens.bSuper;
+  const readerToken = fx.tokens.aReader;
+
+  /** The insert body the app sends. */
+  const insertBody = (name, extra = {}) => ({
+    id: randomUUID(),
+    quarry_id: QA,
+    name: `${TAG} 0043 ${name}`,
+    phone: "",
+    address: "",
+    company: "",
+    gst_number: "",
+    opening_balance: 0,
+    credit_limit: null,
+    notes: "",
+    ...extra,
+  });
+
+  async function insert(body, token = aToken) {
+    return rest("/customers", {
+      token,
+      method: "POST",
+      prefer: "return=representation",
+      body,
+    });
+  }
+
+  async function patch(id, body, token = aToken) {
+    return rest(`/customers?id=eq.${id}`, {
+      token,
+      method: "PATCH",
+      prefer: "return=representation",
+      body,
+    });
+  }
+
+  async function stored(id) {
+    const res = await rest(
+      `/customers?id=eq.${id}&select=credit_limit,notes`,
+      { token: aToken },
+    );
+    eq(res.status, 200, `customer read failed: ${res.raw}`);
+    const row = res.body?.[0];
+    return {
+      credit_limit: row?.credit_limit == null ? null : Number(row.credit_limit),
+      notes: row?.notes,
+    };
+  }
+
+  await t("a customer saved with a limit and notes stores both", async () => {
+    const body = insertBody("With limit", {
+      credit_limit: 50000,
+      notes: "30 days credit",
+    });
+    const res = await insert(body);
+    assert(res.status < 300, `insert failed: ${res.status} ${res.raw}`);
+    eq(
+      await stored(body.id),
+      { credit_limit: 50000, notes: "30 days credit" },
+      "both stored",
+    );
+  });
+
+  await t("a customer saved without them has no limit and empty notes", async () => {
+    const id = randomUUID();
+    const res = await insert({
+      id,
+      quarry_id: QA,
+      name: `${TAG} 0043 Old build`,
+      opening_balance: 0,
+    });
+    assert(res.status < 300, `insert failed: ${res.status} ${res.raw}`);
+    eq(await stored(id), { credit_limit: null, notes: "" }, "the defaults");
+  });
+
+  await t("an edit can set, change and clear the limit and the notes", async () => {
+    const body = insertBody("Edited");
+    assert((await insert(body)).status < 300, "seed insert");
+
+    let res = await patch(body.id, { credit_limit: 80000, notes: "Net 15" });
+    eq(res.status, 200, `set failed: ${res.raw}`);
+    eq(await stored(body.id), { credit_limit: 80000, notes: "Net 15" }, "set");
+
+    res = await patch(body.id, { credit_limit: null, notes: "" });
+    eq(res.status, 200, `clear failed: ${res.raw}`);
+    eq(await stored(body.id), { credit_limit: null, notes: "" }, "cleared");
+  });
+
+  await t("a zero limit is allowed; a negative one is refused", async () => {
+    const body = insertBody("Limits");
+    assert((await insert(body)).status < 300, "seed insert");
+
+    eq((await patch(body.id, { credit_limit: 0 })).status, 200, "zero allowed");
+    const res = await patch(body.id, { credit_limit: -1 });
+    assert(res.status >= 400, `negative should fail: ${res.status} ${res.raw}`);
+    eq(res.body?.code, "23514", "a check violation");
+    eq((await stored(body.id)).credit_limit, 0, "unchanged");
+
+    const bad = await insert(insertBody("Negative", { credit_limit: -5 }));
+    assert(bad.status >= 400, `negative insert should fail: ${bad.raw}`);
+  });
+
+  await t("notes over 1000 characters are refused", async () => {
+    const body = insertBody("Long notes");
+    assert((await insert(body)).status < 300, "seed insert");
+    const res = await patch(body.id, { notes: "x".repeat(1001) });
+    assert(res.status >= 400, `long notes should fail: ${res.raw}`);
+    eq((await stored(body.id)).notes, "", "unchanged");
+  });
+
+  await t("a reader and another quarry cannot change them", async () => {
+    const body = insertBody("Guarded", { credit_limit: 1000, notes: "keep" });
+    assert((await insert(body)).status < 300, "seed insert");
+
+    const byReader = await patch(
+      body.id,
+      { credit_limit: 9, notes: "x" },
+      readerToken,
+    );
+    eq(byReader.body ?? [], [], "the reader's update matched no row");
+    const byB = await patch(body.id, { credit_limit: 9, notes: "x" }, bToken);
+    eq(byB.body ?? [], [], "quarry B's update matched no row");
+    eq(await stored(body.id), { credit_limit: 1000, notes: "keep" }, "intact");
+  });
+
+  await t("genuine anon cannot read them", async () => {
+    // ANON_KEY as apikey and no Authorization bearer: a genuinely
+    // unauthenticated request.
+    const res = await fetch(
+      `${URL_BASE}/rest/v1/customers?select=credit_limit,notes&limit=1`,
+      { headers: { apikey: ANON_KEY } },
+    );
+    const raw = await res.text();
+    let body = null;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      /* an error page is fine too */
+    }
+    assert(
+      res.status >= 400 || (Array.isArray(body) && body.length === 0),
+      `anon read must fail or be empty: ${res.status} ${raw}`,
+    );
+  });
+}
+
 // ── 28. Migrations 0034-0039 ───────────────────────────────────────────────
 
 async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
@@ -10358,6 +10513,7 @@ async function main() {
   await testPadhaarAmountRule();
   await testDailyReportRange();
   await testLabourDispatcherGstinSummaryAndPaymentHistory();
+  await testCustomerCreditLimitAndNotes();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);

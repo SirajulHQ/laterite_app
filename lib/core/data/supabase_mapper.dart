@@ -113,6 +113,8 @@ class SupabaseRowMapper {
     'company': _nullToEmpty(row['company']),
     'gstNumber': _nullToEmpty(row['gst_number']),
     'openingBalance': row['opening_balance'],
+    'creditLimit': row['credit_limit'],
+    'notes': _nullToEmpty(row['notes']),
     'createdAt': _localIso(row['created_at']),
   };
 
@@ -128,6 +130,8 @@ class SupabaseRowMapper {
     'company': json['company'],
     'gst_number': json['gstNumber'],
     'opening_balance': json['openingBalance'],
+    'credit_limit': json['creditLimit'],
+    'notes': json['notes'] ?? '',
   };
 
   // ── trucks ──────────────────────────────────────────────────────────────

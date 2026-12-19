@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(76);
+select plan(78);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -453,6 +453,25 @@ select is(
      and tgname = 'payments_audit' and tgenabled = 'O'),
   1,
   'payments_audit is enabled after receipt-number backfill/repair'
+);
+
+
+-- ── Customer credit limit and notes (0043) ──────────────────────────────────
+select is(
+  (select count(*)::int from information_schema.column_privileges
+   where table_schema = 'public' and table_name = 'customers'
+     and grantee = 'authenticated' and privilege_type = 'UPDATE'
+     and column_name in ('credit_limit', 'notes')),
+  2,
+  'authenticated can update customers.credit_limit and customers.notes'
+);
+
+select is(
+  (select count(*)::int from pg_constraint
+   where conname in ('customers_credit_limit_ck', 'customers_notes_len_ck')
+     and contype = 'c'),
+  2,
+  'customers refuse a negative credit limit and over-long notes'
 );
 
 

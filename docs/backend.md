@@ -141,6 +141,7 @@ regardless of the confirmation setting.
 | `0040_customer_ledger_truck_number.sql`    | adds the live truck registration number to load rows returned by `customer_ledger()`                                                |
 | `0041_payment_receipt_number.sql`          | backfills immutable payment receipt numbers, adds the server-only yearly counter/insert trigger, and returns receipts in the ledger |
 | `0042_payment_receipt_hardening.sql`       | removes synthetic audit rows from the 0041 backfill and adds the receipt-counter non-negative invariant                             |
+| `0043_customer_credit_limit_and_notes.sql` | optional non-negative `customers.credit_limit` (null = no limit, not enforced) and `customers.notes`, both client-updatable         |
 
 ### Edge Functions
 
@@ -222,7 +223,7 @@ app cannot read, edit, or burn numbers directly.
 | Table             | Mirrors         | Notable columns                                                                                                                                                                                                                                                      |
 | ----------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `products`        | `Product`       | `name`, `unit`, `default_rate`, `active`                                                                                                                                                                                                                             |
-| `customers`       | `Customer`      | `name`, `phone`, `address`, `company`, `gst_number`, `opening_balance`                                                                                                                                                                                               |
+| `customers`       | `Customer`      | `name`, `phone`, `address`, `company`, `gst_number`, `opening_balance`, optional `credit_limit`, `notes` (0043)                                                                                                                                                      |
 | `trucks`          | `Truck`         | `number`, `owner_name`, `driver_name`, `driver_phone`, `truck_type`, `capacity`                                                                                                                                                                                      |
 | `labour`          | `Labour`        | `name`, `phone`, `salary`, `ot_hours`, `ot_rate`                                                                                                                                                                                                                     |
 | `salary_payments` | `SalaryPayment` | `labour_id`, `amount`, `paid_at`, `note`                                                                                                                                                                                                                             |

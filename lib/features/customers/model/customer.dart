@@ -7,6 +7,13 @@ class Customer {
   final String company;
   final String gstNumber;
   final double openingBalance;
+
+  /// The most this customer may owe, in rupees. Null means no limit.
+  final double? creditLimit;
+
+  /// Free-text notes, such as payment terms.
+  final String notes;
+
   final DateTime createdAt;
 
   const Customer({
@@ -17,9 +24,13 @@ class Customer {
     this.company = '',
     this.gstNumber = '',
     this.openingBalance = 0,
+    this.creditLimit,
+    this.notes = '',
     required this.createdAt,
   });
 
+  /// Pass [clearCreditLimit] to remove the limit; a null [creditLimit] alone
+  /// keeps the current one.
   Customer copyWith({
     String? name,
     String? phone,
@@ -27,6 +38,9 @@ class Customer {
     String? company,
     String? gstNumber,
     double? openingBalance,
+    double? creditLimit,
+    bool clearCreditLimit = false,
+    String? notes,
   }) {
     return Customer(
       id: id,
@@ -36,6 +50,8 @@ class Customer {
       company: company ?? this.company,
       gstNumber: gstNumber ?? this.gstNumber,
       openingBalance: openingBalance ?? this.openingBalance,
+      creditLimit: clearCreditLimit ? null : (creditLimit ?? this.creditLimit),
+      notes: notes ?? this.notes,
       createdAt: createdAt,
     );
   }
@@ -48,6 +64,8 @@ class Customer {
     'company': company,
     'gstNumber': gstNumber,
     'openingBalance': openingBalance,
+    'creditLimit': creditLimit,
+    'notes': notes,
     'createdAt': createdAt.toIso8601String(),
   };
 
@@ -59,6 +77,8 @@ class Customer {
     company: json['company'] as String? ?? '',
     gstNumber: json['gstNumber'] as String? ?? '',
     openingBalance: (json['openingBalance'] as num?)?.toDouble() ?? 0,
+    creditLimit: (json['creditLimit'] as num?)?.toDouble(),
+    notes: json['notes'] as String? ?? '',
     createdAt:
         DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
   );

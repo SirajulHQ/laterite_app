@@ -176,6 +176,8 @@ String _customersCsv(QuarryRepository repo) => toCsv(
     'company',
     'gst_number',
     'opening_balance',
+    'credit_limit',
+    'notes',
     'created_at',
   ],
   [
@@ -188,6 +190,8 @@ String _customersCsv(QuarryRepository repo) => toCsv(
         c.company,
         c.gstNumber,
         c.openingBalance,
+        c.creditLimit,
+        c.notes,
         c.createdAt.toIso8601String(),
       ],
   ],
