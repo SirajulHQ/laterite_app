@@ -66,7 +66,7 @@ final fixturePayments = <Payment>[
     method: PaymentMethod.upi,
     reference: 'UPI, ref "88213"',
     notes: 'first line\nsecond line, with comma',
-    paidAt: DateTime(2026, 4, 3, 9, 31),
+    paidAt: DateTime.utc(2026, 4, 3, 9, 31),
   ),
   Payment(
     id: 'pay-2',
@@ -74,7 +74,7 @@ final fixturePayments = <Payment>[
     receiptNumber: 'LQ-2026-R0002',
     amount: 100,
     method: PaymentMethod.cash,
-    paidAt: DateTime(2026, 4, 2, 12),
+    paidAt: DateTime.utc(2026, 4, 2, 12),
   ),
   Payment(
     id: 'pay-1',
@@ -84,7 +84,7 @@ final fixturePayments = <Payment>[
     amount: 3600,
     method: PaymentMethod.cheque,
     reference: 'CHQ 0042',
-    paidAt: DateTime(2026, 4, 1, 6, 5),
+    paidAt: DateTime.utc(2026, 4, 1, 6, 5),
   ),
 ];
 

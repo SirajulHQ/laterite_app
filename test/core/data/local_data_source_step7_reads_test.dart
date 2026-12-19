@@ -21,6 +21,8 @@ void main() {
     double quantity = 1,
     String unit = 'truckLoad',
     double total = 100,
+    String status = 'credit',
+    double paid = 0,
     String at = '2026-04-01T06:00:00.000000',
   }) => {
     'id': id,
@@ -33,9 +35,9 @@ void main() {
     'unit': unit,
     'rate': total,
     'totalAmount': total,
-    'paymentStatus': 'credit',
+    'paymentStatus': status,
     'paymentMethod': 'cash',
-    'paidAmount': 0,
+    'paidAmount': paid,
     'notes': '',
     'loadedAt': at,
     'challanNumber': 'LQ-2026-$id',
@@ -88,6 +90,45 @@ void main() {
     'openingBalance': opening,
     'createdAt': '2026-01-01T00:00:00.000000',
   };
+
+  group('readUnpaidLoadsPage', () {
+    test(
+      'returns only this customer\'s credit/partial loads, paged newest first',
+      () async {
+        await ds.writeLoads([
+          load('old-credit', at: '2026-04-01T06:00:00.000000'),
+          load(
+            'partial',
+            status: 'partial',
+            paid: 25,
+            at: '2026-04-03T06:00:00.000000',
+          ),
+          load('paid', status: 'paid', paid: 100),
+          load('other', customerId: 'c2', at: '2026-04-04T06:00:00.000000'),
+          load('new-credit', at: '2026-04-05T06:00:00.000000'),
+        ]);
+
+        final first = await ds.readUnpaidLoadsPage(
+          customerId: 'c1',
+          offset: 0,
+          limit: 2,
+        );
+        expect(first.map((row) => row['id']), [
+          'new-credit',
+          'partial',
+          'old-credit',
+        ]);
+        expect(first, hasLength(3), reason: 'two rows plus sentinel');
+
+        final second = await ds.readUnpaidLoadsPage(
+          customerId: 'c1',
+          offset: 2,
+          limit: 2,
+        );
+        expect(second.map((row) => row['id']), ['old-credit']);
+      },
+    );
+  });
 
   group('readLoadPaymentsPage', () {
     test('filters, orders, and returns the limit plus one sentinel', () async {

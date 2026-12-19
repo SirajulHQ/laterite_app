@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import 'quarry_time.dart';
+
 // ── Phone input formatter ─────────────────────────────────────────────────────
 
 /// Normalises pasted Indian phone prefixes (+91 / 91 / 0) and caps at 10 digits.
@@ -85,6 +87,13 @@ class Fmt {
   /// ₹1,86,800.50 — with paise.
   static String moneyPaise(num value) => _currencyPaise.format(value);
 
+  /// Whole rupees when exact, otherwise paise. Keeps common payment amounts
+  /// compact without rounding away real money.
+  static String moneyExact(num value) {
+    final paise = (value * 100).round().abs() % 100;
+    return paise == 0 ? money(value) : moneyPaise(value);
+  }
+
   /// ₹1.9L — compact for tight KPI cards.
   static String moneyCompact(num value) => _compact.format(value);
 
@@ -95,6 +104,11 @@ class Fmt {
   static String qty(num value) => _qty.format(value);
 
   static String date(DateTime d) => _date.format(d);
+
+  /// Calendar date in the quarry timezone (IST), independent of device zone.
+  static String quarryDate(DateTime instant) =>
+      _date.format(QuarryTime.calendar(instant));
+
   static String dateTime(DateTime d) => _dateTime.format(d);
   static String dayLabel(DateTime d) => _dayLabel.format(d);
   static String shortDay(DateTime d) => _shortDay.format(d);

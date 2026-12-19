@@ -85,7 +85,7 @@ void main() {
       await pull(tester);
 
       expect(find.text('No payments yet'), findsNothing);
-      expect(find.text('1 payments'), findsOneWidget);
+      expect(find.text('1 entry'), findsOneWidget);
       expect(ds.paymentsPageCalls, greaterThanOrEqualTo(2));
     });
 
@@ -106,7 +106,7 @@ void main() {
       ds.failPagedReads = false;
       await pull(tester);
       expect(find.text('Could not load'), findsNothing);
-      expect(find.text('1 payments'), findsOneWidget);
+      expect(find.text('1 entry'), findsOneWidget);
     });
 
     testWidgets('a failed pull keeps the rows and the total, with ONE toast', (
@@ -124,7 +124,7 @@ void main() {
 
       expect(find.text('Alpha Traders'), findsOneWidget);
       expect(find.text(Fmt.money(500)), findsWidgets);
-      expect(find.text('1 payments'), findsOneWidget);
+      expect(find.text('1 entry'), findsOneWidget);
       expect(find.text('simulated outage'), findsOneWidget);
       await flushToast(tester);
     });
@@ -139,7 +139,7 @@ void main() {
       ds.failSummaryReads = true;
       await pull(tester);
 
-      expect(find.text('1 payments'), findsOneWidget, reason: 'total kept');
+      expect(find.text('1 entry'), findsOneWidget, reason: 'total kept');
       expect(find.text('Total unavailable'), findsNothing);
       expect(find.text('simulated total outage'), findsOneWidget);
       await flushToast(tester);

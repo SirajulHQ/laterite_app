@@ -122,6 +122,14 @@ abstract class QuarryDataSource {
     String? searchQuery,
   });
 
+  /// Live credit/partial loads for one customer, newest first. Returns at most
+  /// [limit] + 1 rows so a picker can detect another page.
+  Future<List<Map<String, dynamic>>> readUnpaidLoadsPage({
+    required String customerId,
+    required int offset,
+    required int limit,
+  });
+
   Future<List<Map<String, dynamic>>> readLoadPaymentsPage({
     required String loadId,
     required int offset,

@@ -28,6 +28,8 @@ class FlakyReadDataSource extends LocalDataSource {
   int expensesPageCalls = 0;
   int ledgerPageCalls = 0;
   int summaryCalls = 0;
+  int paymentsSummaryCalls = 0;
+  Duration? Function(int callNumber)? paymentsSummaryLatency;
 
   String? lastLoadsSearch;
   Duration? Function(int callNumber)? loadsLatency;
@@ -106,6 +108,9 @@ class FlakyReadDataSource extends LocalDataSource {
     List<String>? searchCustomerIds,
   }) async {
     summaryCalls++;
+    final call = ++paymentsSummaryCalls;
+    final delay = paymentsSummaryLatency?.call(call);
+    if (delay != null) await Future<void>.delayed(delay);
     if (failSummaryReads) throw StateError(summaryError);
     return super.readPaymentsSummary(
       customerId: customerId,

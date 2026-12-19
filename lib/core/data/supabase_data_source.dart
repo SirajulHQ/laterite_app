@@ -571,6 +571,30 @@ class SupabaseDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<List<Map<String, dynamic>>> readUnpaidLoadsPage({
+    required String customerId,
+    required int offset,
+    required int limit,
+  }) async {
+    final rows = await _client
+        .from('loads')
+        .select()
+        .eq('customer_id', customerId)
+        .inFilter('payment_status', const ['credit', 'partial'])
+        .isFilter('deleted_at', null)
+        .order('loaded_at', ascending: false)
+        .order('id', ascending: false)
+        .range(offset, offset + limit);
+    return (rows as List)
+        .map(
+          (row) => SupabaseRowMapper.loadFromRow(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
+        .toList();
+  }
+
+  @override
   Future<List<Map<String, dynamic>>> readLoadPaymentsPage({
     required String loadId,
     required int offset,
@@ -604,9 +628,12 @@ class SupabaseDataSource implements QuarryDataSource {
     String? searchQuery,
     List<String>? searchCustomerIds,
   }) async {
+    // The linked load's challan number comes embedded through payments_load_fk
+    // (one join per row of a bounded page), so the list can show it without a
+    // request per payment. RLS hides a deleted load, which leaves it null.
     var builder = _client
         .from('payments')
-        .select()
+        .select('*, load:loads!payments_load_fk(challan_number)')
         .isFilter('deleted_at', null);
 
     if (customerId != null) {

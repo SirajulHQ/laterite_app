@@ -820,7 +820,7 @@ class _LoadPaymentHistoryState extends State<_LoadPaymentHistory> {
     final dimensions = context.dimensions;
     final colors = context.colors;
     final detail = [
-      Fmt.date(payment.paidAt),
+      Fmt.quarryDate(payment.paidAt),
       payment.method.label,
       if (payment.receiptNumber.isNotEmpty) 'Receipt #${payment.receiptNumber}',
       if (payment.reference.isNotEmpty) 'Ref #${payment.reference}',
@@ -859,7 +859,7 @@ class _LoadPaymentHistoryState extends State<_LoadPaymentHistory> {
           ),
           SizedBox(width: dimensions.width(10)),
           Text(
-            '+ ${Fmt.money(payment.amount)}',
+            '+ ${Fmt.moneyExact(payment.amount)}',
             style: TextStyle(
               color: AppColors.success,
               fontSize: dimensions.font(16),

@@ -563,6 +563,34 @@ class FailingDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<List<Map<String, dynamic>>> readUnpaidLoadsPage({
+    required String customerId,
+    required int offset,
+    required int limit,
+  }) async {
+    final rows =
+        _loads
+            .where(
+              (load) =>
+                  load['customerId'] == customerId &&
+                  (load['paymentStatus'] == 'credit' ||
+                      load['paymentStatus'] == 'partial'),
+            )
+            .map(Map<String, dynamic>.from)
+            .toList()
+          ..sort((a, b) {
+            final byTime = (b['loadedAt'] as String? ?? '').compareTo(
+              a['loadedAt'] as String? ?? '',
+            );
+            if (byTime != 0) return byTime;
+            return (b['id'] as String? ?? '').compareTo(
+              a['id'] as String? ?? '',
+            );
+          });
+    return rows.skip(offset).take(limit + 1).toList();
+  }
+
+  @override
   Future<List<Map<String, dynamic>>> readLoadPaymentsPage({
     required String loadId,
     required int offset,

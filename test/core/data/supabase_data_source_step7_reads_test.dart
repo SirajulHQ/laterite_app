@@ -171,6 +171,33 @@ void main() {
     });
   });
 
+  group('readUnpaidLoadsPage', () {
+    test(
+      'is bounded, tenant-scoped by customer, and filters credit/partial',
+      () async {
+        final ds = sourceAnswering(
+          (_) => json([loadRow(id: 'unpaid-1'), loadRow(id: 'sentinel')]),
+        );
+
+        final rows = await ds.readUnpaidLoadsPage(
+          customerId: 'cust-1',
+          offset: 20,
+          limit: 1,
+        );
+
+        final request = requests.single;
+        final q = request.url.queryParameters;
+        expect(request.url.path, '/rest/v1/loads');
+        expect(q['customer_id'], 'eq.cust-1');
+        expect(q['payment_status'], 'in.("credit","partial")');
+        expect(q['offset'], '20');
+        expect(q['limit'], '2', reason: 'one row plus sentinel');
+        expect(q['order'], 'loaded_at.desc.nullslast,id.desc.nullslast');
+        expect(rows, hasLength(2));
+      },
+    );
+  });
+
   // ── readLoadsSummary: quantity_unit is preserved ────────────────────────
 
   group('readLoadsSummary quantity_unit', () {

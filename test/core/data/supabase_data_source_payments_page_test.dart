@@ -36,12 +36,8 @@ void main() {
       expect(mapped['reference'], 'UPI-88213');
       expect(mapped['notes'], 'Advance against Tuesday load');
 
-      expect(mapped['paidAt'], isA<String>());
-      expect(
-        DateTime.parse(mapped['paidAt'] as String).isUtc,
-        false,
-        reason: 'should be local time, not UTC',
-      );
+      expect(mapped['paidAt'], '2026-11-15T09:20:00.000Z');
+      expect(DateTime.parse(mapped['paidAt'] as String).isUtc, isTrue);
 
       final payment = Payment.fromJson(mapped);
       expect(payment.id, 'pay-123');
@@ -81,6 +77,37 @@ void main() {
       expect(payment.notes, '');
       expect(payment.amount, 1000.0);
       expect(payment.method, PaymentMethod.cash);
+    });
+
+    test('an embedded load carries its challan number; none reads empty', () {
+      Map<String, dynamic> row(Object? load) => {
+        'id': 'pay-embed',
+        'customer_id': 'cust-1',
+        'load_id': load == null ? null : 'load-1',
+        'amount': 100,
+        'method': 'cash',
+        'reference': '',
+        'notes': '',
+        'paid_at': '2026-11-16T04:30:00.000Z',
+        'load': load,
+      };
+
+      final linked = Payment.fromJson(
+        SupabaseRowMapper.paymentFromRow(
+          row({'challan_number': 'LQ-2026-0047'}),
+        ),
+      );
+      expect(linked.loadChallanNumber, 'LQ-2026-0047');
+
+      final general = Payment.fromJson(
+        SupabaseRowMapper.paymentFromRow(row(null)),
+      );
+      expect(general.loadChallanNumber, '');
+      expect(
+        general.toJson().containsKey('loadChallanNumber'),
+        isFalse,
+        reason: 'it belongs to the load and is never written',
+      );
     });
 
     test('every payment_method value round-trips', () {

@@ -14,6 +14,11 @@ class Payment {
   /// receipt numbering.
   final String receiptNumber;
 
+  /// Challan number of the load this payment was recorded against, read from
+  /// the server for display. Empty for a general balance payment. Not part of
+  /// [toJson]: it belongs to the load, so it is never stored on the payment.
+  final String loadChallanNumber;
+
   final double amount;
   final PaymentMethod method;
   final String reference; // cheque no, UPI ref, bank ref, etc.
@@ -25,6 +30,7 @@ class Payment {
     required this.customerId,
     this.loadId = '',
     this.receiptNumber = '',
+    this.loadChallanNumber = '',
     required this.amount,
     required this.method,
     this.reference = '',
@@ -36,6 +42,7 @@ class Payment {
     String? customerId,
     String? loadId,
     String? receiptNumber,
+    String? loadChallanNumber,
     double? amount,
     PaymentMethod? method,
     String? reference,
@@ -47,6 +54,7 @@ class Payment {
       customerId: customerId ?? this.customerId,
       loadId: loadId ?? this.loadId,
       receiptNumber: receiptNumber ?? this.receiptNumber,
+      loadChallanNumber: loadChallanNumber ?? this.loadChallanNumber,
       amount: amount ?? this.amount,
       method: method ?? this.method,
       reference: reference ?? this.reference,
@@ -72,6 +80,7 @@ class Payment {
     customerId: json['customerId'] as String,
     loadId: json['loadId'] as String? ?? '',
     receiptNumber: json['receiptNumber'] as String? ?? '',
+    loadChallanNumber: json['loadChallanNumber'] as String? ?? '',
     amount: (json['amount'] as num).toDouble(),
     method: PaymentMethod.fromName(json['method'] as String?),
     reference: json['reference'] as String? ?? '',
@@ -80,3 +89,21 @@ class Payment {
         DateTime.tryParse(json['paidAt'] as String? ?? '') ?? DateTime.now(),
   );
 }
+
+/// Short method names for tight spaces: the payment row's chip and the
+/// payment-mode buttons ("Bank" rather than "Bank Transfer").
+extension PaymentMethodShortLabel on PaymentMethod {
+  String get shortLabel => switch (this) {
+    PaymentMethod.bank => 'Bank',
+    _ => label,
+  };
+}
+
+/// Methods that represent money actually received. Credit is a load state, not
+/// a payment mode, so forms and filters must not offer it.
+const receivedPaymentMethods = [
+  PaymentMethod.cash,
+  PaymentMethod.upi,
+  PaymentMethod.bank,
+  PaymentMethod.cheque,
+];

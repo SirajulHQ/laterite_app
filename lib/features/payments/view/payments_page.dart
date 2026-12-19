@@ -1,26 +1,25 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
-import '../../../core/enums/enums.dart';
 import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/quarry_time.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/widgets/paged_list_controller.dart';
+import '../../../core/widgets/slate_app_bar.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_repository.dart';
 import '../../loading/controller/repository_scope.dart';
-import '../../customers/model/customer.dart';
 import '../../customers/view/customer_detail_page.dart';
 import '../model/payment.dart';
 import '../model/payments_filters.dart';
 import 'payment_form_page.dart';
 
-/// Paginated, server-filtered list of payments received.
+/// Paginated, server-filtered list of payments received, grouped by day,
+/// styled to the Quarry Manager reference.
 class PaymentsPage extends StatefulWidget {
   const PaymentsPage({super.key});
 
@@ -37,8 +36,6 @@ class _PaymentsPageState extends State<PaymentsPage> {
 
   Map<String, dynamic>? _summary;
   String? _summaryError;
-
-  Timer? _searchDebounce;
 
   @override
   void didChangeDependencies() {
@@ -74,7 +71,6 @@ class _PaymentsPageState extends State<PaymentsPage> {
 
   @override
   void dispose() {
-    _searchDebounce?.cancel();
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -112,18 +108,18 @@ class _PaymentsPageState extends State<PaymentsPage> {
   }
 
   void _applyFilters(PaymentsFilters filters) {
-    if (filters == _filters) return;
-    setState(() => _filters = filters);
+    final normalized = filters.copyWith(
+      searchQuery: filters.searchQuery.trim(),
+    );
+    if (normalized == _filters) return;
+    setState(() {
+      _filters = normalized;
+      // Never show the previous financial total under new filter labels.
+      _summary = null;
+      _summaryError = null;
+    });
     _controller.loadFirst();
     _loadSummary();
-  }
-
-  void _onSearchChanged(String value) {
-    _searchDebounce?.cancel();
-    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
-      if (!mounted) return;
-      _applyFilters(_filters.copyWith(searchQuery: value));
-    });
   }
 
   Future<void> _reloadAll() async {
@@ -149,74 +145,50 @@ class _PaymentsPageState extends State<PaymentsPage> {
     }
   }
 
-  Future<void> _addPayment(BuildContext context) async {
-    final repo = RepositoryScope.of(context);
-    final customers = repo.customers.toList()
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-
-    if (customers.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Add a customer first')));
-      return;
-    }
-
-    final customerId = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetCtx) {
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.6,
-          maxChildSize: 0.9,
-          builder: (_, scrollController) {
-            return _CustomerPickerSheet(
-              repository: repo,
-              customers: customers,
-              scrollController: scrollController,
-              onPicked: (id) => Navigator.pop(sheetCtx, id),
-            );
-          },
-        );
-      },
+  /// The form picks the customer itself, so the button opens it directly.
+  Future<void> _addPayment() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const PaymentFormPage()),
     );
-
-    if (customerId != null && context.mounted) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => PaymentFormPage(customerId: customerId),
-        ),
-      );
-      await _reloadAll();
-    }
+    if (mounted) await _reloadAll();
   }
 
   @override
   Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
     final repo = RepositoryScope.of(context);
     final canWrite = Permissions.of(context).canWrite;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Payments'),
+      backgroundColor: context.colors.background,
+      appBar: SlateAppBar(
+        title: 'Payments',
+        toolbarHeight: dimensions.touchHeight(56),
         actions: [
           IconButton(
             tooltip: 'Filter',
             icon: Badge(
               isLabelVisible: !_filters.isEmpty,
-              child: const Icon(Icons.filter_list_outlined),
+              backgroundColor: AppColors.accent,
+              child: Icon(Icons.tune_rounded, size: dimensions.scale(23)),
             ),
             onPressed: () => _openFilterSheet(context, repo),
           ),
+          SizedBox(width: dimensions.width(6)),
         ],
       ),
       floatingActionButton: canWrite
-          ? FloatingActionButton.extended(
+          ? FloatingActionButton(
               heroTag: 'fab_add_payment',
-              onPressed: () => _addPayment(context),
-              icon: const Icon(Icons.add),
-              label: const Text('Payment'),
+              tooltip: 'Record payment',
+              backgroundColor: AppColors.accent,
+              foregroundColor: AppColors.onAccent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(dimensions.scale(16)),
+              ),
+              onPressed: _addPayment,
+              child: Icon(Icons.add_rounded, size: dimensions.scale(28)),
             )
           : null,
       body: ListenableBuilder(
@@ -227,36 +199,30 @@ class _PaymentsPageState extends State<PaymentsPage> {
   }
 
   Widget _buildBody(BuildContext context, bool canWrite) {
+    final dimensions = context.dimensions;
     return Column(
       children: [
-        // Search field.
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            (Dimensions.width10 * 1.6),
-            (Dimensions.height10 * 0.8),
-            (Dimensions.width10 * 1.6),
-            (Dimensions.height10 * 0.4),
-          ),
-          child: TextField(
-            decoration: const InputDecoration(
-              hintText: 'Search customer, note',
-              prefixIcon: Icon(Icons.search),
-            ),
-            onChanged: _onSearchChanged,
-          ),
-        ),
-
         // Active filter chips — only shown when at least one is active.
         if (!_filters.isEmpty)
-          _ActiveFilterRow(
-            filters: _filters,
-            repository: RepositoryScope.read(context),
-            onClear: (updated) => _applyFilters(updated),
-            onClearAll: () => _applyFilters(const PaymentsFilters()),
+          Padding(
+            padding: EdgeInsets.only(top: dimensions.height(10)),
+            child: _ActiveFilterRow(
+              filters: _filters,
+              repository: RepositoryScope.read(context),
+              onClear: (updated) => _applyFilters(updated),
+              onClearAll: () => _applyFilters(const PaymentsFilters()),
+            ),
           ),
 
-        // Total collected — straight from the server for these filters.
-        _SummaryCard(summary: _summary, error: _summaryError),
+        // Total received — straight from the server for these filters.
+        Padding(
+          padding: dimensions.insets(left: 16, top: 16, right: 16, bottom: 6),
+          child: _SummaryCard(
+            summary: _summary,
+            error: _summaryError,
+            period: PaymentsLabels.period(_filters.dateRange, DateTime.now()),
+          ),
+        ),
 
         Expanded(child: _buildList(context, canWrite)),
       ],
@@ -264,6 +230,7 @@ class _PaymentsPageState extends State<PaymentsPage> {
   }
 
   Widget _buildList(BuildContext context, bool canWrite) {
+    final dimensions = context.dimensions;
     final c = _controller;
 
     // First load — full-screen loading indicator.
@@ -278,7 +245,7 @@ class _PaymentsPageState extends State<PaymentsPage> {
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            SizedBox(height: (Dimensions.height10 * 4)),
+            SizedBox(height: dimensions.height(40)),
             EmptyState(
               icon: Icons.error_outline,
               title: 'Could not load',
@@ -314,7 +281,7 @@ class _PaymentsPageState extends State<PaymentsPage> {
       );
     }
 
-    // The main list: items + the bottom row (loading / retry / end of list).
+    // The main list: day groups + the bottom row (loading / retry / end).
     final itemCount = c.items.length + 1;
 
     return RefreshIndicator(
@@ -322,37 +289,83 @@ class _PaymentsPageState extends State<PaymentsPage> {
       child: NotificationListener<ScrollNotification>(
         onNotification: (n) {
           if (n is ScrollEndNotification &&
-              n.metrics.extentAfter < (Dimensions.height10 * 20)) {
+              n.metrics.extentAfter < dimensions.height(200)) {
             c.loadMore();
           }
           return false;
         },
-        child: ListView.separated(
+        child: ListView.builder(
           controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(
-            (Dimensions.width10 * 1.6),
-            (Dimensions.height10 * 0.4),
-            (Dimensions.width10 * 1.6),
-            (Dimensions.height10 * 2.4),
-          ),
+          padding: dimensions.insets(left: 16, top: 4, right: 16, bottom: 96),
           itemCount: itemCount,
-          separatorBuilder: (_, _) => SizedBox(height: Dimensions.height10),
           itemBuilder: (_, i) {
-            if (i < c.items.length) {
-              return _PaymentListTile(
-                payment: c.items[i],
-                canWrite: canWrite,
-                onDeleted: _reloadAll,
-                onReturned: () async {
-                  if (mounted) await _reloadAll();
-                },
-              );
-            }
-            return _BottomRow(controller: c);
+            if (i == c.items.length) return _BottomRow(controller: c);
+            final payment = c.items[i];
+            final startsDay =
+                i == 0 ||
+                !QuarryTime.sameDay(c.items[i - 1].paidAt, payment.paidAt);
+            return Padding(
+              padding: EdgeInsets.only(bottom: dimensions.height(10)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (startsDay) ...[
+                    if (i > 0) SizedBox(height: dimensions.height(6)),
+                    _dayHeader(context, payment.paidAt),
+                    SizedBox(height: dimensions.height(10)),
+                  ],
+                  _PaymentListTile(
+                    payment: payment,
+                    canWrite: canWrite,
+                    onDeleted: _reloadAll,
+                    onReturned: () async {
+                      if (mounted) await _reloadAll();
+                    },
+                  ),
+                ],
+              ),
+            );
           },
         ),
       ),
+    );
+  }
+
+  /// "16 Dec 2026" with the day's total on the right. The total sums the
+  /// loaded rows, so it is left out for the last day while more pages remain:
+  /// that day may continue on the next page.
+  Widget _dayHeader(BuildContext context, DateTime day) {
+    final dimensions = context.dimensions;
+    final colors = context.colors;
+    final c = _controller;
+    final dayRows = c.items.where((p) => QuarryTime.sameDay(p.paidAt, day));
+    final isLastLoadedDay = QuarryTime.sameDay(c.items.last.paidAt, day);
+    final complete = !(c.hasMore && isLastLoadedDay);
+    final total = dayRows.fold<double>(0, (sum, p) => sum + p.amount);
+
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            Fmt.quarryDate(day),
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: dimensions.font(13.5),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        if (complete)
+          Text(
+            '+ ${Fmt.moneyExact(total)}',
+            style: TextStyle(
+              color: AppColors.ok,
+              fontSize: dimensions.font(12),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+      ],
     );
   }
 
@@ -365,155 +378,91 @@ class _PaymentsPageState extends State<PaymentsPage> {
       isScrollControlled: true,
       builder: (_) => _PaymentsFilterSheet(current: _filters, repository: repo),
     );
-    if (result != null) _applyFilters(result);
+    if (result != null) {
+      _applyFilters(result.copyWith(searchQuery: result.searchQuery.trim()));
+    }
   }
 }
 
-// ── Total collected card ─────────────────────────────────────────────────────
+// ── Total received card ─────────────────────────────────────────────────────
 
 class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({required this.summary, required this.error});
+  const _SummaryCard({
+    required this.summary,
+    required this.error,
+    required this.period,
+  });
 
   final Map<String, dynamic>? summary;
   final String? error;
+  final String period;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
+    final dimensions = context.dimensions;
     final amount = (summary?['total_amount'] as num?)?.toDouble();
     final count = (summary?['total_count'] as num?)?.toInt();
+    final pill = error != null && summary == null
+        ? 'Total unavailable'
+        : (count == null ? '…' : PaymentsLabels.entries(count));
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        (Dimensions.width10 * 1.6),
-        (Dimensions.height10 * 0.6),
-        (Dimensions.width10 * 1.6),
-        (Dimensions.height10 * 0.6),
+    return Container(
+      key: const ValueKey('payments-total-card'),
+      padding: dimensions.insets(left: 16, top: 14, right: 16, bottom: 14),
+      decoration: BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.circular(dimensions.scale(10)),
       ),
-      child: SectionCard(
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Total collected',
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: (Dimensions.font16 * 0.8125),
-                    ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Total Received ($period)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.7),
+                    fontSize: dimensions.font(12),
+                    fontWeight: FontWeight.w600,
                   ),
-                  Text(
-                    amount == null ? '—' : Fmt.money(amount),
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: (Dimensions.font16 * 1.375),
-                      color: AppColors.ok,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Text(
-              error != null
-                  ? 'Total unavailable'
-                  : (count == null ? '…' : '$count payments'),
-              style: TextStyle(
-                color: colors.textTertiary,
-                fontSize: (Dimensions.font16 * 0.78125),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ── Customer picker ──────────────────────────────────────────────────────────
-
-class _CustomerPickerSheet extends StatefulWidget {
-  const _CustomerPickerSheet({
-    required this.repository,
-    required this.customers,
-    required this.scrollController,
-    required this.onPicked,
-  });
-
-  final QuarryRepository repository;
-  final List<Customer> customers;
-  final ScrollController scrollController;
-  final ValueChanged<String> onPicked;
-
-  @override
-  State<_CustomerPickerSheet> createState() => _CustomerPickerSheetState();
-}
-
-class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
-  /// Outstanding balance by customer id. Null until the read lands, and left
-  /// null if it fails; both show a dash.
-  Map<String, double>? _outstanding;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadBalances();
-  }
-
-  Future<void> _loadBalances() async {
-    try {
-      final rows = await widget.repository.fetchCustomerBalances();
-      final byId = <String, double>{
-        for (final row in rows)
-          if (row['customer_id'] is String && row['outstanding'] is num)
-            row['customer_id'] as String: (row['outstanding'] as num)
-                .toDouble(),
-      };
-      if (!mounted) return;
-      setState(() => _outstanding = byId);
-    } catch (_) {
-      // Dashes stay; picking a customer is not blocked by a missing balance.
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final customers = widget.customers;
-    return Column(
-      children: [
-        SizedBox(height: Dimensions.height10),
-        Padding(
-          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
-          child: Text(
-            'Payment from which customer?',
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: (Dimensions.font16 * 0.9375),
-              color: context.colors.textPrimary,
-            ),
-          ),
-        ),
-        Expanded(
-          child: ListView.builder(
-            controller: widget.scrollController,
-            itemCount: customers.length,
-            itemBuilder: (_, i) {
-              final c = customers[i];
-              final outstanding = _outstanding?[c.id];
-              return ListTile(
-                leading: InitialsAvatar(name: c.name),
-                title: Text(c.name),
-                subtitle: Text(
-                  'Outstanding: '
-                  '${outstanding == null ? '—' : Fmt.money(outstanding)}',
                 ),
-                onTap: () => widget.onPicked(c.id),
-              );
-            },
+                SizedBox(height: dimensions.height(4)),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    amount == null ? '—' : Fmt.moneyExact(amount),
+                    style: TextStyle(
+                      color: AppColors.accent,
+                      fontSize: dimensions.font(28),
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+          SizedBox(width: dimensions.width(10)),
+          Container(
+            padding: dimensions.insets(left: 10, top: 4, right: 10, bottom: 4),
+            decoration: BoxDecoration(
+              color: AppColors.successContainer,
+              borderRadius: BorderRadius.circular(AppRadii.full),
+            ),
+            child: Text(
+              pill,
+              style: TextStyle(
+                color: AppColors.success,
+                fontSize: dimensions.font(12),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -533,81 +482,103 @@ class _PaymentListTile extends StatelessWidget {
   final Future<void> Function() onReturned;
   final Future<void> Function() onDeleted;
 
+  /// "#CH-2047 · UPI-648291": the load it was against, then the instrument
+  /// reference or, without one, the note. Falls back to the receipt number so
+  /// a row is never blank.
+  static String detailOf(Payment p) {
+    final challan = p.loadChallanNumber.trim();
+    final reference = p.reference.trim();
+    final note = p.notes.trim();
+    final parts = [
+      if (challan.isNotEmpty) '#$challan',
+      if (reference.isNotEmpty) reference else if (note.isNotEmpty) note,
+    ];
+    if (parts.isEmpty && p.receiptNumber.isNotEmpty) {
+      return 'Receipt ${p.receiptNumber}';
+    }
+    return parts.join(' · ');
+  }
+
   @override
   Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
     final repo = RepositoryScope.of(context);
     final colors = context.colors;
     final p = payment;
     final customer = repo.customerById(p.customerId);
+    final detail = detailOf(p);
+    final radius = BorderRadius.circular(dimensions.scale(10));
 
-    final tile = InkWell(
-      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
-      onTap: () async {
-        await Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => CustomerDetailPage(customerId: p.customerId),
+    final tile = Material(
+      color: colors.card,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: () async {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => CustomerDetailPage(customerId: p.customerId),
+            ),
+          );
+          await onReturned();
+        },
+        child: Container(
+          padding: dimensions.insets(left: 16, top: 13, right: 16, bottom: 13),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(color: colors.border),
           ),
-        );
-        await onReturned();
-      },
-      child: SectionCard(
-        padding: EdgeInsets.symmetric(
-          horizontal: (Dimensions.width10 * 1.4),
-          vertical: (Dimensions.height10 * 1.2),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: (Dimensions.radius15 * 2.666667),
-              height: (Dimensions.radius15 * 2.666667),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppColors.ok.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(
-                  (Dimensions.radius15 * 0.666667),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      customer?.name ?? 'Customer',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: dimensions.font(15.5),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(height: dimensions.height(6)),
+                    Row(
+                      children: [
+                        _MethodChip(label: p.method.shortLabel),
+                        if (detail.isNotEmpty) ...[
+                          SizedBox(width: dimensions.width(7)),
+                          Flexible(
+                            child: Text(
+                              detail,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textSecondary,
+                                fontSize: dimensions.font(12.5),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              child: Icon(
-                Icons.south_west,
-                color: AppColors.ok,
-                size: Dimensions.radius20,
+              SizedBox(width: dimensions.width(10)),
+              Text(
+                '+ ${Fmt.moneyExact(p.amount)}',
+                style: TextStyle(
+                  color: AppColors.ok,
+                  fontSize: dimensions.font(16),
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-            ),
-            SizedBox(width: (Dimensions.width10 * 1.2)),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    customer?.name ?? 'Customer',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    [
-                      p.method.label,
-                      Fmt.date(p.paidAt),
-                      if (p.receiptNumber.isNotEmpty) p.receiptNumber,
-                    ].join(' · '),
-                    style: TextStyle(
-                      color: colors.textTertiary,
-                      fontSize: (Dimensions.font16 * 0.75),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Text(
-              Fmt.money(p.amount),
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                color: AppColors.ok,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -622,7 +593,7 @@ class _PaymentListTile extends StatelessWidget {
           context,
           title: 'Delete payment?',
           message:
-              'Delete the ${Fmt.money(p.amount)} payment from '
+              'Delete the ${Fmt.moneyExact(p.amount)} payment from '
               '${customer?.name ?? 'this customer'}? Their '
               'outstanding balance will increase accordingly. '
               '$recentlyDeletedNote',
@@ -643,14 +614,42 @@ class _PaymentListTile extends StatelessWidget {
       },
       background: Container(
         alignment: Alignment.centerRight,
-        padding: EdgeInsets.only(right: (Dimensions.width10 * 2)),
+        padding: EdgeInsets.only(right: dimensions.width(20)),
         decoration: BoxDecoration(
           color: AppColors.warn.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+          borderRadius: radius,
         ),
         child: const Icon(Icons.delete_outline, color: AppColors.warn),
       ),
       child: tile,
+    );
+  }
+}
+
+/// The small grey method pill on a payment row ("Bank", "Cash").
+class _MethodChip extends StatelessWidget {
+  const _MethodChip({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
+    final colors = context.colors;
+    return Container(
+      padding: dimensions.insets(left: 7, top: 2, right: 7, bottom: 2),
+      decoration: BoxDecoration(
+        color: colors.surfaceLight,
+        borderRadius: BorderRadius.circular(dimensions.scale(6)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: colors.textSecondary,
+          fontSize: dimensions.font(11),
+          fontWeight: FontWeight.w700,
+        ),
+      ),
     );
   }
 }
@@ -725,7 +724,7 @@ class _ActiveFilterRow extends StatelessWidget {
   });
 
   final PaymentsFilters filters;
-  final dynamic repository; // QuarryRepository — avoid import cycle
+  final QuarryRepository repository;
   final void Function(PaymentsFilters) onClear;
   final VoidCallback onClearAll;
 
@@ -734,6 +733,15 @@ class _ActiveFilterRow extends StatelessWidget {
     final repo = repository;
     final chips = <_FilterChipData>[];
 
+    final query = filters.searchQuery.trim();
+    if (query.isNotEmpty) {
+      chips.add(
+        _FilterChipData(
+          label: '“$query”',
+          onRemove: () => onClear(filters.copyWith(searchQuery: '')),
+        ),
+      );
+    }
     if (filters.dateRange != null) {
       chips.add(
         _FilterChipData(
@@ -743,8 +751,9 @@ class _ActiveFilterRow extends StatelessWidget {
         ),
       );
     }
-    if (filters.customerId != null) {
-      final name = repo.customerById(filters.customerId)?.name ?? 'Customer';
+    final customerId = filters.customerId;
+    if (customerId != null) {
+      final name = repo.customerById(customerId)?.name ?? 'Customer';
       chips.add(
         _FilterChipData(
           label: name,
@@ -755,7 +764,7 @@ class _ActiveFilterRow extends StatelessWidget {
     if (filters.method != null) {
       chips.add(
         _FilterChipData(
-          label: filters.method!.label,
+          label: filters.method!.shortLabel,
           onRemove: () => onClear(filters.copyWith(clearMethod: true)),
         ),
       );
@@ -812,166 +821,203 @@ class _PaymentsFilterSheet extends StatefulWidget {
 
 class _PaymentsFilterSheetState extends State<_PaymentsFilterSheet> {
   late PaymentsFilters _draft;
+  late final TextEditingController _search;
 
   @override
   void initState() {
     super.initState();
     _draft = widget.current;
+    _search = TextEditingController(text: widget.current.searchQuery);
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final repo = widget.repository;
     final colors = context.colors;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
 
     return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          (Dimensions.width10 * 1.6),
-          (Dimensions.height10 * 1.6),
-          (Dimensions.width10 * 1.6),
-          (Dimensions.height10 * 1.6),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header
-            Row(
-              children: [
-                Text(
-                  'Filters',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: (Dimensions.font16 * 1.0625),
-                    color: colors.textPrimary,
-                  ),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () =>
-                      setState(() => _draft = const PaymentsFilters()),
-                  child: const Text('Clear all'),
-                ),
-              ],
+      child: AnimatedPadding(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        padding: EdgeInsets.only(bottom: keyboard),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+          ),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              (Dimensions.width10 * 1.6),
+              (Dimensions.height10 * 1.6),
+              (Dimensions.width10 * 1.6),
+              (Dimensions.height10 * 1.6),
             ),
-            SizedBox(height: (Dimensions.height10 * 1.2)),
-
-            // Date range.
-            _sectionLabel(context, 'Date range'),
-            SizedBox(height: (Dimensions.height10 * 0.6)),
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => _pickDateRange(context),
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: (Dimensions.width10 * 1.4),
-                  vertical: (Dimensions.height10 * 1.0),
-                ),
-                decoration: BoxDecoration(
-                  border: Border.all(color: colors.border),
-                  borderRadius: BorderRadius.circular(10),
-                  color: colors.card,
-                ),
-                child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Row(
                   children: [
-                    Icon(
-                      Icons.event_outlined,
-                      color: colors.textSecondary,
-                      size: 18,
-                    ),
-                    SizedBox(width: (Dimensions.width10 * 0.8)),
-                    Expanded(
-                      child: Text(
-                        _draft.dateRange == null
-                            ? 'Any date'
-                            : '${Fmt.date(_draft.dateRange!.start)} – ${Fmt.date(_draft.dateRange!.end)}',
-                        style: TextStyle(
-                          color: _draft.dateRange == null
-                              ? colors.textTertiary
-                              : colors.textPrimary,
-                        ),
+                    Text(
+                      'Filters',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: (Dimensions.font16 * 1.0625),
+                        color: colors.textPrimary,
                       ),
                     ),
-                    if (_draft.dateRange != null)
-                      GestureDetector(
-                        onTap: () => setState(
-                          () => _draft = _draft.copyWith(clearDateRange: true),
-                        ),
-                        child: Icon(
-                          Icons.close,
-                          size: 16,
-                          color: colors.textTertiary,
-                        ),
-                      ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _draft = const PaymentsFilters();
+                        _search.clear();
+                      }),
+                      child: const Text('Clear all'),
+                    ),
                   ],
                 ),
-              ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
+                SizedBox(height: (Dimensions.height10 * 1.2)),
 
-            // Customer.
-            _sectionLabel(context, 'Customer'),
-            SizedBox(height: (Dimensions.height10 * 0.6)),
-            DropdownButtonFormField<String?>(
-              initialValue: _draft.customerId,
-              decoration: const InputDecoration(hintText: 'Any customer'),
-              items: [
-                const DropdownMenuItem(
-                  value: null,
-                  child: Text('Any customer'),
-                ),
-                ...repo.customers.map<DropdownMenuItem<String?>>(
-                  (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
-                ),
-              ],
-              onChanged: (v) => setState(
-                () => _draft = _draft.copyWith(
-                  customerId: v,
-                  clearCustomer: v == null,
-                ),
-              ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-
-            // Method chips.
-            _sectionLabel(context, 'Method'),
-            SizedBox(height: (Dimensions.height10 * 0.6)),
-            Wrap(
-              spacing: (Dimensions.width10 * 0.8),
-              children: [
-                FilterChip(
-                  label: const Text('Any'),
-                  selected: _draft.method == null,
-                  onSelected: (_) => setState(
-                    () => _draft = _draft.copyWith(clearMethod: true),
+                // Search: customer name, phone digits or a note.
+                TextField(
+                  key: const ValueKey('payments-filter-search'),
+                  controller: _search,
+                  textInputAction: TextInputAction.search,
+                  decoration: const InputDecoration(
+                    hintText: 'Search customer, note',
+                    prefixIcon: Icon(Icons.search_rounded),
                   ),
+                  onChanged: (v) =>
+                      setState(() => _draft = _draft.copyWith(searchQuery: v)),
                 ),
-                ...PaymentMethod.values.map(
-                  (m) => FilterChip(
-                    label: Text(m.label),
-                    selected: _draft.method == m,
-                    onSelected: (v) => setState(
-                      () => _draft = _draft.copyWith(
-                        method: v ? m : null,
-                        clearMethod: !v,
-                      ),
+                SizedBox(height: (Dimensions.height10 * 1.4)),
+
+                // Date range.
+                _sectionLabel(context, 'Date range'),
+                SizedBox(height: (Dimensions.height10 * 0.6)),
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => _pickDateRange(context),
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: (Dimensions.width10 * 1.4),
+                      vertical: (Dimensions.height10 * 1.0),
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: colors.border),
+                      borderRadius: BorderRadius.circular(10),
+                      color: colors.card,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.event_outlined,
+                          color: colors.textSecondary,
+                          size: 18,
+                        ),
+                        SizedBox(width: (Dimensions.width10 * 0.8)),
+                        Expanded(
+                          child: Text(
+                            _draft.dateRange == null
+                                ? 'Any date'
+                                : '${Fmt.date(_draft.dateRange!.start)} – ${Fmt.date(_draft.dateRange!.end)}',
+                            style: TextStyle(
+                              color: _draft.dateRange == null
+                                  ? colors.textTertiary
+                                  : colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (_draft.dateRange != null)
+                          GestureDetector(
+                            onTap: () => setState(
+                              () => _draft = _draft.copyWith(
+                                clearDateRange: true,
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.close,
+                              size: 16,
+                              color: colors.textTertiary,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
+                SizedBox(height: (Dimensions.height10 * 1.4)),
+
+                // Customer.
+                _sectionLabel(context, 'Customer'),
+                SizedBox(height: (Dimensions.height10 * 0.6)),
+                DropdownButtonFormField<String?>(
+                  initialValue: _draft.customerId,
+                  decoration: const InputDecoration(hintText: 'Any customer'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('Any customer'),
+                    ),
+                    ...repo.customers.map<DropdownMenuItem<String?>>(
+                      (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
+                    ),
+                  ],
+                  onChanged: (v) => setState(
+                    () => _draft = _draft.copyWith(
+                      customerId: v,
+                      clearCustomer: v == null,
+                    ),
+                  ),
+                ),
+                SizedBox(height: (Dimensions.height10 * 1.4)),
+
+                // Method chips.
+                _sectionLabel(context, 'Method'),
+                SizedBox(height: (Dimensions.height10 * 0.6)),
+                Wrap(
+                  spacing: (Dimensions.width10 * 0.8),
+                  children: [
+                    FilterChip(
+                      label: const Text('Any'),
+                      selected: _draft.method == null,
+                      onSelected: (_) => setState(
+                        () => _draft = _draft.copyWith(clearMethod: true),
+                      ),
+                    ),
+                    ...receivedPaymentMethods.map(
+                      (m) => FilterChip(
+                        label: Text(m.shortLabel),
+                        selected: _draft.method == m,
+                        onSelected: (v) => setState(
+                          () => _draft = _draft.copyWith(
+                            method: v ? m : null,
+                            clearMethod: !v,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: (Dimensions.height10 * 2.0)),
+
+                // Apply button.
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(context, _draft),
+                    child: const Text('Apply'),
+                  ),
+                ),
               ],
             ),
-            SizedBox(height: (Dimensions.height10 * 2.0)),
-
-            // Apply button.
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => Navigator.pop(context, _draft),
-                child: const Text('Apply'),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -987,14 +1033,17 @@ class _PaymentsFilterSheetState extends State<_PaymentsFilterSheet> {
   );
 
   Future<void> _pickDateRange(BuildContext context) async {
-    final now = DateTime.now();
+    final today = QuarryTime.today();
     final picked = await showDateRangePicker(
       context: context,
       firstDate: DateTime(2020),
-      lastDate: now.add(const Duration(days: 1)),
+      lastDate: today,
       initialDateRange:
           _draft.dateRange ??
-          DateTimeRange(start: now.subtract(const Duration(days: 7)), end: now),
+          DateTimeRange(
+            start: today.subtract(const Duration(days: 6)),
+            end: today,
+          ),
     );
     if (picked != null) {
       setState(

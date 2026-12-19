@@ -1,3 +1,5 @@
+import '../utils/quarry_time.dart';
+
 /// Translates between camelCase Dart model JSON and snake_case Postgres rows.
 class SupabaseRowMapper {
   const SupabaseRowMapper._();
@@ -46,26 +48,22 @@ class SupabaseRowMapper {
     return parsed.toUtc().toIso8601String();
   }
 
-  // ── Day windows for date-range filters ──────────────────────────────────
+  static String? _utcInstantIso(dynamic v) {
+    if (v == null) return null;
+    final parsed = DateTime.tryParse(v as String);
+    return parsed?.toUtc().toIso8601String();
+  }
 
-  /// Converts a quarry-calendar day to its UTC boundary. Laterite quarries use
-  /// IST (UTC+05:30), regardless of the phone or test machine timezone.
-  static DateTime _quarryDayStartUtc(DateTime day) => DateTime.utc(
-    day.year,
-    day.month,
-    day.day,
-  ).subtract(const Duration(hours: 5, minutes: 30));
+  // ── Day windows for date-range filters ──────────────────────────────────
 
   static String? dayStartUtcIso(DateTime? day) {
     if (day == null) return null;
-    return _quarryDayStartUtc(day).toIso8601String();
+    return QuarryTime.dayStartUtc(day).toIso8601String();
   }
 
   static String? dayEndExclusiveUtcIso(DateTime? day) {
     if (day == null) return null;
-    return _quarryDayStartUtc(
-      DateTime(day.year, day.month, day.day + 1),
-    ).toIso8601String();
+    return QuarryTime.dayEndExclusiveUtc(day).toIso8601String();
   }
 
   static bool rowsEqual(
@@ -280,11 +278,13 @@ class SupabaseRowMapper {
     'customerId': row['customer_id'],
     'loadId': _nullToEmpty(row['load_id']),
     'receiptNumber': _nullToEmpty(row['receipt_number']),
+    // Present only where the read embeds the load (the payments list).
+    'loadChallanNumber': _nullToEmpty((row['load'] as Map?)?['challan_number']),
     'amount': row['amount'],
     'method': row['method'],
     'reference': _nullToEmpty(row['reference']),
     'notes': _nullToEmpty(row['notes']),
-    'paidAt': _localIso(row['paid_at']),
+    'paidAt': _utcInstantIso(row['paid_at']),
   };
 
   static Map<String, dynamic> paymentUpdateRow(Map<String, dynamic> json) => {

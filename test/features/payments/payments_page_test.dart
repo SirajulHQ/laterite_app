@@ -85,9 +85,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // The filter entry point and the search field are both available.
-    expect(find.byIcon(Icons.filter_list_outlined), findsOneWidget);
-    expect(find.byType(TextField), findsOneWidget);
+    // The filter entry point is available; search lives in its sheet.
+    expect(find.byIcon(Icons.tune_rounded), findsOneWidget);
     // One page, fully loaded: the end-of-list row is showing.
     expect(find.text('— end of list —'), findsOneWidget);
   });
@@ -122,8 +121,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Total collected'), findsOneWidget);
-      expect(find.text('25 payments'), findsOneWidget);
+      expect(find.text('Total Received (All time)'), findsOneWidget);
+      expect(find.text('25 entries'), findsOneWidget);
       expect(find.text('— end of list —'), findsNothing);
       expect(
         tester.widgetList<Dismissible>(find.byType(Dismissible)).length,
@@ -147,7 +146,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.filter_list_outlined));
+      await tester.tap(find.byIcon(Icons.tune_rounded));
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
@@ -174,7 +173,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('1 payments'), findsOneWidget);
+      expect(find.text('1 entry'), findsOneWidget);
 
       // Open the customer screen from the tile, as a user would.
       await tester.tap(find.text('Cust'));
@@ -194,8 +193,8 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      // Without the reload this would still say "1 payments".
-      expect(find.text('2 payments'), findsOneWidget);
+      // Without the reload this would still say "1 entry".
+      expect(find.text('2 entries'), findsOneWidget);
     },
   );
 }

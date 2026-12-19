@@ -4,6 +4,7 @@ import '../../features/reports/model/daily_report.dart';
 import '../../features/reports/model/product_report.dart';
 import '../../features/reports/model/report_range.dart';
 import '../../features/trucks/model/truck_stats.dart';
+import '../utils/quarry_time.dart';
 import 'local_store.dart';
 import 'quarry_data_source.dart';
 
@@ -717,13 +718,13 @@ class LocalDataSource implements QuarryDataSource {
     final toExclusive = _dayEndExclusive(dateTo);
     if (from != null) {
       rows = rows.where((l) {
-        final dt = DateTime.tryParse(l['loadedAt'] as String? ?? '');
+        final dt = _storedInstant(l['loadedAt']);
         return dt != null && !dt.isBefore(from);
       }).toList();
     }
     if (toExclusive != null) {
       rows = rows.where((l) {
-        final dt = DateTime.tryParse(l['loadedAt'] as String? ?? '');
+        final dt = _storedInstant(l['loadedAt']);
         return dt != null && dt.isBefore(toExclusive);
       }).toList();
     }
@@ -738,8 +739,12 @@ class LocalDataSource implements QuarryDataSource {
 
     // Sort: loadedAt desc, id desc.
     rows.sort((a, b) {
-      final ta = a['loadedAt'] as String? ?? '';
-      final tb = b['loadedAt'] as String? ?? '';
+      final ta =
+          _storedInstant(a['loadedAt']) ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      final tb =
+          _storedInstant(b['loadedAt']) ??
+          DateTime.fromMillisecondsSinceEpoch(0);
       final cmp = tb.compareTo(ta);
       if (cmp != 0) return cmp;
       return ((b['id'] as String?) ?? '').compareTo((a['id'] as String?) ?? '');
@@ -777,13 +782,13 @@ class LocalDataSource implements QuarryDataSource {
     final toExclusive = _dayEndExclusive(dateTo);
     if (from != null) {
       rows = rows.where((l) {
-        final dt = DateTime.tryParse(l['loadedAt'] as String? ?? '');
+        final dt = _storedInstant(l['loadedAt']);
         return dt != null && !dt.isBefore(from);
       }).toList();
     }
     if (toExclusive != null) {
       rows = rows.where((l) {
-        final dt = DateTime.tryParse(l['loadedAt'] as String? ?? '');
+        final dt = _storedInstant(l['loadedAt']);
         return dt != null && dt.isBefore(toExclusive);
       }).toList();
     }
@@ -805,6 +810,38 @@ class LocalDataSource implements QuarryDataSource {
       'total_count': rows.length,
       'quantity_unit': units.length == 1 ? units.single : null,
     };
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readUnpaidLoadsPage({
+    required String customerId,
+    required int offset,
+    required int limit,
+  }) async {
+    final rows =
+        (await readLoads())
+            .where(
+              (load) =>
+                  load['customerId'] == customerId &&
+                  (load['paymentStatus'] == 'credit' ||
+                      load['paymentStatus'] == 'partial'),
+            )
+            .map(Map<String, dynamic>.from)
+            .toList()
+          ..sort((a, b) {
+            final ta =
+                _storedInstant(a['loadedAt']) ??
+                DateTime.fromMillisecondsSinceEpoch(0);
+            final tb =
+                _storedInstant(b['loadedAt']) ??
+                DateTime.fromMillisecondsSinceEpoch(0);
+            final byTime = tb.compareTo(ta);
+            if (byTime != 0) return byTime;
+            return (b['id'] as String? ?? '').compareTo(
+              a['id'] as String? ?? '',
+            );
+          });
+    return rows.skip(offset).take(limit + 1).toList();
   }
 
   @override
@@ -853,14 +890,24 @@ class LocalDataSource implements QuarryDataSource {
 
     // Sort: paidAt desc, id desc.
     rows.sort((a, b) {
-      final ta = a['paidAt'] as String? ?? '';
-      final tb = b['paidAt'] as String? ?? '';
+      final ta =
+          _storedInstant(a['paidAt']) ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final tb =
+          _storedInstant(b['paidAt']) ?? DateTime.fromMillisecondsSinceEpoch(0);
       final cmp = tb.compareTo(ta);
       if (cmp != 0) return cmp;
       return ((b['id'] as String?) ?? '').compareTo((a['id'] as String?) ?? '');
     });
 
-    return rows.skip(offset).take(limit + 1).toList();
+    // Mirror the server's embedded load challan number.
+    final challanByLoad = {
+      for (final l in await readLoads())
+        l['id'] as String: l['challanNumber'] as String? ?? '',
+    };
+    return [
+      for (final p in rows.skip(offset).take(limit + 1))
+        {...p, 'loadChallanNumber': challanByLoad[p['loadId']] ?? ''},
+    ];
   }
 
   @override
@@ -906,8 +953,12 @@ class LocalDataSource implements QuarryDataSource {
 
     // Sort: spentAt desc, id desc.
     rows.sort((a, b) {
-      final ta = a['spentAt'] as String? ?? '';
-      final tb = b['spentAt'] as String? ?? '';
+      final ta =
+          _storedInstant(a['spentAt']) ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      final tb =
+          _storedInstant(b['spentAt']) ??
+          DateTime.fromMillisecondsSinceEpoch(0);
       final cmp = tb.compareTo(ta);
       if (cmp != 0) return cmp;
       return ((b['id'] as String?) ?? '').compareTo((a['id'] as String?) ?? '');
@@ -1118,8 +1169,7 @@ class LocalDataSource implements QuarryDataSource {
   }
 
   static DateTime _ledgerAt(Map<String, dynamic> row) =>
-      DateTime.tryParse(row['entryAt'] as String? ?? '') ??
-      DateTime.fromMillisecondsSinceEpoch(0);
+      _storedInstant(row['entryAt']) ?? DateTime.fromMillisecondsSinceEpoch(0);
 
   static String? _frozenName(Map<String, dynamic> load) {
     final name = load['productName'] as String?;
@@ -1228,13 +1278,13 @@ class LocalDataSource implements QuarryDataSource {
     final toExclusive = _dayEndExclusive(dateTo);
     if (from != null) {
       rows = rows.where((e) {
-        final dt = DateTime.tryParse(e['spentAt'] as String? ?? '');
+        final dt = _storedInstant(e['spentAt']);
         return dt != null && !dt.isBefore(from);
       }).toList();
     }
     if (toExclusive != null) {
       rows = rows.where((e) {
-        final dt = DateTime.tryParse(e['spentAt'] as String? ?? '');
+        final dt = _storedInstant(e['spentAt']);
         return dt != null && dt.isBefore(toExclusive);
       }).toList();
     }
@@ -1271,13 +1321,13 @@ class LocalDataSource implements QuarryDataSource {
     final toExclusive = _dayEndExclusive(dateTo);
     if (from != null) {
       rows = rows.where((p) {
-        final dt = DateTime.tryParse(p['paidAt'] as String? ?? '');
+        final dt = _storedInstant(p['paidAt']);
         return dt != null && !dt.isBefore(from);
       }).toList();
     }
     if (toExclusive != null) {
       rows = rows.where((p) {
-        final dt = DateTime.tryParse(p['paidAt'] as String? ?? '');
+        final dt = _storedInstant(p['paidAt']);
         return dt != null && dt.isBefore(toExclusive);
       }).toList();
     }
@@ -1293,14 +1343,37 @@ class LocalDataSource implements QuarryDataSource {
     return rows;
   }
 
-  /// Start of the day [day] falls in (local time, which on the phone is IST).
-  static DateTime? _dayStart(DateTime? day) =>
-      day == null ? null : DateTime(day.year, day.month, day.day);
+  /// Parses a stored timestamp as an instant. Old/local rows without an
+  /// offset hold quarry wall-clock components, so interpret those components
+  /// as IST. Rows written as UTC keep their real instant.
+  static DateTime? _storedInstant(dynamic value) {
+    if (value is! String || value.isEmpty) return null;
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null) return null;
+    if (parsed.isUtc ||
+        value.endsWith('Z') ||
+        RegExp(r'[+-]\d\d:\d\d$').hasMatch(value)) {
+      return parsed.toUtc();
+    }
+    return DateTime.utc(
+      parsed.year,
+      parsed.month,
+      parsed.day,
+      parsed.hour,
+      parsed.minute,
+      parsed.second,
+      parsed.millisecond,
+      parsed.microsecond,
+    ).subtract(QuarryTime.offset);
+  }
 
-  /// Start of the day after [day] — the exclusive end of a day range, so a
-  /// row at 23:50 on [day] is still inside it.
+  /// UTC start of the IST day represented by [day], matching Supabase reads.
+  static DateTime? _dayStart(DateTime? day) =>
+      day == null ? null : QuarryTime.dayStartUtc(day);
+
+  /// UTC start of the next IST day (the exclusive range end).
   static DateTime? _dayEndExclusive(DateTime? day) =>
-      day == null ? null : DateTime(day.year, day.month, day.day + 1);
+      day == null ? null : QuarryTime.dayEndExclusiveUtc(day);
 }
 
 /// Mutable per-day tally used while building a [DailyReport] locally.

@@ -470,14 +470,14 @@ void main() {
         id: 'late-on-the-5th',
         customerId: 'c1',
         amount: 100,
-        paidAt: DateTime(2026, 3, 5, 23, 50),
+        paidAt: DateTime.utc(2026, 3, 5, 18, 20), // 23:50 IST
       );
       await addPayment(
         repo,
         id: 'early-on-the-6th',
         customerId: 'c1',
         amount: 200,
-        paidAt: DateTime(2026, 3, 6, 0, 10),
+        paidAt: DateTime.utc(2026, 3, 5, 18, 40), // 00:10 IST on the 6th
       );
 
       Future<List<String>> idsFor(DateTime from, DateTime to) async {
@@ -524,7 +524,7 @@ void main() {
         id: 'last-instant',
         customerId: 'c1',
         amount: 100,
-        paidAt: DateTime(2026, 3, 5, 23, 59, 59, 999),
+        paidAt: DateTime.utc(2026, 3, 5, 18, 29, 59, 999),
       );
       final page = await repo.fetchPaymentsPage(
         offset: 0,

@@ -697,6 +697,19 @@ class QuarryRepository extends ChangeNotifier {
         .toList(growable: false);
   }
 
+  Future<List<LoadEntry>> fetchUnpaidLoadsPage({
+    required String customerId,
+    required int offset,
+    required int limit,
+  }) async {
+    final rows = await _dataSource.readUnpaidLoadsPage(
+      customerId: customerId,
+      offset: offset,
+      limit: limit,
+    );
+    return rows.map(LoadEntry.fromJson).toList();
+  }
+
   Future<List<Payment>> fetchLoadPaymentsPage({
     required String loadId,
     required int offset,
