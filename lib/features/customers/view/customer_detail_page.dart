@@ -1,26 +1,28 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
-import '../../../core/data/quarry_data_source.dart';
 import '../../../core/enums/enums.dart';
+import '../../../core/utils/contact_launcher.dart';
 import '../../../core/utils/dimensions.dart';
-import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/widgets/paged_list_controller.dart';
+import '../../../core/widgets/slate_app_bar.dart';
 import '../model/customer.dart';
 import '../model/ledger_entry.dart';
-import '../model/ledger_filters.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_scope.dart';
-import '../../sales/view/load_form_page.dart';
 import '../../payments/view/payment_form_page.dart';
 import '../../sales/view/load_detail_page.dart';
 import 'customer_form_page.dart';
 
-/// Customer ledger page showing profile, balance, loads, and payments.
+/// Which slice of a customer's ledger a tab shows.
+enum _LedgerTab { loads, payments, ledger }
+
+/// Customer detail page: profile, contact actions, balance, and the ledger
+/// split into Loads / Payments / Ledger tabs, styled to the reference.
 class CustomerDetailPage extends StatefulWidget {
   const CustomerDetailPage({super.key, required this.customerId});
 
@@ -32,7 +34,7 @@ class CustomerDetailPage extends StatefulWidget {
 
 class _CustomerDetailPageState extends State<CustomerDetailPage> {
   late PagedListController<LedgerEntry> _controller;
-  LedgerFilters _filters = const LedgerFilters();
+  _LedgerTab _tab = _LedgerTab.loads;
   final _scrollController = ScrollController();
   bool _controllerInitialised = false;
 
@@ -50,21 +52,24 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     }
   }
 
+  /// The ledger type the current tab asks the server for (null = both).
+  LedgerEntryType? get _tabType => switch (_tab) {
+    _LedgerTab.loads => LedgerEntryType.load,
+    _LedgerTab.payments => LedgerEntryType.payment,
+    _LedgerTab.ledger => null,
+  };
+
   PagedListController<LedgerEntry> _buildController() {
     final repo = RepositoryScope.read(context);
     return PagedListController<LedgerEntry>(
       idOf: (e) => e.key,
-      fetch: ({required int offset, required int limit}) {
-        final f = _filters;
-        return repo.fetchCustomerLedgerPage(
-          customerId: widget.customerId,
-          offset: offset,
-          limit: limit,
-          type: f.type,
-          dateFrom: f.dateRange?.start,
-          dateTo: f.dateRange?.end,
-        );
-      },
+      fetch: ({required int offset, required int limit}) =>
+          repo.fetchCustomerLedgerPage(
+            customerId: widget.customerId,
+            offset: offset,
+            limit: limit,
+            type: _tabType,
+          ),
     );
   }
 
@@ -103,10 +108,11 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     await _loadBalance();
   }
 
-  void _applyFilters(LedgerFilters filters) {
-    if (filters == _filters) return;
-    setState(() => _filters = filters);
-    // Only the ledger is filtered; the header balance is the whole customer.
+  void _selectTab(_LedgerTab tab) {
+    if (tab == _tab) return;
+    setState(() => _tab = tab);
+    _scrollController.jumpTo(0);
+    // The ledger rows differ per tab; re-read from the top for the new slice.
     _controller.loadFirst();
   }
 
@@ -134,32 +140,30 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     if (mounted) await _reloadAll();
   }
 
-  Future<void> _openFilterSheet() async {
-    final result = await showModalBottomSheet<LedgerFilters>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _LedgerFilterSheet(current: _filters),
+  /// Opens the edit form. The form returns `'deleted'` when the customer was
+  /// deleted from there, in which case this detail page closes too.
+  Future<void> _openEdit(Customer customer) async {
+    final result = await Navigator.push<Object?>(
+      context,
+      MaterialPageRoute(builder: (_) => CustomerFormPage(customer: customer)),
     );
-    if (result != null) _applyFilters(result);
+    if (!mounted) return;
+    if (result == 'deleted') {
+      Navigator.pop(context);
+      return;
+    }
+    await _reloadAll();
   }
 
-  Future<void> _confirmDelete(Customer customer) async {
-    final repo = RepositoryScope.read(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => _DeleteCustomerDialog(
-        customerName: customer.name,
-        countHistory: () => repo.countCustomerHistory(widget.customerId),
-      ),
-    );
-    if (ok != true || !mounted) return;
-    try {
-      await repo.deleteCustomer(widget.customerId);
-      if (mounted) Navigator.pop(context);
-    } catch (error) {
-      if (mounted) {
-        ToastificationHelper.showError(context, friendlyErrorMessage(error));
-      }
+  Future<void> _call(String phone) async {
+    if (!await ContactLauncher.call(phone) && mounted) {
+      ToastificationHelper.showError(context, 'Could not open the dialer.');
+    }
+  }
+
+  Future<void> _whatsApp(String phone) async {
+    if (!await ContactLauncher.whatsApp(phone) && mounted) {
+      ToastificationHelper.showError(context, 'Could not open WhatsApp.');
     }
   }
 
@@ -173,41 +177,17 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Customer'),
+      appBar: SlateAppBar(
+        title: customer.name,
         actions: [
-          // Read-only users can still filter the ledger.
-          IconButton(
-            tooltip: 'Filter',
-            icon: Badge(
-              isLabelVisible: !_filters.isEmpty,
-              child: const Icon(Icons.filter_list_outlined),
-            ),
-            onPressed: _openFilterSheet,
-          ),
-          if (canWrite) ...[
+          if (canWrite)
             IconButton(
               tooltip: 'Edit',
               icon: const Icon(Icons.edit_outlined),
-              onPressed: () => _open(CustomerFormPage(customer: customer)),
+              onPressed: () => _openEdit(customer),
             ),
-            IconButton(
-              tooltip: 'Delete',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () => _confirmDelete(customer),
-            ),
-          ],
         ],
       ),
-      floatingActionButton: canWrite
-          ? FloatingActionButton.extended(
-              heroTag: 'fab_record_payment',
-              onPressed: () =>
-                  _open(PaymentFormPage(customerId: widget.customerId)),
-              icon: const Icon(Icons.payments_outlined),
-              label: const Text('Record Payment'),
-            )
-          : null,
       body: ListenableBuilder(
         listenable: _controller,
         builder: (context, _) => _buildBody(context, customer, canWrite),
@@ -216,55 +196,25 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
   }
 
   Widget _buildBody(BuildContext context, Customer customer, bool canWrite) {
+    final d = context.dimensions;
     final c = _controller;
-    final colors = context.colors;
 
-    // Everything above the ledger rows scrolls with them, as it always has.
     final top = <Widget>[
-      _header(context, customer),
-      SizedBox(height: (Dimensions.height10 * 1.6)),
-      _balanceCard(context),
-      if (canWrite) ...[
-        SizedBox(height: (Dimensions.height10 * 1.6)),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () =>
-                    _open(LoadFormPage(initialCustomerId: widget.customerId)),
-                icon: Icon(
-                  Icons.local_shipping_outlined,
-                  size: (Dimensions.radius15 * 1.2),
-                ),
-                label: const Text('New Load'),
-              ),
-            ),
-          ],
-        ),
-      ],
-      SizedBox(height: (Dimensions.height10 * 1.6)),
-      Text(
-        'Ledger',
-        style: TextStyle(
-          fontWeight: FontWeight.w600,
-          fontSize: (Dimensions.font16 * 0.9375),
-          color: colors.textPrimary,
-        ),
-      ),
-      SizedBox(height: (Dimensions.height10 * 0.8)),
-      if (!_filters.isEmpty)
-        _ActiveFilterRow(
-          filters: _filters,
-          onClear: _applyFilters,
-          onClearAll: () => _applyFilters(const LedgerFilters()),
-        ),
+      _profileCard(context, customer),
+      SizedBox(height: d.height(14)),
+      _balanceCard(context, canWrite),
+      SizedBox(height: d.height(16)),
+      _tabBar(context),
+      SizedBox(height: d.height(12)),
+      if (_tab == _LedgerTab.ledger && c.items.isNotEmpty)
+        _ledgerHeader(context),
     ];
 
     // While there are no rows to show, one state widget stands in for them.
     Widget? state;
     if (c.isLoadingFirst) {
       state = Padding(
-        padding: EdgeInsets.symmetric(vertical: (Dimensions.height10 * 4)),
+        padding: EdgeInsets.symmetric(vertical: d.height(40)),
         child: const Center(child: CircularProgressIndicator()),
       );
     } else if (c.items.isEmpty && c.error != null) {
@@ -275,14 +225,12 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
         action: ElevatedButton(onPressed: c.retry, child: const Text('Retry')),
       );
     } else if (c.items.isEmpty) {
-      state = SectionCard(
-        child: Text(
-          _filters.isEmpty
-              ? 'No transactions yet.'
-              : 'No matching entries. Adjust filters to see other '
-                    'transactions.',
-          style: TextStyle(color: colors.textSecondary),
-        ),
+      state = _EmptyTab(
+        text: switch (_tab) {
+          _LedgerTab.loads => 'No loads yet.',
+          _LedgerTab.payments => 'No payments yet.',
+          _LedgerTab.ledger => 'No transactions yet.',
+        },
       );
     }
 
@@ -293,7 +241,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
       child: NotificationListener<ScrollNotification>(
         onNotification: (n) {
           if (n is ScrollEndNotification &&
-              n.metrics.extentAfter < (Dimensions.height10 * 20)) {
+              n.metrics.extentAfter < d.height(200)) {
             c.loadMore();
           }
           return false;
@@ -302,17 +250,21 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
           controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.fromLTRB(
-            (Dimensions.width10 * 1.6),
-            (Dimensions.height10 * 1.6),
-            (Dimensions.width10 * 1.6),
-            (Dimensions.height10 * 9.6),
+            d.width(16),
+            d.height(16),
+            d.width(16),
+            d.height(96),
           ),
           itemCount: top.length + rowCount,
           itemBuilder: (_, i) {
             if (i < top.length) return top[i];
             if (state != null) return state;
             final j = i - top.length;
-            if (j < c.items.length) return _ledgerTile(context, c.items[j]);
+            if (j < c.items.length) {
+              // The last ledger row rounds the statement's bottom corners.
+              final roundBottom = j == c.items.length - 1 && !c.hasMore;
+              return _row(context, c.items[j], roundBottom: roundBottom);
+            }
             return _BottomRow(controller: c);
           },
         ),
@@ -320,149 +272,79 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     );
   }
 
-  Widget _header(BuildContext context, Customer c) {
-    final colors = context.colors;
-    return SectionCard(
-      child: Row(
-        children: [
-          InitialsAvatar(name: c.name, size: (Dimensions.radius15 * 3.466667)),
-          SizedBox(width: (Dimensions.width10 * 1.4)),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  c.name,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: Dimensions.font16,
-                    color: colors.textPrimary,
-                  ),
-                ),
-                if (c.company.isNotEmpty)
-                  Text(
-                    c.company,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: (Dimensions.font16 * 0.8125),
-                    ),
-                  ),
-                if (c.phone.isNotEmpty)
-                  Padding(
-                    padding: EdgeInsets.only(top: (Dimensions.height10 * 0.4)),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.phone,
-                          size: (Dimensions.radius15 * 0.933333),
-                          color: colors.textTertiary,
-                        ),
-                        SizedBox(width: (Dimensions.width10 * 0.4)),
-                        Text(
-                          c.phone,
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: (Dimensions.font16 * 0.8125),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (c.address.isNotEmpty)
-                  Padding(
-                    padding: EdgeInsets.only(top: (Dimensions.height10 * 0.2)),
-                    child: Text(
-                      c.address,
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: (Dimensions.font16 * 0.78125),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  // ── Profile ────────────────────────────────────────────────────────────
 
-  Widget _balanceCard(BuildContext context) {
+  Widget _profileCard(BuildContext context, Customer customer) {
+    final d = context.dimensions;
     final colors = context.colors;
-    final b = _balance;
-    final outstanding = (b?['outstanding'] as num?)?.toDouble();
-    final billed = (b?['total_billed'] as num?)?.toDouble();
-    final collected = (b?['total_collected'] as num?)?.toDouble();
-    final opening = (b?['opening_balance'] as num?)?.toDouble() ?? 0;
-    final overdue = (outstanding ?? 0) > 0;
+    final subtitle = [
+      customer.phone,
+      customer.address,
+    ].where((s) => s.isNotEmpty).join(' · ');
 
-    return SectionCard(
+    return _Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              InitialsAvatar(
+                name: customer.name,
+                size: d.scale(52),
+                background: AppColors.primary,
+                foreground: Colors.white,
+              ),
+              SizedBox(width: d.width(14)),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Outstanding balance',
+                      customer.name,
                       style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: (Dimensions.font16 * 0.8125),
+                        fontWeight: FontWeight.w700,
+                        fontSize: d.font(17),
+                        color: colors.textPrimary,
                       ),
                     ),
-                    SizedBox(height: (Dimensions.height10 * 0.4)),
-                    Text(
-                      outstanding == null ? '—' : Fmt.money(outstanding),
-                      style: TextStyle(
-                        fontSize: (Dimensions.font16 * 1.5),
-                        fontWeight: FontWeight.w800,
-                        color: outstanding == null
-                            ? colors.textTertiary
-                            : (overdue ? AppColors.warn : AppColors.ok),
-                      ),
-                    ),
-                    if (_balanceError)
+                    if (subtitle.isNotEmpty) ...[
+                      SizedBox(height: d.height(3)),
                       Text(
-                        'Balance unavailable. Pull down to retry.',
+                        subtitle,
                         style: TextStyle(
-                          color: colors.textTertiary,
-                          fontSize: (Dimensions.font16 * 0.75),
+                          color: colors.textSecondary,
+                          fontSize: d.font(13),
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),
-              if (overdue)
-                Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: Dimensions.width10,
-                    vertical: (Dimensions.height10 * 0.6),
+            ],
+          ),
+          if (customer.phone.isNotEmpty) ...[
+            SizedBox(height: d.height(14)),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _call(customer.phone),
+                    icon: Icon(Icons.call_outlined, size: d.scale(18)),
+                    label: const Text('Call'),
                   ),
-                  decoration: BoxDecoration(
-                    color: AppColors.warn.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(Dimensions.radius20),
-                  ),
-                  child: Text(
-                    'Due',
-                    style: TextStyle(
-                      color: AppColors.warn,
-                      fontWeight: FontWeight.w600,
-                      fontSize: (Dimensions.font16 * 0.75),
+                ),
+                SizedBox(width: d.width(12)),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _whatsApp(customer.phone),
+                    icon: Icon(Icons.chat_outlined, size: d.scale(18)),
+                    label: const Text('WhatsApp'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.ok,
+                      side: const BorderSide(color: AppColors.ok),
                     ),
                   ),
                 ),
-            ],
-          ),
-          if (b != null) ...[
-            SizedBox(height: (Dimensions.height10 * 1.2)),
-            Row(
-              children: [
-                if (opening != 0) _stat(context, 'Opening', opening),
-                _stat(context, 'Billed', billed ?? 0),
-                _stat(context, 'Collected', collected ?? 0),
               ],
             ),
           ],
@@ -471,25 +353,123 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     );
   }
 
-  Widget _stat(BuildContext context, String label, double value) {
+  // ── Balance ────────────────────────────────────────────────────────────
+
+  Widget _balanceCard(BuildContext context, bool canWrite) {
+    final d = context.dimensions;
     final colors = context.colors;
-    return Expanded(
-      child: Column(
+    final b = _balance;
+    final outstanding = (b?['outstanding'] as num?)?.toDouble();
+    final billed = (b?['total_billed'] as num?)?.toDouble() ?? 0;
+    final collected = (b?['total_collected'] as num?)?.toDouble() ?? 0;
+
+    final Widget figures;
+    if (b == null) {
+      figures = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            label,
+            'Outstanding balance',
+            style: TextStyle(color: colors.textSecondary, fontSize: d.font(13)),
+          ),
+          SizedBox(height: d.height(4)),
+          Text(
+            '—',
             style: TextStyle(
+              fontSize: d.font(24),
+              fontWeight: FontWeight.w800,
               color: colors.textTertiary,
-              fontSize: (Dimensions.font16 * 0.75),
             ),
           ),
+          if (_balanceError)
+            Padding(
+              padding: EdgeInsets.only(top: d.height(2)),
+              child: Text(
+                'Balance unavailable. Pull down to retry.',
+                style: TextStyle(
+                  color: colors.textTertiary,
+                  fontSize: d.font(12),
+                ),
+              ),
+            ),
+        ],
+      );
+    } else {
+      final overdue = (outstanding ?? 0) > 0;
+      figures = Row(
+        children: [
+          _balCol(context, 'Total Billed', billed, colors.textPrimary),
+          _vDivider(context),
+          _balCol(context, 'Paid', collected, AppColors.ok),
+          _vDivider(context),
+          _balCol(
+            context,
+            'Due',
+            outstanding ?? 0,
+            overdue ? AppColors.warn : AppColors.ok,
+          ),
+        ],
+      );
+    }
+
+    return _Card(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          Padding(padding: EdgeInsets.all(d.width(16)), child: figures),
+          if (canWrite) ...[
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                d.width(16),
+                0,
+                d.width(16),
+                d.width(16),
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () =>
+                      _open(PaymentFormPage(customerId: widget.customerId)),
+                  icon: const Icon(Icons.payments_outlined),
+                  label: const Text('Receive Payment'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.accent,
+                    foregroundColor: AppColors.onAccent,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _balCol(
+    BuildContext context,
+    String label,
+    double value,
+    Color valueColor,
+  ) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    return Expanded(
+      child: Column(
+        children: [
           Text(
-            Fmt.money(value),
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              color: colors.textPrimary,
-              fontSize: (Dimensions.font16 * 0.875),
+            label,
+            style: TextStyle(color: colors.textSecondary, fontSize: d.font(12)),
+          ),
+          SizedBox(height: d.height(4)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              Fmt.money(value),
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: d.font(16),
+                color: valueColor,
+              ),
             ),
           ),
         ],
@@ -497,109 +477,335 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     );
   }
 
-  /// The text under a row's title, after the date.
-  String _detailFor(LedgerEntry e) {
-    if (e.isLoad) {
-      final unit = MeasurementUnit.fromName(e.unit);
-      return [
-        if (e.challanNumber.isNotEmpty) 'Challan ${e.challanNumber}',
-        if (e.quantity != null && e.rate != null)
-          '${Fmt.qty(e.quantity!)} ${unit.shortLabel} × ${Fmt.money(e.rate!)}',
-      ].join(' · ');
-    }
-    return [
-      e.reference.isEmpty ? e.notes : e.reference,
-      if (e.challanNumber.isNotEmpty) 'against Challan ${e.challanNumber}',
-    ].where((s) => s.isNotEmpty).join(' · ');
+  Widget _vDivider(BuildContext context) => Container(
+    width: 1,
+    height: context.dimensions.height(34),
+    color: context.colors.border,
+  );
+
+  // ── Tabs ─────────────────────────────────────────────────────────────────
+
+  Widget _tabBar(BuildContext context) {
+    final colors = context.colors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colors.border)),
+      ),
+      child: Row(
+        children: [
+          _tabButton(context, 'Loads', _LedgerTab.loads),
+          _tabButton(context, 'Payments', _LedgerTab.payments),
+          _tabButton(context, 'Ledger', _LedgerTab.ledger),
+        ],
+      ),
+    );
   }
 
-  Widget _ledgerTile(BuildContext context, LedgerEntry e) {
+  Widget _tabButton(BuildContext context, String label, _LedgerTab tab) {
+    final d = context.dimensions;
     final colors = context.colors;
-    final detail = _detailFor(e);
-    // A load row always carries the name frozen on the load (loads.product_name
-    // is NOT NULL), so there is no generic fallback.
-    final title = e.isLoad
-        ? e.productName
-        : 'Payment · ${e.method?.label ?? ''}';
-    return Padding(
-      padding: EdgeInsets.only(bottom: (Dimensions.height10 * 0.8)),
+    final selected = _tab == tab;
+    return Expanded(
       child: InkWell(
-        borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
+        onTap: () => _selectTab(tab),
+        child: Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: d.height(10)),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  fontSize: d.font(14),
+                  color: selected ? colors.textPrimary : colors.textSecondary,
+                ),
+              ),
+            ),
+            Container(
+              height: 2,
+              color: selected ? AppColors.primary : Colors.transparent,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── Rows ───────────────────────────────────────────────────────────────
+
+  Widget _row(BuildContext context, LedgerEntry e, {bool roundBottom = false}) {
+    return switch (_tab) {
+      _LedgerTab.loads => _loadCard(context, e),
+      _LedgerTab.payments => _paymentCard(context, e),
+      _LedgerTab.ledger => _ledgerRow(context, e, roundBottom: roundBottom),
+    };
+  }
+
+  Widget _loadCard(BuildContext context, LedgerEntry e) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    final unit = MeasurementUnit.fromName(e.unit);
+    final heading = [
+      if (e.truckNumber.isNotEmpty) e.truckNumber,
+      if (e.challanNumber.isNotEmpty) '#${e.challanNumber}',
+    ].join(' · ');
+    final meta = [
+      Fmt.date(e.at),
+      if (e.productName.isNotEmpty) e.productName,
+      if (e.quantity != null) '${Fmt.qty(e.quantity!)} ${unit.shortLabel}',
+    ].join(' · ');
+    final due = e.paymentStatus == PaymentStatus.credit;
+
+    return _rowCard(
+      context,
+      onTap: () => _open(LoadDetailPage(loadId: e.entryId)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  heading.isNotEmpty ? heading : e.productName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: d.font(14.5),
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+              if (e.paymentStatus != null) ...[
+                SizedBox(width: d.width(8)),
+                PaymentStatusChip(
+                  status: e.paymentStatus!,
+                  referenceStyle: true,
+                ),
+              ],
+            ],
+          ),
+          SizedBox(height: d.height(5)),
+          Text(
+            meta,
+            style: TextStyle(color: colors.textSecondary, fontSize: d.font(12)),
+          ),
+          SizedBox(height: d.height(6)),
+          Text(
+            Fmt.money(e.amount),
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: d.font(15),
+              color: due ? AppColors.warn : colors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _paymentCard(BuildContext context, LedgerEntry e) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    // The method names the row; the free-text reference (cheque/UPI/bank ref)
+    // is the instrument chip; the server-assigned receipt number is the "Ref"
+    // line. Each piece shows only when there is real data for it.
+    final meta = [
+      Fmt.date(e.at),
+      if (e.receiptNumber.isNotEmpty) 'Ref #${e.receiptNumber}',
+      if (e.challanNumber.isNotEmpty) 'against #${e.challanNumber}',
+    ].join(' · ');
+
+    return _rowCard(
+      context,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        e.method?.label ?? 'Payment',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: d.font(14.5),
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (e.reference.isNotEmpty) ...[
+                      SizedBox(width: d.width(8)),
+                      _InstrumentChip(text: e.reference),
+                    ],
+                  ],
+                ),
+                SizedBox(height: d.height(5)),
+                Text(
+                  meta,
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: d.font(12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(width: d.width(10)),
+          Text(
+            '+ ${Fmt.money(e.amount)}',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: d.font(15),
+              color: AppColors.ok,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The statement header: Particulars · Dr/Cr · Balance.
+  Widget _ledgerHeader(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    TextStyle head() => TextStyle(
+      fontWeight: FontWeight.w600,
+      fontSize: d.font(11.5),
+      color: colors.textSecondary,
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surfaceLight,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(d.scale(14))),
+        border: Border.all(color: colors.border),
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: d.width(14),
+        vertical: d.height(9),
+      ),
+      child: Row(
+        children: [
+          Expanded(flex: 5, child: Text('Particulars', style: head())),
+          Expanded(
+            flex: 3,
+            child: Text('Dr / Cr', textAlign: TextAlign.end, style: head()),
+          ),
+          Expanded(
+            flex: 3,
+            child: Text('Balance', textAlign: TextAlign.end, style: head()),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One statement row: particulars on the left, the signed movement in the
+  /// middle (a load debits the customer in red, a payment credits in green),
+  /// and the running balance after it on the right.
+  Widget _ledgerRow(
+    BuildContext context,
+    LedgerEntry e, {
+    bool roundBottom = false,
+  }) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    final title = e.isLoad
+        ? (e.challanNumber.isNotEmpty ? 'Challan #${e.challanNumber}' : 'Load')
+        : (e.receiptNumber.isNotEmpty
+              ? 'Payment #${e.receiptNumber}'
+              : 'Payment');
+    final subtitle =
+        '${Fmt.dayMonth(e.at)} · '
+        '${e.isLoad ? e.productName : (e.method?.label ?? '')}';
+    final radius = roundBottom
+        ? BorderRadius.vertical(bottom: Radius.circular(d.scale(14)))
+        : BorderRadius.zero;
+
+    return Material(
+      color: colors.card,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
         onTap: e.isLoad ? () => _open(LoadDetailPage(loadId: e.entryId)) : null,
         child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: (Dimensions.width10 * 1.4),
-            vertical: (Dimensions.height10 * 1.2),
-          ),
           decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
-            border: Border.all(color: colors.border),
+            borderRadius: radius,
+            border: Border(
+              left: BorderSide(color: colors.border),
+              right: BorderSide(color: colors.border),
+              bottom: BorderSide(color: colors.border),
+            ),
+          ),
+          padding: EdgeInsets.symmetric(
+            horizontal: d.width(14),
+            vertical: d.height(11),
           ),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                e.isDebit ? Icons.north_east : Icons.south_west,
-                size: (Dimensions.radius15 * 1.2),
-                color: e.isDebit ? AppColors.warn : AppColors.ok,
-              ),
-              SizedBox(width: (Dimensions.width10 * 1.2)),
               Expanded(
+                flex: 5,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            title,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: colors.textPrimary,
-                              fontSize: (Dimensions.font16 * 0.84375),
-                            ),
-                          ),
-                        ),
-                        if (e.paymentStatus != null) ...[
-                          SizedBox(width: (Dimensions.width10 * 0.8)),
-                          PaymentStatusChip(
-                            status: e.paymentStatus!,
-                            dense: true,
-                          ),
-                        ],
-                      ],
-                    ),
                     Text(
-                      '${Fmt.date(e.at)}${detail.isNotEmpty ? ' · $detail' : ''}',
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: d.font(13.5),
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    SizedBox(height: d.height(2)),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.textTertiary,
-                        fontSize: (Dimensions.font16 * 0.75),
+                        fontSize: d.font(11.5),
                       ),
                     ),
                   ],
                 ),
               ),
-              SizedBox(width: Dimensions.width10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
+              Expanded(
+                flex: 3,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
                     '${e.isDebit ? '+' : '-'}${Fmt.money(e.amount)}',
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
-                      color: e.isDebit ? colors.textPrimary : AppColors.ok,
+                      fontSize: d.font(13.5),
+                      color: e.isDebit ? AppColors.warn : AppColors.ok,
                     ),
                   ),
-                  // The customer's balance after this entry, from the server.
-                  Text(
-                    'Bal ${Fmt.money(e.balanceAfter)}',
+                ),
+              ),
+              Expanded(
+                flex: 3,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    Fmt.money(e.balanceAfter),
                     style: TextStyle(
-                      color: colors.textTertiary,
-                      fontSize: (Dimensions.font16 * 0.6875),
+                      fontWeight: FontWeight.w700,
+                      fontSize: d.font(13.5),
+                      color: colors.textPrimary,
                     ),
                   ),
-                ],
+                ),
               ),
             ],
           ),
@@ -607,102 +813,118 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
       ),
     );
   }
+
+  Widget _rowCard(
+    BuildContext context, {
+    required Widget child,
+    VoidCallback? onTap,
+  }) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    return Padding(
+      padding: EdgeInsets.only(bottom: d.height(10)),
+      child: Material(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(d.scale(14)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(d.scale(14)),
+          onTap: onTap,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(d.scale(14)),
+              border: Border.all(color: colors.border),
+            ),
+            padding: EdgeInsets.symmetric(
+              horizontal: d.width(14),
+              vertical: d.height(12),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-// ── Delete confirmation ──────────────────────────────────────────────────────
+/// A plain white card used for the profile and balance blocks.
+class _Card extends StatelessWidget {
+  const _Card({required this.child, this.padding});
 
-class _DeleteCustomerDialog extends StatefulWidget {
-  const _DeleteCustomerDialog({
-    required this.customerName,
-    required this.countHistory,
-  });
-
-  final String customerName;
-  final Future<CustomerHistoryCounts> Function() countHistory;
-
-  @override
-  State<_DeleteCustomerDialog> createState() => _DeleteCustomerDialogState();
-}
-
-class _DeleteCustomerDialogState extends State<_DeleteCustomerDialog> {
-  CustomerHistoryCounts? _counts;
-  bool _countFailed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _count();
-  }
-
-  Future<void> _count() async {
-    try {
-      final counts = await widget.countHistory();
-      if (!mounted) return;
-      setState(() => _counts = counts);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _countFailed = true);
-    }
-  }
-
-  bool get _counting => _counts == null && !_countFailed;
+  final Widget child;
+  final EdgeInsets? padding;
 
   @override
   Widget build(BuildContext context) {
-    final name = widget.customerName;
-    final counts = _counts;
+    final d = context.dimensions;
+    final colors = context.colors;
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(d.scale(16)),
+        border: Border.all(color: colors.border),
+      ),
+      padding: padding ?? EdgeInsets.all(d.width(16)),
+      child: child,
+    );
+  }
+}
 
-    final Widget content;
-    if (_counting) {
-      content = Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Delete "$name"?'),
-          const SizedBox(height: 12),
-          const Row(
-            children: [
-              SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              SizedBox(width: 12),
-              Expanded(child: Text('Checking their loads and payments…')),
-            ],
+/// Small grey pill beside a payment's method, carrying the instrument
+/// reference the user entered (cheque/UPI/bank ref).
+class _InstrumentChip extends StatelessWidget {
+  const _InstrumentChip({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: d.width(120)),
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: d.width(8),
+          vertical: d.height(2),
+        ),
+        decoration: BoxDecoration(
+          color: colors.surfaceLight,
+          borderRadius: BorderRadius.circular(AppRadii.full),
+        ),
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: colors.textSecondary,
+            fontSize: d.font(11),
+            fontWeight: FontWeight.w600,
           ),
-        ],
-      );
-    } else if (counts != null && counts.hasHistory) {
-      content = Text(
-        'Delete "$name"? Their ${counts.loads} load(s) and '
-        '${counts.payments} payment(s) will show no customer until '
-        'restored. $recentlyDeletedNote',
-      );
-    } else if (counts != null) {
-      content = Text('Delete "$name"? $recentlyDeletedNote');
-    } else {
-      // The count failed: no numbers, and nothing that reads as "none".
-      content = Text(
-        'Delete "$name"? Their loads and payments will show no customer '
-        'until restored. $recentlyDeletedNote',
-      );
-    }
+        ),
+      ),
+    );
+  }
+}
 
-    return AlertDialog(
-      title: const Text('Delete customer?'),
-      content: content,
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
-        ),
-        TextButton(
-          onPressed: _counting ? null : () => Navigator.pop(context, true),
-          style: TextButton.styleFrom(foregroundColor: AppColors.warn),
-          child: const Text('Delete'),
-        ),
-      ],
+class _EmptyTab extends StatelessWidget {
+  const _EmptyTab({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(d.scale(14)),
+        border: Border.all(color: colors.border),
+      ),
+      padding: EdgeInsets.all(d.width(16)),
+      child: Text(text, style: TextStyle(color: colors.textSecondary)),
     );
   }
 }
@@ -763,270 +985,5 @@ class _BottomRow extends StatelessWidget {
       );
     }
     return const SizedBox.shrink();
-  }
-}
-
-// ── Active filter chips ──────────────────────────────────────────────────────
-
-class _ActiveFilterRow extends StatelessWidget {
-  const _ActiveFilterRow({
-    required this.filters,
-    required this.onClear,
-    required this.onClearAll,
-  });
-
-  final LedgerFilters filters;
-  final void Function(LedgerFilters) onClear;
-  final VoidCallback onClearAll;
-
-  @override
-  Widget build(BuildContext context) {
-    final chips = <_FilterChipData>[];
-
-    if (filters.dateRange != null) {
-      chips.add(
-        _FilterChipData(
-          label:
-              '${Fmt.shortDay(filters.dateRange!.start)}–${Fmt.shortDay(filters.dateRange!.end)}',
-          onRemove: () => onClear(filters.copyWith(clearDateRange: true)),
-        ),
-      );
-    }
-    if (filters.type != null) {
-      chips.add(
-        _FilterChipData(
-          label: filters.type == LedgerEntryType.load ? 'Loads' : 'Payments',
-          onRemove: () => onClear(filters.copyWith(clearType: true)),
-        ),
-      );
-    }
-
-    return SizedBox(
-      height: (Dimensions.height10 * 4.0),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          ...chips.map(
-            (c) => Padding(
-              padding: EdgeInsets.only(right: (Dimensions.width10 * 0.8)),
-              child: InputChip(
-                label: Text(c.label),
-                onDeleted: c.onRemove,
-                deleteIconColor: context.colors.textSecondary,
-                backgroundColor: AppColors.primary.withValues(alpha: 0.1),
-                labelStyle: TextStyle(
-                  color: AppColors.primary,
-                  fontSize: (Dimensions.font16 * 0.8125),
-                ),
-              ),
-            ),
-          ),
-          if (chips.length > 1)
-            TextButton(onPressed: onClearAll, child: const Text('Clear all')),
-        ],
-      ),
-    );
-  }
-}
-
-class _FilterChipData {
-  _FilterChipData({required this.label, required this.onRemove});
-  final String label;
-  final VoidCallback onRemove;
-}
-
-// ── Filter bottom sheet ──────────────────────────────────────────────────────
-
-class _LedgerFilterSheet extends StatefulWidget {
-  const _LedgerFilterSheet({required this.current});
-
-  final LedgerFilters current;
-
-  @override
-  State<_LedgerFilterSheet> createState() => _LedgerFilterSheetState();
-}
-
-class _LedgerFilterSheetState extends State<_LedgerFilterSheet> {
-  late LedgerFilters _draft;
-
-  @override
-  void initState() {
-    super.initState();
-    _draft = widget.current;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          (Dimensions.width10 * 1.6),
-          (Dimensions.height10 * 1.6),
-          (Dimensions.width10 * 1.6),
-          (Dimensions.height10 * 1.6),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header
-            Row(
-              children: [
-                Text(
-                  'Filters',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: (Dimensions.font16 * 1.0625),
-                    color: colors.textPrimary,
-                  ),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () =>
-                      setState(() => _draft = const LedgerFilters()),
-                  child: const Text('Clear all'),
-                ),
-              ],
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.2)),
-
-            // Date range.
-            _sectionLabel(context, 'Date range'),
-            SizedBox(height: (Dimensions.height10 * 0.6)),
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => _pickDateRange(context),
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: (Dimensions.width10 * 1.4),
-                  vertical: (Dimensions.height10 * 1.0),
-                ),
-                decoration: BoxDecoration(
-                  border: Border.all(color: colors.border),
-                  borderRadius: BorderRadius.circular(10),
-                  color: colors.card,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.event_outlined,
-                      color: colors.textSecondary,
-                      size: 18,
-                    ),
-                    SizedBox(width: (Dimensions.width10 * 0.8)),
-                    Expanded(
-                      child: Text(
-                        _draft.dateRange == null
-                            ? 'Any date'
-                            : '${Fmt.date(_draft.dateRange!.start)} – ${Fmt.date(_draft.dateRange!.end)}',
-                        style: TextStyle(
-                          color: _draft.dateRange == null
-                              ? colors.textTertiary
-                              : colors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    if (_draft.dateRange != null)
-                      GestureDetector(
-                        onTap: () => setState(
-                          () => _draft = _draft.copyWith(clearDateRange: true),
-                        ),
-                        child: Icon(
-                          Icons.close,
-                          size: 16,
-                          color: colors.textTertiary,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            SizedBox(height: (Dimensions.height10 * 1.4)),
-
-            // Type chips.
-            _sectionLabel(context, 'Show'),
-            SizedBox(height: (Dimensions.height10 * 0.6)),
-            Wrap(
-              spacing: (Dimensions.width10 * 0.8),
-              children: [
-                FilterChip(
-                  label: const Text('All'),
-                  selected: _draft.type == null,
-                  onSelected: (_) =>
-                      setState(() => _draft = _draft.copyWith(clearType: true)),
-                ),
-                FilterChip(
-                  label: const Text('Loads'),
-                  selected: _draft.type == LedgerEntryType.load,
-                  onSelected: (v) => setState(
-                    () => _draft = _draft.copyWith(
-                      type: v ? LedgerEntryType.load : null,
-                      clearType: !v,
-                    ),
-                  ),
-                ),
-                FilterChip(
-                  label: const Text('Payments'),
-                  selected: _draft.type == LedgerEntryType.payment,
-                  onSelected: (v) => setState(
-                    () => _draft = _draft.copyWith(
-                      type: v ? LedgerEntryType.payment : null,
-                      clearType: !v,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: (Dimensions.height10 * 2.0)),
-
-            // Apply button.
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => Navigator.pop(context, _draft),
-                child: const Text('Apply'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _sectionLabel(BuildContext context, String label) => Text(
-    label,
-    style: TextStyle(
-      fontWeight: FontWeight.w600,
-      fontSize: (Dimensions.font16 * 0.8125),
-      color: context.colors.textSecondary,
-    ),
-  );
-
-  Future<void> _pickDateRange(BuildContext context) async {
-    final now = DateTime.now();
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2020),
-      lastDate: now.add(const Duration(days: 1)),
-      initialDateRange:
-          _draft.dateRange ??
-          DateTimeRange(start: now.subtract(const Duration(days: 7)), end: now),
-    );
-    if (picked != null) {
-      setState(
-        () => _draft = _draft.copyWith(
-          dateRange: DateTimeRange(
-            start: DateTime(
-              picked.start.year,
-              picked.start.month,
-              picked.start.day,
-            ),
-            end: DateTime(picked.end.year, picked.end.month, picked.end.day),
-          ),
-        ),
-      );
-    }
   }
 }

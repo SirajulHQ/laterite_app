@@ -352,12 +352,27 @@ class DetailRow extends StatelessWidget {
 }
 
 /// Circle avatar with initials from a name.
+///
+/// By default it uses a soft tint of [color] (12% fill, [color] text). Pass
+/// [background] and [foreground] for the solid two-tone style the reference
+/// customer cards use (filled circle, contrasting initials).
 class InitialsAvatar extends StatelessWidget {
-  const InitialsAvatar({super.key, required this.name, this.size, this.color});
+  const InitialsAvatar({
+    super.key,
+    required this.name,
+    this.size,
+    this.color,
+    this.background,
+    this.foreground,
+  });
 
   final String name;
   final double? size;
   final Color? color;
+
+  /// Solid fill for the two-tone style. When set, [foreground] colors the text.
+  final Color? background;
+  final Color? foreground;
 
   @override
   Widget build(BuildContext context) {
@@ -368,20 +383,20 @@ class InitialsAvatar extends StatelessWidget {
                   ? parts.first.substring(0, 1)
                   : parts.first.substring(0, 1) + parts.last.substring(0, 1))
               .toUpperCase();
+    final solid = background != null;
     final c = color ?? AppColors.primary;
+    final fill = solid ? background! : c.withValues(alpha: 0.12);
+    final text = solid ? (foreground ?? Colors.white) : c;
     final dim = size ?? (Dimensions.radius15 * 2.933333);
     return Container(
       width: dim,
       height: dim,
       alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: c.withValues(alpha: 0.12),
-        shape: BoxShape.circle,
-      ),
+      decoration: BoxDecoration(color: fill, shape: BoxShape.circle),
       child: Text(
         initials,
         style: TextStyle(
-          color: c,
+          color: text,
           fontWeight: FontWeight.w700,
           fontSize: dim * 0.36,
         ),

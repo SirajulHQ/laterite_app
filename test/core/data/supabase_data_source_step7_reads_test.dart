@@ -92,6 +92,7 @@ void main() {
     'quarry_id': 'quarry-1',
     'customer_id': 'cust-1',
     'load_id': null,
+    'receipt_number': 'LQ-2026-R0042',
     'amount': 4000,
     'method': 'upi',
     'reference': null,
@@ -484,6 +485,7 @@ void main() {
         expect(chunk.next, isNull, reason: 'fewer rows than the limit asked');
         expect(chunk.rows.first['id'], 'p-2');
         expect(chunk.rows.first['loadId'], '');
+        expect(chunk.rows.first['receiptNumber'], 'LQ-2026-R0042');
         expect(chunk.rows.first['reference'], '');
         expect(Payment.fromJson(chunk.rows.first).amount, 4000.0);
       },

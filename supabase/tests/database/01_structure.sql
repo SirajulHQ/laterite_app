@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(68);
+select plan(76);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -41,8 +41,8 @@ select is(
    from pg_class c
    join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind = 'r'),
-  12,
-  'public holds exactly 12 tables (8 domain + quarries, profiles, quarry_counters, audit_log)'
+  13,
+  'public holds exactly 13 tables (8 domain + quarries, profiles, two counter tables, audit_log)'
 );
 
 
@@ -306,6 +306,23 @@ select is(
   'quarry_counters is granted to neither anon nor authenticated'
 );
 
+-- Receipt counters have the same server-only boundary as challan counters.
+select is(
+  (select count(*)::int from pg_policies
+   where tablename = 'quarry_receipt_counters'),
+  0,
+  'quarry_receipt_counters has no policies'
+);
+
+select is(
+  (select count(*)::int from information_schema.table_privileges
+   where table_schema = 'public'
+     and table_name = 'quarry_receipt_counters'
+     and grantee in ('anon', 'authenticated')),
+  0,
+  'quarry_receipt_counters is granted to neither anon nor authenticated'
+);
+
 
 -- ── Every view reads as the caller ──────────────────────────────────────────
 -- Without security_invoker a view runs with its owner's rights and sails past
@@ -384,6 +401,58 @@ select is(
    where tgname = 'loads_assign_challan_number' and not tgisinternal),
   1,
   'loads has the BEFORE INSERT trigger that overwrites challan_number'
+);
+
+
+-- ── Payment receipt numbering ───────────────────────────────────────────────
+select is(
+  (select count(*)::int
+   from information_schema.columns
+   where table_schema = 'public' and table_name = 'payments'
+     and column_name = 'receipt_number' and is_nullable = 'NO'),
+  1,
+  'payments.receipt_number is required'
+);
+
+select is(
+  (select count(*)::int from pg_constraint
+   where conname = 'payments_receipt_uq' and contype = 'u'),
+  1,
+  'payments has a full unique receipt constraint covering deleted rows'
+);
+
+select is(
+  (select count(*)::int from pg_trigger
+   where tgrelid = 'public.payments'::regclass
+     and tgname = 'payments_assign_receipt_number'
+     and tgenabled = 'O' and not tgisinternal),
+  1,
+  'payments has the enabled BEFORE INSERT receipt-number trigger'
+);
+
+select is(
+  (select count(*)::int from pg_constraint
+   where conname = 'quarry_receipt_counters_last_number_ck'
+     and contype = 'c'),
+  1,
+  'receipt counters cannot become negative'
+);
+
+select is(
+  (select count(*)::int from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'private' and p.proname = 'next_receipt_number'
+     and p.prosecdef and 'search_path=""' = any(p.proconfig)),
+  1,
+  'next_receipt_number is SECURITY DEFINER with an empty search_path'
+);
+
+select is(
+  (select count(*)::int from pg_trigger
+   where tgrelid = 'public.payments'::regclass
+     and tgname = 'payments_audit' and tgenabled = 'O'),
+  1,
+  'payments_audit is enabled after receipt-number backfill/repair'
 );
 
 

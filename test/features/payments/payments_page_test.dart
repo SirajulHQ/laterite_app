@@ -179,7 +179,7 @@ void main() {
       // Open the customer screen from the tile, as a user would.
       await tester.tap(find.text('Cust'));
       await tester.pumpAndSettle();
-      expect(find.text('Outstanding balance'), findsOneWidget);
+      expect(find.text('Receive Payment'), findsOneWidget);
 
       // Stand in for "Record Payment" there: a write through the repository.
       await repo.recordPayment(

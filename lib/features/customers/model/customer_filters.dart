@@ -4,6 +4,16 @@ import 'customer.dart';
 /// The balance chips on the Customers screen.
 enum CustomerFilter { all, owing, settled }
 
+/// How the Customers list is ordered, chosen from the header sort control.
+enum CustomerSort {
+  /// Alphabetical by name (case-insensitive). The default.
+  name,
+
+  /// Largest outstanding balance first. Falls back to [name] while balances
+  /// have not loaded, since the amount to sort by is not known yet.
+  dueHighToLow,
+}
+
 /// A customer owes when their outstanding balance is more than this many
 /// rupees. The same threshold the tile's "Due" label and the dashboard's
 /// overdue-customers count use, so the three always agree.
@@ -34,6 +44,7 @@ abstract final class CustomerFilters {
     required Map<String, double>? balances,
     required String query,
     required CustomerFilter filter,
+    CustomerSort sort = CustomerSort.name,
   }) {
     final matched = customers.where((c) => _matchesSearch(c, query));
 
@@ -44,13 +55,20 @@ abstract final class CustomerFilters {
             return filter == CustomerFilter.owing ? owing : !owing;
           }).toList();
 
-    if (balances != null && filter == CustomerFilter.owing) {
+    // Largest-first when the user asks for it, and (unchanged) for the Owing
+    // chip, which reads most naturally as "who owes the most". Either needs the
+    // balances; without them the order falls back to the name.
+    final byAmount =
+        balances != null &&
+        (sort == CustomerSort.dueHighToLow || filter == CustomerFilter.owing);
+
+    if (byAmount) {
       byBalance.sort((a, b) {
-        final byAmount = outstandingFor(
+        final cmp = outstandingFor(
           b,
           balances,
         ).compareTo(outstandingFor(a, balances));
-        return byAmount != 0 ? byAmount : _byName(a, b);
+        return cmp != 0 ? cmp : _byName(a, b);
       });
     } else {
       byBalance.sort(_byName);

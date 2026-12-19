@@ -17,6 +17,7 @@ void main() {
         // The real payload.
         'customer_id': 'cust-456',
         'load_id': 'load-789',
+        'receipt_number': 'LQ-2026-R0042',
         'amount': 7500.5,
         'method': 'upi',
         'reference': 'UPI-88213',
@@ -29,6 +30,7 @@ void main() {
       expect(mapped['id'], 'pay-123');
       expect(mapped['customerId'], 'cust-456');
       expect(mapped['loadId'], 'load-789');
+      expect(mapped['receiptNumber'], 'LQ-2026-R0042');
       expect(mapped['amount'], 7500.5);
       expect(mapped['method'], 'upi');
       expect(mapped['reference'], 'UPI-88213');
@@ -45,6 +47,7 @@ void main() {
       expect(payment.id, 'pay-123');
       expect(payment.customerId, 'cust-456');
       expect(payment.loadId, 'load-789');
+      expect(payment.receiptNumber, 'LQ-2026-R0042');
       expect(payment.amount, 7500.5);
       expect(payment.method, PaymentMethod.upi);
       expect(payment.reference, 'UPI-88213');
@@ -58,6 +61,7 @@ void main() {
         'id': 'pay-999',
         'customer_id': 'cust-999',
         'load_id': null,
+        'receipt_number': null,
         'amount': 1000,
         'method': 'cash',
         'reference': null,
@@ -67,6 +71,7 @@ void main() {
 
       final mapped = SupabaseRowMapper.paymentFromRow(fakeRow);
       expect(mapped['loadId'], '');
+      expect(mapped['receiptNumber'], '');
       expect(mapped['reference'], '');
       expect(mapped['notes'], '');
 

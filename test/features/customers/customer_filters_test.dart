@@ -325,6 +325,41 @@ void main() {
     });
   });
 
+  group('sort', () {
+    final people = [c('1', 'Amy'), c('2', 'Bob'), c('3', 'Cal')];
+    final balances = {'1': 200.0, '2': 1500.0, '3': 0.75};
+
+    test('Amount due orders the whole list largest first', () {
+      expect(
+        names(
+          CustomerFilters.apply(
+            customers: people,
+            balances: balances,
+            query: '',
+            filter: CustomerFilter.all,
+            sort: CustomerSort.dueHighToLow,
+          ),
+        ),
+        ['Bob', 'Amy', 'Cal'],
+      );
+    });
+
+    test('Amount due falls back to name while balances are unknown', () {
+      expect(
+        names(
+          CustomerFilters.apply(
+            customers: [c('1', 'Bob'), c('2', 'Amy')],
+            balances: null,
+            query: '',
+            filter: CustomerFilter.all,
+            sort: CustomerSort.dueHighToLow,
+          ),
+        ),
+        ['Amy', 'Bob'],
+      );
+    });
+  });
+
   group('noMatchesMessage', () {
     test('names what is active', () {
       expect(

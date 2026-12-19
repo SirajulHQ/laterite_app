@@ -6259,6 +6259,10 @@ async function testLoadRowWrites() {
       );
       close(res.body[0].amount, 1000, "its amount");
       eq(res.body[0].method, "upi", "its method");
+      assert(
+        /^LQ-\d{4}-R\d{4}$/.test(res.body[0].receipt_number),
+        `receipt number: ${res.body[0].receipt_number}`,
+      );
       eq(
         await balance(customer.id),
         { billed: 1000, collected: 1000, outstanding: 0 },
@@ -6519,10 +6523,18 @@ async function testPaymentWrites() {
       eq(first.status < 300, true, `record_payment failed: ${first.raw}`);
       eq(first.row.load_id, load.id, "the returned payment names its load");
       close(first.row.amount, 400, "the returned payment's amount");
+      assert(
+        /^LQ-\d{4}-R\d{4}$/.test(first.row.receipt_number),
+        `receipt number: ${first.row.receipt_number}`,
+      );
       eq(await loadState(load.id), { status: "partial", paid: 400 }, "partial");
 
       const second = await record(aToken, customer, load, 600);
       assert(second.status < 300, `record_payment failed: ${second.raw}`);
+      assert(
+        second.row.receipt_number !== first.row.receipt_number,
+        "each payment gets a unique receipt number",
+      );
       eq(await loadState(load.id), { status: "paid", paid: 1000 }, "paid");
     },
   );
@@ -6607,6 +6619,11 @@ async function testPaymentWrites() {
       assert(del2.status < 300, `soft_delete_payment failed: ${del2.raw}`);
       eq(del2.row.id, p2.row.id, "the deleted payment comes back");
       eq(del2.row.load_id, load.id, "naming the load that was re-synced");
+      eq(
+        del2.row.receipt_number,
+        p2.row.receipt_number,
+        "soft-delete preserves the receipt number",
+      );
       eq(
         await loadState(load.id),
         { status: "partial", paid: 400 },
@@ -7657,47 +7674,60 @@ async function testLockedColumns() {
     });
   }
 
-  await t("the same refusals hold for a reader, another quarry and anon", async () => {
-    const load = await newLoad(aToken, a);
-    const before = await stored(load.id);
-    for (const [column, value] of locked) {
-      for (const [who, token] of [
-        ["reader", readerToken],
-        ["another quarry", bToken],
-        ["anon", ANON_KEY],
-      ]) {
-        const res = await patch("loads", token, load.id, { [column]: value });
-        assert(
-          res.status >= 400,
-          `${who} PATCH of ${column} must fail: ${res.status} ${res.raw}`,
-        );
+  await t(
+    "the same refusals hold for a reader, another quarry and anon",
+    async () => {
+      const load = await newLoad(aToken, a);
+      const before = await stored(load.id);
+      for (const [column, value] of locked) {
+        for (const [who, token] of [
+          ["reader", readerToken],
+          ["another quarry", bToken],
+          ["anon", ANON_KEY],
+        ]) {
+          const res = await patch("loads", token, load.id, { [column]: value });
+          assert(
+            res.status >= 400,
+            `${who} PATCH of ${column} must fail: ${res.status} ${res.raw}`,
+          );
+        }
       }
-    }
-    eq(await stored(load.id), before, "nothing changed");
-  });
+      eq(await stored(load.id), before, "nothing changed");
+    },
+  );
 
-  await t("an older app build that sends the full edit shape is refused as a whole", async () => {
-    const load = await newLoad(aToken, a);
-    const before = await stored(load.id);
-    const res = await patch("loads", aToken, load.id, {
-      customer_id: before.customer_id,
-      truck_id: before.truck_id,
-      product_id: before.product_id,
-      driver_name: "Sunil",
-      driver_phone: "",
-      quantity: 12,
-      unit: before.unit,
-      rate: Number(before.rate),
-      total_amount: 1200,
-      payment_status: before.payment_status,
-      payment_method: before.payment_method,
-      paid_amount: Number(before.paid_amount),
-      notes: "edited",
-      loaded_at: before.loaded_at,
-    });
-    denied(res, "a body naming a locked column is refused, editable ones too");
-    eq(await stored(load.id), before, "even the editable columns were not applied");
-  });
+  await t(
+    "an older app build that sends the full edit shape is refused as a whole",
+    async () => {
+      const load = await newLoad(aToken, a);
+      const before = await stored(load.id);
+      const res = await patch("loads", aToken, load.id, {
+        customer_id: before.customer_id,
+        truck_id: before.truck_id,
+        product_id: before.product_id,
+        driver_name: "Sunil",
+        driver_phone: "",
+        quantity: 12,
+        unit: before.unit,
+        rate: Number(before.rate),
+        total_amount: 1200,
+        payment_status: before.payment_status,
+        payment_method: before.payment_method,
+        paid_amount: Number(before.paid_amount),
+        notes: "edited",
+        loaded_at: before.loaded_at,
+      });
+      denied(
+        res,
+        "a body naming a locked column is refused, editable ones too",
+      );
+      eq(
+        await stored(load.id),
+        before,
+        "even the editable columns were not applied",
+      );
+    },
+  );
 
   await t("the columns that were already frozen still are", async () => {
     const load = await newLoad(aToken, a);
@@ -7721,173 +7751,259 @@ async function testLockedColumns() {
 
   // ── loads: the editable columns still work ───────────────────────────────
 
-  await t("all eight editable columns can still be changed in one edit", async () => {
-    const customer2 = await newCustomer("Moved to");
-    const load = await newLoad(aToken, a);
-    const before = await stored(load.id);
-    const res = await patch("loads", aToken, load.id, {
-      customer_id: customer2.id,
-      truck_id: before.truck_id,
-      driver_name: "Sunil",
-      driver_phone: "9000000000",
-      quantity: 12.5,
-      total_amount: 1250,
-      notes: "edited",
-      loaded_at: "2026-04-02T07:00:00.000000Z",
-    });
-    eq(res.status, 200, `edit refused: ${res.raw}`);
-    const row = await stored(load.id);
-    eq(row.customer_id, customer2.id, "customer");
-    eq(row.driver_name, "Sunil", "driver");
-    eq(row.driver_phone, "9000000000", "phone");
-    close(row.quantity, 12.5, "quantity");
-    close(row.total_amount, 1250, "total");
-    eq(row.notes, "edited", "notes");
-    eq(Date.parse(row.loaded_at), Date.parse("2026-04-02T07:00:00Z"), "date");
-    eq(
-      [row.product_id, row.product_name, row.rate, row.unit, row.challan_number],
-      [before.product_id, before.product_name, before.rate, before.unit, before.challan_number],
-      "product, name, rate, unit and challan are untouched",
-    );
-  });
+  await t(
+    "all eight editable columns can still be changed in one edit",
+    async () => {
+      const customer2 = await newCustomer("Moved to");
+      const load = await newLoad(aToken, a);
+      const before = await stored(load.id);
+      const res = await patch("loads", aToken, load.id, {
+        customer_id: customer2.id,
+        truck_id: before.truck_id,
+        driver_name: "Sunil",
+        driver_phone: "9000000000",
+        quantity: 12.5,
+        total_amount: 1250,
+        notes: "edited",
+        loaded_at: "2026-04-02T07:00:00.000000Z",
+      });
+      eq(res.status, 200, `edit refused: ${res.raw}`);
+      const row = await stored(load.id);
+      eq(row.customer_id, customer2.id, "customer");
+      eq(row.driver_name, "Sunil", "driver");
+      eq(row.driver_phone, "9000000000", "phone");
+      close(row.quantity, 12.5, "quantity");
+      close(row.total_amount, 1250, "total");
+      eq(row.notes, "edited", "notes");
+      eq(Date.parse(row.loaded_at), Date.parse("2026-04-02T07:00:00Z"), "date");
+      eq(
+        [
+          row.product_id,
+          row.product_name,
+          row.rate,
+          row.unit,
+          row.challan_number,
+        ],
+        [
+          before.product_id,
+          before.product_name,
+          before.rate,
+          before.unit,
+          before.challan_number,
+        ],
+        "product, name, rate, unit and challan are untouched",
+      );
+    },
+  );
 
-  await t("an edit of the total still re-derives the status, as before the lock", async () => {
-    const customer = await newCustomer("Edit flips");
-    const load = await newLoad(aToken, { ...a, customer }, {
-      p_payment_status: "paid",
-      p_payment_method: "upi",
-      p_paid_amount: 1000,
-    });
-    eq(load.payment_status, "paid", "paid at loading");
-    const res = await patch("loads", aToken, load.id, {
-      quantity: 15,
-      total_amount: 1500,
-    });
-    eq(res.status, 200, `edit refused: ${res.raw}`);
-    const row = await stored(load.id);
-    eq([row.payment_status, Number(row.paid_amount)], ["partial", 1000], "partial");
-    await patch("loads", aToken, load.id, { total_amount: 1000 });
-    eq((await stored(load.id)).payment_status, "paid", "and paid again");
-  });
+  await t(
+    "an edit of the total still re-derives the status, as before the lock",
+    async () => {
+      const customer = await newCustomer("Edit flips");
+      const load = await newLoad(
+        aToken,
+        { ...a, customer },
+        {
+          p_payment_status: "paid",
+          p_payment_method: "upi",
+          p_paid_amount: 1000,
+        },
+      );
+      eq(load.payment_status, "paid", "paid at loading");
+      const res = await patch("loads", aToken, load.id, {
+        quantity: 15,
+        total_amount: 1500,
+      });
+      eq(res.status, 200, `edit refused: ${res.raw}`);
+      const row = await stored(load.id);
+      eq(
+        [row.payment_status, Number(row.paid_amount)],
+        ["partial", 1000],
+        "partial",
+      );
+      await patch("loads", aToken, load.id, { total_amount: 1000 });
+      eq((await stored(load.id)).payment_status, "paid", "and paid again");
+    },
+  );
 
   // ── the writers that reach the locked columns still work ─────────────────
 
-  await t("create_load: collected money, a pinned unit and a corrected status all still work", async () => {
-    const customer = await newCustomer("Create");
-    const partial = await newLoad(aToken, { ...a, customer }, {
-      p_payment_status: "partial",
-      p_payment_method: "upi",
-      p_paid_amount: 250,
-      p_unit: "cubicFeet",
-      p_rate: 40,
-      p_total_amount: 1000,
-    });
-    eq(partial.payment_status, "partial", "partial");
-    close(partial.paid_amount, 250, "paid amount");
-    eq(partial.unit, "cubicFeet", "unit pinned at creation");
-    close(partial.rate, 40, "rate set at creation");
-    eq(partial.product_name, a.product.name, "named");
+  await t(
+    "create_load: collected money, a pinned unit and a corrected status all still work",
+    async () => {
+      const customer = await newCustomer("Create");
+      const partial = await newLoad(
+        aToken,
+        { ...a, customer },
+        {
+          p_payment_status: "partial",
+          p_payment_method: "upi",
+          p_paid_amount: 250,
+          p_unit: "cubicFeet",
+          p_rate: 40,
+          p_total_amount: 1000,
+        },
+      );
+      eq(partial.payment_status, "partial", "partial");
+      close(partial.paid_amount, 250, "paid amount");
+      eq(partial.unit, "cubicFeet", "unit pinned at creation");
+      close(partial.rate, 40, "rate set at creation");
+      eq(partial.product_name, a.product.name, "named");
 
-    const corrected = await newLoad(aToken, { ...a, customer }, {
-      p_payment_status: "paid",
-      p_paid_amount: 0,
-    });
-    eq(corrected.payment_status, "credit", "'paid' with nothing collected is corrected");
-  });
+      const corrected = await newLoad(
+        aToken,
+        { ...a, customer },
+        {
+          p_payment_status: "paid",
+          p_paid_amount: 0,
+        },
+      );
+      eq(
+        corrected.payment_status,
+        "credit",
+        "'paid' with nothing collected is corrected",
+      );
+    },
+  );
 
-  await t("record_payment, soft_delete_payment and restore_payment still move the status", async () => {
-    const customer = await newCustomer("Payments");
-    const load = await newLoad(aToken, { ...a, customer });
+  await t(
+    "record_payment, soft_delete_payment and restore_payment still move the status",
+    async () => {
+      const customer = await newCustomer("Payments");
+      const load = await newLoad(aToken, { ...a, customer });
 
-    const p1 = await pay(aToken, customer.id, load.id, 300, "upi");
-    assert(p1.status < 300, `record_payment failed: ${p1.raw}`);
-    let row = await stored(load.id);
-    eq([row.payment_status, Number(row.paid_amount)], ["partial", 300], "partial");
+      const p1 = await pay(aToken, customer.id, load.id, 300, "upi");
+      assert(p1.status < 300, `record_payment failed: ${p1.raw}`);
+      let row = await stored(load.id);
+      eq(
+        [row.payment_status, Number(row.paid_amount)],
+        ["partial", 300],
+        "partial",
+      );
 
-    const p2 = await pay(aToken, customer.id, load.id, 700, "cash");
-    assert(p2.status < 300, `record_payment failed: ${p2.raw}`);
-    row = await stored(load.id);
-    eq([row.payment_status, Number(row.paid_amount)], ["paid", 1000], "paid");
+      const p2 = await pay(aToken, customer.id, load.id, 700, "cash");
+      assert(p2.status < 300, `record_payment failed: ${p2.raw}`);
+      row = await stored(load.id);
+      eq([row.payment_status, Number(row.paid_amount)], ["paid", 1000], "paid");
 
-    const del = await rpc("soft_delete_payment", { p_id: p2.row.id }, aToken);
-    assert(del.status < 300, `soft_delete_payment failed: ${del.raw}`);
-    row = await stored(load.id);
-    eq([row.payment_status, Number(row.paid_amount)], ["partial", 300], "back to partial");
+      const del = await rpc("soft_delete_payment", { p_id: p2.row.id }, aToken);
+      assert(del.status < 300, `soft_delete_payment failed: ${del.raw}`);
+      row = await stored(load.id);
+      eq(
+        [row.payment_status, Number(row.paid_amount)],
+        ["partial", 300],
+        "back to partial",
+      );
 
-    const back = await rpc("restore_payment", { p_id: p2.row.id }, aToken);
-    assert(back.status < 300, `restore_payment failed: ${back.raw}`);
-    row = await stored(load.id);
-    eq([row.payment_status, Number(row.paid_amount)], ["paid", 1000], "paid again");
-  });
+      const back = await rpc("restore_payment", { p_id: p2.row.id }, aToken);
+      assert(back.status < 300, `restore_payment failed: ${back.raw}`);
+      row = await stored(load.id);
+      eq(
+        [row.payment_status, Number(row.paid_amount)],
+        ["paid", 1000],
+        "paid again",
+      );
+    },
+  );
 
-  await t("soft_delete_load and restore_load still retire and bring back the payments and status", async () => {
-    const customer = await newCustomer("Load restore");
-    const load = await newLoad(aToken, { ...a, customer }, {
-      p_payment_status: "paid",
-      p_payment_method: "cash",
-      p_paid_amount: 1000,
-    });
-    const del = await rpc("soft_delete_load", { p_id: load.id }, aToken);
-    assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
-    const live = await sql(`/payments?load_id=eq.${load.id}&deleted_at=is.null&select=id`);
-    eq(live, [], "its payments are retired with it");
+  await t(
+    "soft_delete_load and restore_load still retire and bring back the payments and status",
+    async () => {
+      const customer = await newCustomer("Load restore");
+      const load = await newLoad(
+        aToken,
+        { ...a, customer },
+        {
+          p_payment_status: "paid",
+          p_payment_method: "cash",
+          p_paid_amount: 1000,
+        },
+      );
+      const del = await rpc("soft_delete_load", { p_id: load.id }, aToken);
+      assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
+      const live = await sql(
+        `/payments?load_id=eq.${load.id}&deleted_at=is.null&select=id`,
+      );
+      eq(live, [], "its payments are retired with it");
 
-    const back = await rpc("restore_load", { p_id: load.id }, aToken);
-    assert(back.status < 300, `restore_load failed: ${back.raw}`);
-    const row = await stored(load.id);
-    eq([row.payment_status, Number(row.paid_amount)], ["paid", 1000], "reconciled on restore");
-    eq(row.deleted_at, null, "live again");
-  });
+      const back = await rpc("restore_load", { p_id: load.id }, aToken);
+      assert(back.status < 300, `restore_load failed: ${back.raw}`);
+      const row = await stored(load.id);
+      eq(
+        [row.payment_status, Number(row.paid_amount)],
+        ["paid", 1000],
+        "reconciled on restore",
+      );
+      eq(row.deleted_at, null, "live again");
+    },
+  );
 
   // ── payments: nothing can be edited in place ─────────────────────────────
 
-  await t("a direct PATCH of any payments column is refused, and the payment is unchanged", async () => {
-    const customer = await newCustomer("Payment edit");
-    const customer2 = await newCustomer("Payment edit other");
-    const load = await newLoad(aToken, { ...a, customer });
-    const p = await pay(aToken, customer.id, load.id, 400, "upi");
-    assert(p.status < 300, `record_payment failed: ${p.raw}`);
-    const before = await storedPayment(p.row.id);
+  await t(
+    "a direct PATCH of any payments column is refused, and the payment is unchanged",
+    async () => {
+      const customer = await newCustomer("Payment edit");
+      const customer2 = await newCustomer("Payment edit other");
+      const load = await newLoad(aToken, { ...a, customer });
+      const p = await pay(aToken, customer.id, load.id, 400, "upi");
+      assert(p.status < 300, `record_payment failed: ${p.raw}`);
+      const before = await storedPayment(p.row.id);
 
-    for (const [column, value] of [
-      ["amount", 1],
-      ["load_id", null],
-      ["customer_id", customer2.id],
-      ["method", "cash"],
-      ["reference", "forged"],
-      ["notes", "forged"],
-      ["paid_at", "2001-01-01T00:00:00Z"],
-      ["deleted_at", "2026-01-01T00:00:00Z"],
-      ["deleted_by", fx.users.aSuper.id],
-      ["quarry_id", fx.quarries.b.id],
-      ["created_at", "2001-01-01T00:00:00Z"],
-    ]) {
-      denied(
-        await patch("payments", aToken, p.row.id, { [column]: value }),
-        `payments.${column} must not be editable`,
+      for (const [column, value] of [
+        ["amount", 1],
+        ["load_id", null],
+        ["customer_id", customer2.id],
+        ["method", "cash"],
+        ["reference", "forged"],
+        ["notes", "forged"],
+        ["paid_at", "2001-01-01T00:00:00Z"],
+        ["deleted_at", "2026-01-01T00:00:00Z"],
+        ["deleted_by", fx.users.aSuper.id],
+        ["quarry_id", fx.quarries.b.id],
+        ["created_at", "2001-01-01T00:00:00Z"],
+      ]) {
+        denied(
+          await patch("payments", aToken, p.row.id, { [column]: value }),
+          `payments.${column} must not be editable`,
+        );
+      }
+      eq(
+        await storedPayment(p.row.id),
+        before,
+        "the payment is exactly as it was",
       );
-    }
-    eq(await storedPayment(p.row.id), before, "the payment is exactly as it was");
-    const row = await stored(load.id);
-    eq([row.payment_status, Number(row.paid_amount)], ["partial", 400], "and so is its load");
-  });
+      const row = await stored(load.id);
+      eq(
+        [row.payment_status, Number(row.paid_amount)],
+        ["partial", 400],
+        "and so is its load",
+      );
+    },
+  );
 
-  await t("a reader, another quarry and anon cannot PATCH a payment either", async () => {
-    const customer = await newCustomer("Payment edit others");
-    const load = await newLoad(aToken, { ...a, customer });
-    const p = await pay(aToken, customer.id, load.id, 100);
-    assert(p.status < 300, `record_payment failed: ${p.raw}`);
-    const before = await storedPayment(p.row.id);
-    for (const [who, token] of [
-      ["reader", readerToken],
-      ["another quarry", bToken],
-      ["anon", ANON_KEY],
-    ]) {
-      const res = await patch("payments", token, p.row.id, { amount: 1 });
-      assert(res.status >= 400, `${who} must be refused: ${res.status} ${res.raw}`);
-    }
-    eq(await storedPayment(p.row.id), before, "nothing changed");
-  });
+  await t(
+    "a reader, another quarry and anon cannot PATCH a payment either",
+    async () => {
+      const customer = await newCustomer("Payment edit others");
+      const load = await newLoad(aToken, { ...a, customer });
+      const p = await pay(aToken, customer.id, load.id, 100);
+      assert(p.status < 300, `record_payment failed: ${p.raw}`);
+      const before = await storedPayment(p.row.id);
+      for (const [who, token] of [
+        ["reader", readerToken],
+        ["another quarry", bToken],
+        ["anon", ANON_KEY],
+      ]) {
+        const res = await patch("payments", token, p.row.id, { amount: 1 });
+        assert(
+          res.status >= 400,
+          `${who} must be refused: ${res.status} ${res.raw}`,
+        );
+      }
+      eq(await storedPayment(p.row.id), before, "nothing changed");
+    },
+  );
 
   await t("payments can still be read, listed and counted", async () => {
     const customer = await newCustomer("Payment read");
@@ -7899,7 +8015,11 @@ async function testLockedColumns() {
     );
     eq(res.status, 200, `read failed: ${res.raw}`);
     eq(res.body.length, 1, "one payment");
-    const summary = await rpc("payments_summary", { p_customer_id: customer.id }, aToken);
+    const summary = await rpc(
+      "payments_summary",
+      { p_customer_id: customer.id },
+      aToken,
+    );
     eq(summary.status, 200, `payments_summary failed: ${summary.raw}`);
   });
 
@@ -7910,48 +8030,78 @@ async function testLockedColumns() {
     const load = await newLoad(aToken, { ...a, customer });
     const before = await stored(load.id);
     denied(
-      await rpc("record_payment", { p_customer_id: customer.id, p_amount: 100, p_load_id: load.id }, readerToken),
+      await rpc(
+        "record_payment",
+        { p_customer_id: customer.id, p_amount: 100, p_load_id: load.id },
+        readerToken,
+      ),
       "record_payment",
     );
     assert(
-      (await rpc("create_load", {
-        p_customer_id: customer.id, p_truck_id: a.truck.id, p_product_id: a.product.id,
-        p_quantity: 1, p_rate: 1, p_total_amount: 1,
-      }, readerToken)).status >= 400,
+      (
+        await rpc(
+          "create_load",
+          {
+            p_customer_id: customer.id,
+            p_truck_id: a.truck.id,
+            p_product_id: a.product.id,
+            p_quantity: 1,
+            p_rate: 1,
+            p_total_amount: 1,
+          },
+          readerToken,
+        )
+      ).status >= 400,
       "create_load must be refused",
     );
-    const edit = await patch("loads", readerToken, load.id, { total_amount: 1 });
+    const edit = await patch("loads", readerToken, load.id, {
+      total_amount: 1,
+    });
     assert(
-      edit.status >= 400 || (Array.isArray(edit.body) && edit.body.length === 0),
+      edit.status >= 400 ||
+        (Array.isArray(edit.body) && edit.body.length === 0),
       `edit appeared to succeed: ${edit.status} ${edit.raw}`,
     );
     eq(await stored(load.id), before, "nothing changed");
   });
 
-  await t("another quarry is still refused: no payment, no edit, no restore", async () => {
-    const customer = await newCustomer("Other quarry");
-    const load = await newLoad(aToken, { ...a, customer }, {
-      p_payment_status: "paid",
-      p_paid_amount: 1000,
-    });
-    const before = await stored(load.id);
+  await t(
+    "another quarry is still refused: no payment, no edit, no restore",
+    async () => {
+      const customer = await newCustomer("Other quarry");
+      const load = await newLoad(
+        aToken,
+        { ...a, customer },
+        {
+          p_payment_status: "paid",
+          p_paid_amount: 1000,
+        },
+      );
+      const before = await stored(load.id);
 
-    const payRes = await pay(bToken, b.customer.id, load.id, 100);
-    assert(payRes.status >= 400, `payment against another quarry's load: ${payRes.status} ${payRes.raw}`);
+      const payRes = await pay(bToken, b.customer.id, load.id, 100);
+      assert(
+        payRes.status >= 400,
+        `payment against another quarry's load: ${payRes.status} ${payRes.raw}`,
+      );
 
-    const edit = await patch("loads", bToken, load.id, { total_amount: 1 });
-    eq(edit.body ?? [], [], "an edit matches no row");
+      const edit = await patch("loads", bToken, load.id, { total_amount: 1 });
+      eq(edit.body ?? [], [], "an edit matches no row");
 
-    const del = await rpc("soft_delete_load", { p_id: load.id }, bToken);
-    assert(del.status >= 400, `soft_delete_load across quarries: ${del.status} ${del.raw}`);
+      const del = await rpc("soft_delete_load", { p_id: load.id }, bToken);
+      assert(
+        del.status >= 400,
+        `soft_delete_load across quarries: ${del.status} ${del.raw}`,
+      );
 
-    eq(await stored(load.id), before, "the load is exactly as it was");
-    eq(
-      (await sql(`/payments?load_id=eq.${load.id}&select=id`)).length,
-      1,
-      "and has only its own payment",
-    );
-  });
+      eq(await stored(load.id), before, "the load is exactly as it was");
+      eq(
+        (await sql(`/payments?load_id=eq.${load.id}&select=id`)).length,
+        1,
+        "and has only its own payment",
+      );
+    },
+  );
 }
 
 // ── 26. The server owns a Padhaar amount (0032) ─────────────────────────────
@@ -7963,7 +8113,9 @@ async function testLockedColumns() {
 // catalog checks and the CHECK constraint on its own.
 
 async function testPadhaarAmountRule() {
-  group("0032: the server computes a Padhaar amount, whatever the client sends");
+  group(
+    "0032: the server computes a Padhaar amount, whatever the client sends",
+  );
 
   const QA = fx.quarries.a.id;
   const QB = fx.quarries.b.id;
@@ -8031,58 +8183,96 @@ async function testPadhaarAmountRule() {
 
   // ── insert: what is stored, and what the client reads back ───────────────
 
-  await t("2.5 x 10.55 = 26.375 is stored as 26.38, and the insert answers with it", async () => {
-    const { id, res } = await makePadhaar({
-      amount: 1, // a wrong client amount
-      quantity: 2.5,
-      rate: 10.55,
-    });
-    close(res.body.amount, 26.38, "the row the insert returns", 0.0001);
-    close((await stored(id)).amount, 26.38, "the stored row", 0.0001);
-  });
+  await t(
+    "2.5 x 10.55 = 26.375 is stored as 26.38, and the insert answers with it",
+    async () => {
+      const { id, res } = await makePadhaar({
+        amount: 1, // a wrong client amount
+        quantity: 2.5,
+        rate: 10.55,
+      });
+      close(res.body.amount, 26.38, "the row the insert returns", 0.0001);
+      close((await stored(id)).amount, 26.38, "the stored row", 0.0001);
+    },
+  );
 
-  await t("0.009 x 15 = 0.135 (0.13499999999999998 in float) is stored as 0.14", async () => {
-    const { id, res } = await makePadhaar({
-      amount: 0.13, // what a raw float round gives
-      quantity: 0.009,
-      rate: 15,
-    });
-    close(res.body.amount, 0.14, "returned", 0.0001);
-    close((await stored(id)).amount, 0.14, "stored", 0.0001);
-  });
+  await t(
+    "0.009 x 15 = 0.135 (0.13499999999999998 in float) is stored as 0.14",
+    async () => {
+      const { id, res } = await makePadhaar({
+        amount: 0.13, // what a raw float round gives
+        quantity: 0.009,
+        rate: 15,
+      });
+      close(res.body.amount, 0.14, "returned", 0.0001);
+      close((await stored(id)).amount, 0.14, "stored", 0.0001);
+    },
+  );
 
   await t("3.3333 x 3 = 9.9999 is stored as 10.00", async () => {
-    const { id } = await makePadhaar({ amount: 9.99, quantity: 3.3333, rate: 3 });
+    const { id } = await makePadhaar({
+      amount: 9.99,
+      quantity: 3.3333,
+      rate: 3,
+    });
     close((await stored(id)).amount, 10, "stored", 0.0001);
   });
 
   await t("a correct amount, and a large one, are stored exactly", async () => {
     const small = await makePadhaar({ amount: 1000, quantity: 5, rate: 200 });
     close((await stored(small.id)).amount, 1000, "5 x 200", 0.0001);
-    const big = await makePadhaar({ amount: 5, quantity: 1234.5678, rate: 99.99 });
-    close((await stored(big.id)).amount, 123444.43, "1234.5678 x 99.99", 0.0001);
+    const big = await makePadhaar({
+      amount: 5,
+      quantity: 1234.5678,
+      rate: 99.99,
+    });
+    close(
+      (await stored(big.id)).amount,
+      123444.43,
+      "1234.5678 x 99.99",
+      0.0001,
+    );
   });
 
-  await t("an amount the app's old float arithmetic would have sent is corrected", async () => {
-    // 2.5 x 10.55 as a float, rounded down by toStringAsFixed-style code.
-    const { id } = await makePadhaar({ amount: 26.37, quantity: 2.5, rate: 10.55 });
-    close((await stored(id)).amount, 26.38, "stored", 0.0001);
-  });
+  await t(
+    "an amount the app's old float arithmetic would have sent is corrected",
+    async () => {
+      // 2.5 x 10.55 as a float, rounded down by toStringAsFixed-style code.
+      const { id } = await makePadhaar({
+        amount: 26.37,
+        quantity: 2.5,
+        rate: 10.55,
+      });
+      close((await stored(id)).amount, 26.38, "stored", 0.0001);
+    },
+  );
 
   // ── update: the app's update shape ───────────────────────────────────────
 
-  await t("an update that changes the quantity or the rate recomputes the amount", async () => {
-    const { id } = await makePadhaar({ amount: 26.38, quantity: 2.5, rate: 10.55 });
+  await t(
+    "an update that changes the quantity or the rate recomputes the amount",
+    async () => {
+      const { id } = await makePadhaar({
+        amount: 26.38,
+        quantity: 2.5,
+        rate: 10.55,
+      });
 
-    let res = await appUpdate(aToken, id, { quantity: 4 });
-    eq(res.status, 200, `update refused: ${res.raw}`);
-    close(res.body[0].amount, 42.2, "returned after a quantity change", 0.0001);
-    close((await stored(id)).amount, 42.2, "stored", 0.0001);
+      let res = await appUpdate(aToken, id, { quantity: 4 });
+      eq(res.status, 200, `update refused: ${res.raw}`);
+      close(
+        res.body[0].amount,
+        42.2,
+        "returned after a quantity change",
+        0.0001,
+      );
+      close((await stored(id)).amount, 42.2, "stored", 0.0001);
 
-    res = await appUpdate(aToken, id, { rate: 20 });
-    close(res.body[0].amount, 80, "returned after a rate change", 0.0001);
-    close((await stored(id)).amount, 80, "stored", 0.0001);
-  });
+      res = await appUpdate(aToken, id, { rate: 20 });
+      close(res.body[0].amount, 80, "returned after a rate change", 0.0001);
+      close((await stored(id)).amount, 80, "stored", 0.0001);
+    },
+  );
 
   await t("an update that writes a wrong amount is put back", async () => {
     const { id } = await makePadhaar({ amount: 80, quantity: 4, rate: 20 });
@@ -8092,50 +8282,66 @@ async function testPadhaarAmountRule() {
     close((await stored(id)).amount, 80, "stored", 0.0001);
   });
 
-  await t("the whole app update body, with a stale amount, stores the right one", async () => {
-    const { id } = await makePadhaar({ amount: 80, quantity: 4, rate: 20 });
-    // Quantity changed, amount left as it was: an old build, or a stale form.
-    const res = await appUpdate(aToken, id, {
-      category: "padhaar",
-      title: MARK,
-      amount: 80,
-      hours: 0,
-      hourly_rate: 0,
-      notes: "edited",
-      bill_image_path: "",
-      spent_at: "2026-04-02T05:15:00.000000Z",
-      labour_id: null,
-      ot_hours: 0,
-      quantity: 6,
-      rate: 20,
-    });
-    eq(res.status, 200, `update refused: ${res.raw}`);
-    close((await stored(id)).amount, 120, "6 x 20", 0.0001);
-  });
+  await t(
+    "the whole app update body, with a stale amount, stores the right one",
+    async () => {
+      const { id } = await makePadhaar({ amount: 80, quantity: 4, rate: 20 });
+      // Quantity changed, amount left as it was: an old build, or a stale form.
+      const res = await appUpdate(aToken, id, {
+        category: "padhaar",
+        title: MARK,
+        amount: 80,
+        hours: 0,
+        hourly_rate: 0,
+        notes: "edited",
+        bill_image_path: "",
+        spent_at: "2026-04-02T05:15:00.000000Z",
+        labour_id: null,
+        ot_hours: 0,
+        quantity: 6,
+        rate: 20,
+      });
+      eq(res.status, 200, `update refused: ${res.raw}`);
+      close((await stored(id)).amount, 120, "6 x 20", 0.0001);
+    },
+  );
 
   // ── other categories are untouched ───────────────────────────────────────
 
-  await t("fuel, tipper and plain expenses keep the amount they were given", async () => {
-    const fuel = await makePadhaar({
-      category: "fuel",
-      amount: 500,
-      quantity: 3,
-      rate: 7, // present, but not a padhaar: no 3 x 7
-    });
-    close((await stored(fuel.id)).amount, 500, "fuel with a quantity and rate", 0.0001);
+  await t(
+    "fuel, tipper and plain expenses keep the amount they were given",
+    async () => {
+      const fuel = await makePadhaar({
+        category: "fuel",
+        amount: 500,
+        quantity: 3,
+        rate: 7, // present, but not a padhaar: no 3 x 7
+      });
+      close(
+        (await stored(fuel.id)).amount,
+        500,
+        "fuel with a quantity and rate",
+        0.0001,
+      );
 
-    const tipper = await makePadhaar({
-      category: "tipper",
-      amount: 200,
-      hours: 2,
-      hourly_rate: 100,
-    });
-    close((await stored(tipper.id)).amount, 200, "tipper", 0.0001);
+      const tipper = await makePadhaar({
+        category: "tipper",
+        amount: 200,
+        hours: 2,
+        hourly_rate: 100,
+      });
+      close((await stored(tipper.id)).amount, 200, "tipper", 0.0001);
 
-    const res = await appUpdate(aToken, fuel.id, { amount: 777 });
-    close((await stored(fuel.id)).amount, 777, "a fuel amount can still be edited", 0.0001);
-    eq(res.status, 200, "update ok");
-  });
+      const res = await appUpdate(aToken, fuel.id, { amount: 777 });
+      close(
+        (await stored(fuel.id)).amount,
+        777,
+        "a fuel amount can still be edited",
+        0.0001,
+      );
+      eq(res.status, 200, "update ok");
+    },
+  );
 
   await t("switching category keeps each side's own amount", async () => {
     const { id } = await makePadhaar({ amount: 20, quantity: 2, rate: 10 });
@@ -8159,50 +8365,67 @@ async function testPadhaarAmountRule() {
 
   // ── without a quantity or a rate: as 0018 left it ────────────────────────
 
-  await t("a padhaar without a quantity, or without a rate, keeps its amount", async () => {
-    const neither = await makePadhaar({ amount: 123 });
-    close((await stored(neither.id)).amount, 123, "neither", 0.0001);
+  await t(
+    "a padhaar without a quantity, or without a rate, keeps its amount",
+    async () => {
+      const neither = await makePadhaar({ amount: 123 });
+      close((await stored(neither.id)).amount, 123, "neither", 0.0001);
 
-    const noRate = await makePadhaar({ amount: 77, quantity: 2 });
-    close((await stored(noRate.id)).amount, 77, "quantity only", 0.0001);
+      const noRate = await makePadhaar({ amount: 77, quantity: 2 });
+      close((await stored(noRate.id)).amount, 77, "quantity only", 0.0001);
 
-    const noQty = await makePadhaar({ amount: 55, rate: 11 });
-    close((await stored(noQty.id)).amount, 55, "rate only", 0.0001);
+      const noQty = await makePadhaar({ amount: 55, rate: 11 });
+      close((await stored(noQty.id)).amount, 55, "rate only", 0.0001);
 
-    await appUpdate(aToken, noRate.id, { rate: 10 });
-    close((await stored(noRate.id)).amount, 20, "once both are there, the rule applies", 0.0001);
-  });
+      await appUpdate(aToken, noRate.id, { rate: 10 });
+      close(
+        (await stored(noRate.id)).amount,
+        20,
+        "once both are there, the rule applies",
+        0.0001,
+      );
+    },
+  );
 
   await t("a zero quantity or rate is still refused by 0018", async () => {
     for (const over of [
       { quantity: 0, rate: 10 },
       { quantity: 2, rate: 0 },
     ]) {
-      const res = await appInsert(aToken, insertShape(randomUUID(), { amount: 0, ...over }));
-      assert(res.status === 400 || res.status === 409, `must be refused: ${res.status} ${res.raw}`);
+      const res = await appInsert(
+        aToken,
+        insertShape(randomUUID(), { amount: 0, ...over }),
+      );
+      assert(
+        res.status === 400 || res.status === 409,
+        `must be refused: ${res.status} ${res.raw}`,
+      );
       eq(res.body?.code, "23514", "a check violation");
     }
   });
 
   // ── audit ────────────────────────────────────────────────────────────────
 
-  await t("audit: a no-op, a netted wrong amount and a repeat of the right one write nothing; a real change writes one", async () => {
-    const { id } = await makePadhaar({ amount: 80, quantity: 4, rate: 20 });
-    const start = await auditCount(id);
-    eq(start, 1, "the insert is the only entry");
+  await t(
+    "audit: a no-op, a netted wrong amount and a repeat of the right one write nothing; a real change writes one",
+    async () => {
+      const { id } = await makePadhaar({ amount: 80, quantity: 4, rate: 20 });
+      const start = await auditCount(id);
+      eq(start, 1, "the insert is the only entry");
 
-    await appUpdate(aToken, id, { title: MARK });
-    eq(await auditCount(id), start, "an update that changes nothing");
+      await appUpdate(aToken, id, { title: MARK });
+      eq(await auditCount(id), start, "an update that changes nothing");
 
-    await appUpdate(aToken, id, { amount: 1 });
-    eq(await auditCount(id), start, "a wrong amount the server puts back");
+      await appUpdate(aToken, id, { amount: 1 });
+      eq(await auditCount(id), start, "a wrong amount the server puts back");
 
-    await appUpdate(aToken, id, { amount: 80 });
-    eq(await auditCount(id), start, "the right amount sent again");
+      await appUpdate(aToken, id, { amount: 80 });
+      eq(await auditCount(id), start, "the right amount sent again");
 
-    await appUpdate(aToken, id, { notes: "a real change" });
-    eq(await auditCount(id), start + 1, "a real change: one entry");
-  });
+      await appUpdate(aToken, id, { notes: "a real change" });
+      eq(await auditCount(id), start + 1, "a real change: one entry");
+    },
+  );
 
   // ── what reads the amount ────────────────────────────────────────────────
 
@@ -8210,7 +8433,12 @@ async function testPadhaarAmountRule() {
     const tag = `${MARK}-sum`;
     // Two rows with deliberately wrong client amounts.
     await makePadhaar({ title: tag, amount: 1, quantity: 2.5, rate: 10.55 }); // 26.38
-    await makePadhaar({ title: tag, amount: 999999, quantity: 0.009, rate: 15 }); // 0.14
+    await makePadhaar({
+      title: tag,
+      amount: 999999,
+      quantity: 0.009,
+      rate: 15,
+    }); // 0.14
 
     const res = await http("/rest/v1/rpc/expenses_summary", {
       method: "POST",
@@ -8230,7 +8458,9 @@ async function testPadhaarAmountRule() {
       amount: 12000,
       labour_id: fx.data.a.labour.id,
     });
-    const mirror = await sql(`/salary_payments?id=eq.${id}&select=amount,deleted_at`);
+    const mirror = await sql(
+      `/salary_payments?id=eq.${id}&select=amount,deleted_at`,
+    );
     eq(mirror.length, 1, "the mirror exists");
     close(mirror[0].amount, 12000, "same amount", 0.0001);
 
@@ -8260,30 +8490,45 @@ async function testPadhaarAmountRule() {
 
   // ── who is refused stays the same ────────────────────────────────────────
 
-  await t("a read-only user cannot write a padhaar, and another quarry cannot touch it", async () => {
-    const id = randomUUID();
-    denied(
-      await appInsert(readerToken, insertShape(id, { amount: 1, quantity: 2, rate: 3 })),
-      "read-only insert",
-    );
-    eq(await stored(id), null, "nothing was written");
+  await t(
+    "a read-only user cannot write a padhaar, and another quarry cannot touch it",
+    async () => {
+      const id = randomUUID();
+      denied(
+        await appInsert(
+          readerToken,
+          insertShape(id, { amount: 1, quantity: 2, rate: 3 }),
+        ),
+        "read-only insert",
+      );
+      eq(await stored(id), null, "nothing was written");
 
-    const { id: mine } = await makePadhaar({ amount: 20, quantity: 2, rate: 10 });
-    const asB = await appUpdate(bToken, mine, { quantity: 99 });
-    eq(asB.body ?? [], [], "another quarry matches no row");
-    close((await stored(mine)).amount, 20, "unchanged", 0.0001);
+      const { id: mine } = await makePadhaar({
+        amount: 20,
+        quantity: 2,
+        rate: 10,
+      });
+      const asB = await appUpdate(bToken, mine, { quantity: 99 });
+      eq(asB.body ?? [], [], "another quarry matches no row");
+      close((await stored(mine)).amount, 20, "unchanged", 0.0001);
 
-    denied(
-      await appInsert(aToken, insertShape(randomUUID(), { quarry_id: QB, quantity: 2, rate: 3 })),
-      "an insert stamped with another quarry",
-    );
-  });
+      denied(
+        await appInsert(
+          aToken,
+          insertShape(randomUUID(), { quarry_id: QB, quantity: 2, rate: 3 }),
+        ),
+        "an insert stamped with another quarry",
+      );
+    },
+  );
 }
 
 // ── 27. daily_report_range() and product_report_range() (0033) ──────────────
 
 async function testDailyReportRange() {
-  group("daily_report_range() / product_report_range(): limit, totals, isolation");
+  group(
+    "daily_report_range() / product_report_range(): limit, totals, isolation",
+  );
 
   const call = (name, args, token) =>
     http(`/rest/v1/rpc/${name}`, { method: "POST", token, body: args });
@@ -8384,61 +8629,90 @@ async function testDailyReportRange() {
 
     const T = fx.tokens.aSuper;
     await load(T, A, {
-      p_quantity: 10, p_total_amount: 1000, p_payment_status: "paid",
-      p_paid_amount: 1000, p_loaded_at: "2031-03-01T00:00:00+05:30",
+      p_quantity: 10,
+      p_total_amount: 1000,
+      p_payment_status: "paid",
+      p_paid_amount: 1000,
+      p_loaded_at: "2031-03-01T00:00:00+05:30",
     });
     await load(T, A, {
-      p_quantity: 4, p_total_amount: 600,
+      p_quantity: 4,
+      p_total_amount: 600,
       p_loaded_at: "2031-03-01T23:59:59+05:30",
     });
     await load(T, A, {
-      p_quantity: 5, p_total_amount: 500, p_payment_status: "partial",
-      p_payment_method: "upi", p_paid_amount: 200,
+      p_quantity: 5,
+      p_total_amount: 500,
+      p_payment_status: "partial",
+      p_payment_method: "upi",
+      p_paid_amount: 200,
       p_loaded_at: "2031-03-02T00:00:00+05:30",
     });
     await load(T, A, {
-      p_quantity: 1, p_total_amount: 7777,
+      p_quantity: 1,
+      p_total_amount: 7777,
       p_loaded_at: "2031-02-28T23:59:59+05:30",
     });
     await load(T, A, {
-      p_quantity: 1, p_total_amount: 8888,
+      p_quantity: 1,
+      p_total_amount: 8888,
       p_loaded_at: "2031-03-04T00:00:00+05:30",
     });
     const doomed = await load(T, A, {
-      p_quantity: 1, p_total_amount: 9999,
+      p_quantity: 1,
+      p_total_amount: 9999,
       p_loaded_at: "2031-03-01T12:00:00+05:30",
     });
     await softDelete("soft_delete_load", doomed.id);
 
     await payment(T, A, {
-      p_amount: 300, p_method: "cash", p_paid_at: "2031-03-01T12:00:00+05:30",
+      p_amount: 300,
+      p_method: "cash",
+      p_paid_at: "2031-03-01T12:00:00+05:30",
     });
     await payment(T, A, {
-      p_amount: 120, p_method: "bank", p_paid_at: "2031-03-02T23:59:59+05:30",
+      p_amount: 120,
+      p_method: "bank",
+      p_paid_at: "2031-03-02T23:59:59+05:30",
     });
     await payment(T, A, {
-      p_amount: 80, p_method: "cheque", p_paid_at: "2031-03-02T00:00:00+05:30",
+      p_amount: 80,
+      p_method: "cheque",
+      p_paid_at: "2031-03-02T00:00:00+05:30",
     });
     const doomedPayment = await payment(T, A, {
-      p_amount: 5555, p_method: "cash", p_paid_at: "2031-03-01T15:00:00+05:30",
+      p_amount: 5555,
+      p_method: "cash",
+      p_paid_at: "2031-03-01T15:00:00+05:30",
     });
     await softDelete("soft_delete_payment", doomedPayment.id);
 
     await expense(T, fx.quarries.a.id, 250, "2031-03-02T10:00:00+05:30");
     const doomedExpense = await expense(
-      T, fx.quarries.a.id, 4444, "2031-03-01T12:00:00+05:30",
+      T,
+      fx.quarries.a.id,
+      4444,
+      "2031-03-01T12:00:00+05:30",
     );
     await softDelete("soft_delete_expense", doomedExpense);
 
     // Quarry B, all on 1 Mar: must never show up in A's report.
     await load(fx.tokens.bSuper, B, {
-      p_quantity: 1, p_total_amount: 31337,
+      p_quantity: 1,
+      p_total_amount: 31337,
       p_loaded_at: "2031-03-01T12:00:00+05:30",
     });
     await payment(fx.tokens.bSuper, B, {
-      p_amount: 222, p_method: "cash", p_paid_at: "2031-03-01T12:00:00+05:30",
+      p_amount: 222,
+      p_method: "cash",
+      p_paid_at: "2031-03-01T12:00:00+05:30",
     });
-    await expense(fx.tokens.bSuper, fx.quarries.b.id, 111, "2031-03-01T12:00:00+05:30");
+    await expense(
+      fx.tokens.bSuper,
+      fx.quarries.b.id,
+      111,
+      "2031-03-01T12:00:00+05:30",
+    );
   });
 
   // ── who may call it ───────────────────────────────────────────────────────
@@ -8459,54 +8733,104 @@ async function testDailyReportRange() {
     });
   }
 
-  await t("admin gets zero-filled zeros from daily_report_range()", async () => {
-    const res = await call("daily_report_range", { p_from: FROM, p_to: TO }, fx.tokens.admin);
-    eq(res.status, 200, `admin got ${res.status} ${res.raw}`);
-    eq(res.body.length, 4, "three day rows and the total row");
-    for (const row of res.body) sameFigures(row, expectDay3, "admin row");
-  });
+  await t(
+    "admin gets zero-filled zeros from daily_report_range()",
+    async () => {
+      const res = await call(
+        "daily_report_range",
+        { p_from: FROM, p_to: TO },
+        fx.tokens.admin,
+      );
+      eq(res.status, 200, `admin got ${res.status} ${res.raw}`);
+      eq(res.body.length, 4, "three day rows and the total row");
+      for (const row of res.body) sameFigures(row, expectDay3, "admin row");
+    },
+  );
 
   await t("admin gets no rows from product_report_range()", async () => {
-    const res = await call("product_report_range", { p_from: FROM, p_to: TO }, fx.tokens.admin);
+    const res = await call(
+      "product_report_range",
+      { p_from: FROM, p_to: TO },
+      fx.tokens.admin,
+    );
     eq(res.status, 200, `admin got ${res.status} ${res.raw}`);
     eq(res.body, [], "an admin has no products to report");
   });
 
   await t("a read-only user can call it and sees the same totals", async () => {
-    const res = await call("daily_report_range", { p_from: FROM, p_to: TO }, fx.tokens.aReader);
+    const res = await call(
+      "daily_report_range",
+      { p_from: FROM, p_to: TO },
+      fx.tokens.aReader,
+    );
     eq(res.status, 200, `read-only user got ${res.status} ${res.raw}`);
-    sameFigures(res.body.find((r) => r.is_total), expectTotal, "reader total");
+    sameFigures(
+      res.body.find((r) => r.is_total),
+      expectTotal,
+      "reader total",
+    );
   });
 
   // ── the limit ─────────────────────────────────────────────────────────────
   await t("31 days is allowed (31 day rows and the total row)", async () => {
-    const res = await call("daily_report_range", { p_from: "2031-03-01", p_to: "2031-03-31" }, fx.tokens.aSuper);
+    const res = await call(
+      "daily_report_range",
+      { p_from: "2031-03-01", p_to: "2031-03-31" },
+      fx.tokens.aSuper,
+    );
     eq(res.status, 200, `got ${res.status} ${res.raw}`);
     eq(res.body.length, 32, "31 day rows plus the total row");
-    const prod = await call("product_report_range", { p_from: "2031-03-01", p_to: "2031-03-31" }, fx.tokens.aSuper);
+    const prod = await call(
+      "product_report_range",
+      { p_from: "2031-03-01", p_to: "2031-03-31" },
+      fx.tokens.aSuper,
+    );
     eq(prod.status, 200, `product got ${prod.status} ${prod.raw}`);
   });
 
   for (const name of ["daily_report_range", "product_report_range"]) {
-    await t(`${name}(): 32 days is refused with HTTP 400, SQLSTATE 22023 and the message`, async () => {
-      const res = await call(name, { p_from: "2031-03-01", p_to: "2031-04-01" }, fx.tokens.aSuper);
-      eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
-      eq(res.body?.code, "22023", "SQLSTATE 22023 (invalid parameter value)");
-      eq(res.body?.message, "A report can cover at most 31 days", "the message");
-    });
+    await t(
+      `${name}(): 32 days is refused with HTTP 400, SQLSTATE 22023 and the message`,
+      async () => {
+        const res = await call(
+          name,
+          { p_from: "2031-03-01", p_to: "2031-04-01" },
+          fx.tokens.aSuper,
+        );
+        eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
+        eq(res.body?.code, "22023", "SQLSTATE 22023 (invalid parameter value)");
+        eq(
+          res.body?.message,
+          "A report can cover at most 31 days",
+          "the message",
+        );
+      },
+    );
   }
 
   await t("a 32-day request is refused for a read-only user too", async () => {
-    const res = await call("daily_report_range", { p_from: "2031-03-01", p_to: "2031-04-01" }, fx.tokens.aReader);
+    const res = await call(
+      "daily_report_range",
+      { p_from: "2031-03-01", p_to: "2031-04-01" },
+      fx.tokens.aReader,
+    );
     eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
     eq(res.body?.code, "22023", "SQLSTATE 22023");
   });
 
   await t("an end date before the start date is refused", async () => {
-    const res = await call("daily_report_range", { p_from: "2031-03-05", p_to: "2031-03-04" }, fx.tokens.aSuper);
+    const res = await call(
+      "daily_report_range",
+      { p_from: "2031-03-05", p_to: "2031-03-04" },
+      fx.tokens.aSuper,
+    );
     eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
     eq(res.body?.code, "22023", "SQLSTATE 22023");
-    eq(res.body?.message, "The end date is before the start date", "the message");
+    eq(
+      res.body?.message,
+      "The end date is before the start date",
+      "the message",
+    );
   });
 
   await t("a null date is refused", async () => {
@@ -8517,82 +8841,169 @@ async function testDailyReportRange() {
       const res = await call("daily_report_range", args, fx.tokens.aSuper);
       eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
       eq(res.body?.code, "22023", "SQLSTATE 22023");
-      eq(res.body?.message, "Choose a start date and an end date", "the message");
+      eq(
+        res.body?.message,
+        "Choose a start date and an end date",
+        "the message",
+      );
     }
   });
 
-  await t("an infinite or absurdly wide range is refused, not an overflow", async () => {
-    const infinite = await call("daily_report_range", { p_from: "2031-03-01", p_to: "infinity" }, fx.tokens.aSuper);
-    eq(infinite.status, 400, `expected 400, got ${infinite.status} ${infinite.raw}`);
-    eq(infinite.body?.code, "22023", "SQLSTATE 22023");
-    const wide = await call("product_report_range", { p_from: "0001-01-01", p_to: "9999-12-31" }, fx.tokens.aSuper);
-    eq(wide.status, 400, `expected 400, got ${wide.status} ${wide.raw}`);
-    eq(wide.body?.code, "22023", "SQLSTATE 22023");
-  });
+  await t(
+    "an infinite or absurdly wide range is refused, not an overflow",
+    async () => {
+      const infinite = await call(
+        "daily_report_range",
+        { p_from: "2031-03-01", p_to: "infinity" },
+        fx.tokens.aSuper,
+      );
+      eq(
+        infinite.status,
+        400,
+        `expected 400, got ${infinite.status} ${infinite.raw}`,
+      );
+      eq(infinite.body?.code, "22023", "SQLSTATE 22023");
+      const wide = await call(
+        "product_report_range",
+        { p_from: "0001-01-01", p_to: "9999-12-31" },
+        fx.tokens.aSuper,
+      );
+      eq(wide.status, 400, `expected 400, got ${wide.status} ${wide.raw}`);
+      eq(wide.body?.code, "22023", "SQLSTATE 22023");
+    },
+  );
 
   // ── the numbers ───────────────────────────────────────────────────────────
   await t("day rows are zero-filled and the total row is last", async () => {
-    const res = await call("daily_report_range", { p_from: FROM, p_to: TO }, fx.tokens.aSuper);
+    const res = await call(
+      "daily_report_range",
+      { p_from: FROM, p_to: TO },
+      fx.tokens.aSuper,
+    );
     eq(res.status, 200, `got ${res.status} ${res.raw}`);
     eq(
       res.body.map((r) => [r.is_total, r.day]),
-      [[false, "2031-03-01"], [false, "2031-03-02"], [false, "2031-03-03"], [true, null]],
+      [
+        [false, "2031-03-01"],
+        [false, "2031-03-02"],
+        [false, "2031-03-03"],
+        [true, null],
+      ],
       "1, 2 and 3 March, then the total row with no day",
     );
   });
 
-  await t("every figure is exact, on the IST day edges, with deleted rows and quarry B left out", async () => {
-    const res = await call("daily_report_range", { p_from: FROM, p_to: TO }, fx.tokens.aSuper);
-    eq(res.status, 200, `got ${res.status} ${res.raw}`);
-    const [d1, d2, d3, total] = res.body;
-    sameFigures(d1, expectDay1, "1 Mar");
-    sameFigures(d2, expectDay2, "2 Mar");
-    sameFigures(d3, expectDay3, "3 Mar");
-    sameFigures(total, expectTotal, "total");
-  });
+  await t(
+    "every figure is exact, on the IST day edges, with deleted rows and quarry B left out",
+    async () => {
+      const res = await call(
+        "daily_report_range",
+        { p_from: FROM, p_to: TO },
+        fx.tokens.aSuper,
+      );
+      eq(res.status, 200, `got ${res.status} ${res.raw}`);
+      const [d1, d2, d3, total] = res.body;
+      sameFigures(d1, expectDay1, "1 Mar");
+      sameFigures(d2, expectDay2, "2 Mar");
+      sameFigures(d3, expectDay3, "3 Mar");
+      sameFigures(total, expectTotal, "total");
+    },
+  );
 
   await t("the total row is the sum of the day rows", async () => {
-    const res = await call("daily_report_range", { p_from: FROM, p_to: TO }, fx.tokens.aSuper);
+    const res = await call(
+      "daily_report_range",
+      { p_from: FROM, p_to: TO },
+      fx.tokens.aSuper,
+    );
     const days = res.body.filter((r) => !r.is_total).map(figuresOf);
     const total = figuresOf(res.body.find((r) => r.is_total));
     FIGURES.forEach((k, i) =>
-      close(days.reduce((s, row) => s + row[i], 0), total[i], `sum of ${k}`, 0.005),
+      close(
+        days.reduce((s, row) => s + row[i], 0),
+        total[i],
+        `sum of ${k}`,
+        0.005,
+      ),
     );
   });
 
   await t("quarry B sees only its own load, payment and expense", async () => {
-    const res = await call("daily_report_range", { p_from: FROM, p_to: TO }, fx.tokens.bSuper);
+    const res = await call(
+      "daily_report_range",
+      { p_from: FROM, p_to: TO },
+      fx.tokens.bSuper,
+    );
     eq(res.status, 200, `got ${res.status} ${res.raw}`);
-    sameFigures(res.body.find((r) => r.is_total), [1, 31337, 111, 222, 0, 0, 0, 222, 31337, 31226], "B total");
+    sameFigures(
+      res.body.find((r) => r.is_total),
+      [1, 31337, 111, 222, 0, 0, 0, 222, 31337, 31226],
+      "B total",
+    );
   });
 
   await t("a soft-deleted load leaves the report at once", async () => {
     const created = await rpc(
       "create_load",
       {
-        p_customer_id: A.customer.id, p_truck_id: A.truck.id, p_product_id: A.product.id,
-        p_quantity: 1, p_rate: 123, p_total_amount: 123,
-        p_payment_status: "credit", p_payment_method: "cash", p_paid_amount: 0,
+        p_customer_id: A.customer.id,
+        p_truck_id: A.truck.id,
+        p_product_id: A.product.id,
+        p_quantity: 1,
+        p_rate: 123,
+        p_total_amount: 123,
+        p_payment_status: "credit",
+        p_payment_method: "cash",
+        p_paid_amount: 0,
         p_loaded_at: "2031-03-03T10:00:00+05:30",
       },
       fx.tokens.aSuper,
     );
     assert(created.status < 300, `create_load failed: ${created.raw}`);
-    const withIt = await call("daily_report_range", { p_from: "2031-03-03", p_to: "2031-03-03" }, fx.tokens.aSuper);
-    sameFigures(withIt.body.find((r) => r.is_total), [1, 123, 0, 0, 0, 0, 0, 0, 123, 123], "with the load");
-    const del = await rpc("soft_delete_load", { p_id: created.row.id }, fx.tokens.aSuper);
+    const withIt = await call(
+      "daily_report_range",
+      { p_from: "2031-03-03", p_to: "2031-03-03" },
+      fx.tokens.aSuper,
+    );
+    sameFigures(
+      withIt.body.find((r) => r.is_total),
+      [1, 123, 0, 0, 0, 0, 0, 0, 123, 123],
+      "with the load",
+    );
+    const del = await rpc(
+      "soft_delete_load",
+      { p_id: created.row.id },
+      fx.tokens.aSuper,
+    );
     assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
-    const without = await call("daily_report_range", { p_from: "2031-03-03", p_to: "2031-03-03" }, fx.tokens.aSuper);
-    sameFigures(without.body.find((r) => r.is_total), expectDay3, "after the soft delete");
+    const without = await call(
+      "daily_report_range",
+      { p_from: "2031-03-03", p_to: "2031-03-03" },
+      fx.tokens.aSuper,
+    );
+    sameFigures(
+      without.body.find((r) => r.is_total),
+      expectDay3,
+      "after the soft delete",
+    );
   });
 
   // ── parity with the views the single-day screen reads ─────────────────────
   await t("day rows match v_daily_summary for the same days", async () => {
     const win = "day=gte.2031-02-28&day=lte.2031-03-04";
-    const view = await rest(`/v_daily_summary?${win}&select=*&order=day`, { token: fx.tokens.aSuper });
+    const view = await rest(`/v_daily_summary?${win}&select=*&order=day`, {
+      token: fx.tokens.aSuper,
+    });
     eq(view.status, 200, `view read failed: ${view.raw}`);
-    assert(view.body.length >= 3, `expected the seeded days in the view, got ${view.body.length}`);
-    const res = await call("daily_report_range", { p_from: "2031-02-28", p_to: "2031-03-04" }, fx.tokens.aSuper);
+    assert(
+      view.body.length >= 3,
+      `expected the seeded days in the view, got ${view.body.length}`,
+    );
+    const res = await call(
+      "daily_report_range",
+      { p_from: "2031-02-28", p_to: "2031-03-04" },
+      fx.tokens.aSuper,
+    );
     eq(res.status, 200, `got ${res.status} ${res.raw}`);
     for (const v of view.body) {
       const row = res.body.find((r) => !r.is_total && r.day === v.day);
@@ -8600,38 +9011,59 @@ async function testDailyReportRange() {
     }
   });
 
-  await t("product_report_range() matches v_product_daily_breakdown summed over the range", async () => {
-    const view = await rest(
-      `/v_product_daily_breakdown?day=gte.${FROM}&day=lte.${TO}&select=product_id,loads,quantity,amount`,
-      { token: fx.tokens.aSuper },
-    );
-    eq(view.status, 200, `view read failed: ${view.raw}`);
-    const sum = { loads: 0, quantity: 0, amount: 0 };
-    for (const v of view.body) {
-      assert(v.product_id === A.product.id, "quarry A has the one seeded product");
-      sum.loads += Number(v.loads);
-      sum.quantity += Number(v.quantity);
-      sum.amount += Number(v.amount);
-    }
-    const res = await call("product_report_range", { p_from: FROM, p_to: TO }, fx.tokens.aSuper);
-    eq(res.status, 200, `got ${res.status} ${res.raw}`);
-    eq(res.body.length, 1, "one product");
-    eq(res.body[0].product_id, A.product.id, "the seeded product");
-    close(res.body[0].loads, sum.loads, "loads");
-    close(res.body[0].quantity, sum.quantity, "quantity");
-    close(res.body[0].amount, sum.amount, "amount");
-    // And the absolute figures: L1 10 + L2 4 + L3 5 units, 1000 + 600 + 500.
-    close(res.body[0].loads, 3, "three live loads in the window");
-    close(res.body[0].quantity, 19, "19 units");
-    close(res.body[0].amount, 2100, "2100");
-  });
+  await t(
+    "product_report_range() matches v_product_daily_breakdown summed over the range",
+    async () => {
+      const view = await rest(
+        `/v_product_daily_breakdown?day=gte.${FROM}&day=lte.${TO}&select=product_id,loads,quantity,amount`,
+        { token: fx.tokens.aSuper },
+      );
+      eq(view.status, 200, `view read failed: ${view.raw}`);
+      const sum = { loads: 0, quantity: 0, amount: 0 };
+      for (const v of view.body) {
+        assert(
+          v.product_id === A.product.id,
+          "quarry A has the one seeded product",
+        );
+        sum.loads += Number(v.loads);
+        sum.quantity += Number(v.quantity);
+        sum.amount += Number(v.amount);
+      }
+      const res = await call(
+        "product_report_range",
+        { p_from: FROM, p_to: TO },
+        fx.tokens.aSuper,
+      );
+      eq(res.status, 200, `got ${res.status} ${res.raw}`);
+      eq(res.body.length, 1, "one product");
+      eq(res.body[0].product_id, A.product.id, "the seeded product");
+      close(res.body[0].loads, sum.loads, "loads");
+      close(res.body[0].quantity, sum.quantity, "quantity");
+      close(res.body[0].amount, sum.amount, "amount");
+      // And the absolute figures: L1 10 + L2 4 + L3 5 units, 1000 + 600 + 500.
+      close(res.body[0].loads, 3, "three live loads in the window");
+      close(res.body[0].quantity, 19, "19 units");
+      close(res.body[0].amount, 2100, "2100");
+    },
+  );
 
-  await t("quarry B's product report holds only quarry B's product", async () => {
-    const res = await call("product_report_range", { p_from: FROM, p_to: TO }, fx.tokens.bSuper);
-    eq(res.status, 200, `got ${res.status} ${res.raw}`);
-    eq(res.body.map((r) => r.product_id), [B.product.id], "only B's product");
-    close(res.body[0].amount, 31337, "B's amount");
-  });
+  await t(
+    "quarry B's product report holds only quarry B's product",
+    async () => {
+      const res = await call(
+        "product_report_range",
+        { p_from: FROM, p_to: TO },
+        fx.tokens.bSuper,
+      );
+      eq(res.status, 200, `got ${res.status} ${res.raw}`);
+      eq(
+        res.body.map((r) => r.product_id),
+        [B.product.id],
+        "only B's product",
+      );
+      close(res.body[0].amount, 31337, "B's amount");
+    },
+  );
 }
 
 // ── 28. Migrations 0034-0039 ───────────────────────────────────────────────
@@ -8686,7 +9118,10 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
       prefer: "return=representation",
       body,
     });
-    assert(res.status < 300, `${table} insert failed: ${res.status} ${res.raw}`);
+    assert(
+      res.status < 300,
+      `${table} insert failed: ${res.status} ${res.raw}`,
+    );
     return Array.isArray(res.body) ? res.body[0] : res.body;
   }
 
@@ -8696,80 +9131,126 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
   let snapshotLoad;
   let originalCrewNames;
 
-  await t("create_load freezes labour names in labour_ids order and the creator's dispatcher name", async () => {
-    secondLabour = await insertOne("labour", aToken, {
-      quarry_id: QA,
-      name: `${TAG} Labour Two`,
-      salary: 1200,
-    });
-    originalCrewNames = [A.labour.name, secondLabour.name];
-    snapshotLoad = await mustCreateLoad(aToken, A, {
-      p_labour_ids: [A.labour.id, secondLabour.id],
-      p_driver_name: `${TAG}-crew-snapshot`,
-    });
-    eq(
-      snapshotLoad.labour_ids,
-      [A.labour.id, secondLabour.id],
-      "labour IDs keep the caller's order",
-    );
-    eq(
-      snapshotLoad.labour_names,
-      originalCrewNames,
-      "names are frozen in the same order",
-    );
-    eq(snapshotLoad.dispatcher_name, "A Superuser", "dispatcher is the creator profile name");
-  });
+  await t(
+    "create_load freezes labour names in labour_ids order and the creator's dispatcher name",
+    async () => {
+      secondLabour = await insertOne("labour", aToken, {
+        quarry_id: QA,
+        name: `${TAG} Labour Two`,
+        salary: 1200,
+      });
+      originalCrewNames = [A.labour.name, secondLabour.name];
+      snapshotLoad = await mustCreateLoad(aToken, A, {
+        p_labour_ids: [A.labour.id, secondLabour.id],
+        p_driver_name: `${TAG}-crew-snapshot`,
+      });
+      eq(
+        snapshotLoad.labour_ids,
+        [A.labour.id, secondLabour.id],
+        "labour IDs keep the caller's order",
+      );
+      eq(
+        snapshotLoad.labour_names,
+        originalCrewNames,
+        "names are frozen in the same order",
+      );
+      eq(
+        snapshotLoad.dispatcher_name,
+        "A Superuser",
+        "dispatcher is the creator profile name",
+      );
+    },
+  );
 
-  await t("renaming and then soft-deleting labour does not change the frozen load name", async () => {
-    const renamed = await rest(`/labour?id=eq.${A.labour.id}`, {
-      token: aToken,
-      method: "PATCH",
-      prefer: "return=representation",
-      body: { name: `${TAG} Labour Renamed` },
-    });
-    eq(renamed.status, 200, `labour rename failed: ${renamed.raw}`);
-    eq((await storedLoad(snapshotLoad.id)).labour_names, originalCrewNames, "rename leaves the snapshot alone");
-
-    const deleted = await rpc("soft_delete_labour", { p_id: A.labour.id }, aToken);
-    assert(deleted.status < 300, `soft_delete_labour failed: ${deleted.raw}`);
-    eq((await storedLoad(snapshotLoad.id)).labour_names, originalCrewNames, "soft delete leaves the old name");
-  });
-
-  await t("dispatcher_name remains frozen after the creator profile is renamed", async () => {
-    const originalName = fx.users.aSuper.name;
-    try {
-      const renamed = await rest(`/profiles?id=eq.${fx.users.aSuper.id}`, {
+  await t(
+    "renaming and then soft-deleting labour does not change the frozen load name",
+    async () => {
+      const renamed = await rest(`/labour?id=eq.${A.labour.id}`, {
+        token: aToken,
         method: "PATCH",
         prefer: "return=representation",
-        body: { name: `${TAG} Renamed Dispatcher` },
+        body: { name: `${TAG} Labour Renamed` },
       });
-      eq(renamed.status, 200, `profile rename failed: ${renamed.raw}`);
+      eq(renamed.status, 200, `labour rename failed: ${renamed.raw}`);
       eq(
-        (await storedLoad(snapshotLoad.id)).dispatcher_name,
-        originalName,
-        "existing load keeps the creator name from insertion",
+        (await storedLoad(snapshotLoad.id)).labour_names,
+        originalCrewNames,
+        "rename leaves the snapshot alone",
       );
-    } finally {
-      const restored = await rest(`/profiles?id=eq.${fx.users.aSuper.id}`, {
-        method: "PATCH",
-        body: { name: originalName },
-      });
-      assert(restored.status < 300, `profile-name cleanup failed: ${restored.raw}`);
-    }
-  });
+
+      const deleted = await rpc(
+        "soft_delete_labour",
+        { p_id: A.labour.id },
+        aToken,
+      );
+      assert(deleted.status < 300, `soft_delete_labour failed: ${deleted.raw}`);
+      eq(
+        (await storedLoad(snapshotLoad.id)).labour_names,
+        originalCrewNames,
+        "soft delete leaves the old name",
+      );
+    },
+  );
+
+  await t(
+    "dispatcher_name remains frozen after the creator profile is renamed",
+    async () => {
+      const originalName = fx.users.aSuper.name;
+      try {
+        const renamed = await rest(`/profiles?id=eq.${fx.users.aSuper.id}`, {
+          method: "PATCH",
+          prefer: "return=representation",
+          body: { name: `${TAG} Renamed Dispatcher` },
+        });
+        eq(renamed.status, 200, `profile rename failed: ${renamed.raw}`);
+        eq(
+          (await storedLoad(snapshotLoad.id)).dispatcher_name,
+          originalName,
+          "existing load keeps the creator name from insertion",
+        );
+      } finally {
+        const restored = await rest(`/profiles?id=eq.${fx.users.aSuper.id}`, {
+          method: "PATCH",
+          body: { name: originalName },
+        });
+        assert(
+          restored.status < 300,
+          `profile-name cleanup failed: ${restored.raw}`,
+        );
+      }
+    },
+  );
 
   await t("create_load refuses labour from another quarry", async () => {
     const res = await createLoad(aToken, A, { p_labour_ids: [B.labour.id] });
-    assert(res.status >= 400, `cross-quarry labour was accepted: ${res.status} ${res.raw}`);
-    eq(res.body?.code, "P0002", "cross-quarry labour uses the not-available error");
-    eq(res.body?.message, "Labour is not available in this quarry", "the error is safe and specific");
+    assert(
+      res.status >= 400,
+      `cross-quarry labour was accepted: ${res.status} ${res.raw}`,
+    );
+    eq(
+      res.body?.code,
+      "P0002",
+      "cross-quarry labour uses the not-available error",
+    );
+    eq(
+      res.body?.message,
+      "Labour is not available in this quarry",
+      "the error is safe and specific",
+    );
   });
 
   await t("create_load refuses soft-deleted labour", async () => {
     const res = await createLoad(aToken, A, { p_labour_ids: [A.labour.id] });
-    assert(res.status >= 400, `deleted labour was accepted: ${res.status} ${res.raw}`);
+    assert(
+      res.status >= 400,
+      `deleted labour was accepted: ${res.status} ${res.raw}`,
+    );
     eq(res.body?.code, "P0002", "deleted labour uses the not-available error");
-    eq(res.body?.message, "Labour is not available in this quarry", "the deleted row is unavailable");
+    eq(
+      res.body?.message,
+      "Labour is not available in this quarry",
+      "the deleted row is unavailable",
+    );
   });
 
   await t("create_load refuses duplicate labour IDs", async () => {
@@ -8778,14 +9259,21 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
     });
     eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
     eq(res.body?.code, "22023", "duplicates use invalid_parameter_value");
-    eq(res.body?.message, "A labourer can only be assigned once", "duplicate message");
+    eq(
+      res.body?.message,
+      "A labourer can only be assigned once",
+      "duplicate message",
+    );
   });
 
   await t("create_load refuses a null labour ID element", async () => {
     const res = await createLoad(aToken, A, {
       p_labour_ids: [secondLabour.id, null],
     });
-    assert(res.status >= 400, `null labour ID was accepted: ${res.status} ${res.raw}`);
+    assert(
+      res.status >= 400,
+      `null labour ID was accepted: ${res.status} ${res.raw}`,
+    );
     assert(
       ["P0002", "23514"].includes(res.body?.code),
       `expected trigger/check refusal, got ${res.status} ${res.raw}`,
@@ -8793,38 +9281,48 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
   });
 
   let boundaryLabour = [];
-  await t("20 labour IDs are accepted but 21 labour IDs are refused", async () => {
-    const body = Array.from({ length: 21 }, (_, i) => ({
-      quarry_id: QA,
-      name: `${TAG} Boundary Labour ${String(i + 1).padStart(2, "0")}`,
-      salary: 1000 + i,
-    }));
-    const inserted = await rest("/labour", {
-      token: aToken,
-      method: "POST",
-      prefer: "return=representation",
-      body,
-    });
-    assert(inserted.status < 300, `boundary labour seed failed: ${inserted.raw}`);
-    boundaryLabour = inserted.body ?? [];
-    eq(boundaryLabour.length, 21, "all 21 distinct live labour rows exist");
+  await t(
+    "20 labour IDs are accepted but 21 labour IDs are refused",
+    async () => {
+      const body = Array.from({ length: 21 }, (_, i) => ({
+        quarry_id: QA,
+        name: `${TAG} Boundary Labour ${String(i + 1).padStart(2, "0")}`,
+        salary: 1000 + i,
+      }));
+      const inserted = await rest("/labour", {
+        token: aToken,
+        method: "POST",
+        prefer: "return=representation",
+        body,
+      });
+      assert(
+        inserted.status < 300,
+        `boundary labour seed failed: ${inserted.raw}`,
+      );
+      boundaryLabour = inserted.body ?? [];
+      eq(boundaryLabour.length, 21, "all 21 distinct live labour rows exist");
 
-    const twenty = await mustCreateLoad(aToken, A, {
-      p_labour_ids: boundaryLabour.slice(0, 20).map((row) => row.id),
-    });
-    eq(twenty.labour_ids.length, 20, "the documented maximum is accepted");
-    eq(
-      twenty.labour_names,
-      boundaryLabour.slice(0, 20).map((row) => row.name),
-      "all 20 names are frozen in order",
-    );
+      const twenty = await mustCreateLoad(aToken, A, {
+        p_labour_ids: boundaryLabour.slice(0, 20).map((row) => row.id),
+      });
+      eq(twenty.labour_ids.length, 20, "the documented maximum is accepted");
+      eq(
+        twenty.labour_names,
+        boundaryLabour.slice(0, 20).map((row) => row.name),
+        "all 20 names are frozen in order",
+      );
 
-    const twentyOne = await createLoad(aToken, A, {
-      p_labour_ids: boundaryLabour.map((row) => row.id),
-    });
-    eq(twentyOne.status, 400, `expected 400, got ${twentyOne.status} ${twentyOne.raw}`);
-    eq(twentyOne.body?.code, "23514", "the 20-person CHECK rejects 21 IDs");
-  });
+      const twentyOne = await createLoad(aToken, A, {
+        p_labour_ids: boundaryLabour.map((row) => row.id),
+      });
+      eq(
+        twentyOne.status,
+        400,
+        `expected 400, got ${twentyOne.status} ${twentyOne.raw}`,
+      );
+      eq(twentyOne.body?.code, "23514", "the 20-person CHECK rejects 21 IDs");
+    },
+  );
 
   async function genuineAnonPatch(loadId, body) {
     const res = await fetch(`${URL_BASE}/rest/v1/loads?id=eq.${loadId}`, {
@@ -8851,98 +9349,148 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
     ["labour_names", () => ["Forged Name"]],
     ["dispatcher_name", () => "Forged Dispatcher"],
   ]) {
-    await t(`direct PATCH of loads.${column} is refused for superuser, reader, other quarry and genuine anon`, async () => {
-      const before = await storedLoad(snapshotLoad.id);
-      for (const [who, request] of [
-        ["superuser", () => rest(`/loads?id=eq.${snapshotLoad.id}`, {
-          token: aToken,
-          method: "PATCH",
-          prefer: "return=representation",
-          body: { [column]: value() },
-        })],
-        ["reader", () => rest(`/loads?id=eq.${snapshotLoad.id}`, {
-          token: readerToken,
-          method: "PATCH",
-          prefer: "return=representation",
-          body: { [column]: value() },
-        })],
-        ["another quarry", () => rest(`/loads?id=eq.${snapshotLoad.id}`, {
-          token: bToken,
-          method: "PATCH",
-          prefer: "return=representation",
-          body: { [column]: value() },
-        })],
-        ["genuine anon", () => genuineAnonPatch(snapshotLoad.id, { [column]: value() })],
-      ]) {
-        const res = await request();
-        if (who === "genuine anon") {
-          assert(
-            res.status === 401 || res.status === 403,
-            `genuine anon PATCH of ${column} must fail: ${res.status} ${res.raw}`,
-          );
-        } else {
-          denied(res, `${who} PATCH of ${column} must lack column permission`);
+    await t(
+      `direct PATCH of loads.${column} is refused for superuser, reader, other quarry and genuine anon`,
+      async () => {
+        const before = await storedLoad(snapshotLoad.id);
+        for (const [who, request] of [
+          [
+            "superuser",
+            () =>
+              rest(`/loads?id=eq.${snapshotLoad.id}`, {
+                token: aToken,
+                method: "PATCH",
+                prefer: "return=representation",
+                body: { [column]: value() },
+              }),
+          ],
+          [
+            "reader",
+            () =>
+              rest(`/loads?id=eq.${snapshotLoad.id}`, {
+                token: readerToken,
+                method: "PATCH",
+                prefer: "return=representation",
+                body: { [column]: value() },
+              }),
+          ],
+          [
+            "another quarry",
+            () =>
+              rest(`/loads?id=eq.${snapshotLoad.id}`, {
+                token: bToken,
+                method: "PATCH",
+                prefer: "return=representation",
+                body: { [column]: value() },
+              }),
+          ],
+          [
+            "genuine anon",
+            () => genuineAnonPatch(snapshotLoad.id, { [column]: value() }),
+          ],
+        ]) {
+          const res = await request();
+          if (who === "genuine anon") {
+            assert(
+              res.status === 401 || res.status === 403,
+              `genuine anon PATCH of ${column} must fail: ${res.status} ${res.raw}`,
+            );
+          } else {
+            denied(
+              res,
+              `${who} PATCH of ${column} must lack column permission`,
+            );
+          }
         }
-      }
-      eq(await storedLoad(snapshotLoad.id), before, `${column} and the rest of the row are unchanged`);
-    });
+        eq(
+          await storedLoad(snapshotLoad.id),
+          before,
+          `${column} and the rest of the row are unchanged`,
+        );
+      },
+    );
   }
 
-  await t("a direct insert cannot forge labour_names or dispatcher_name", async () => {
-    const inserted = await insertOne("loads", aToken, {
-      id: randomUUID(),
-      quarry_id: QA,
-      customer_id: A.customer.id,
-      truck_id: A.truck.id,
-      product_id: A.product.id,
-      product_name: "Forged Product",
-      driver_name: `${TAG}-direct-insert`,
-      driver_phone: "",
-      quantity: 1,
-      unit: "truckLoad",
-      rate: 100,
-      total_amount: 100,
-      payment_status: "credit",
-      payment_method: "cash",
-      paid_amount: 0,
-      notes: "",
-      loaded_at: "2040-02-01T06:00:00Z",
-      challan_number: "FORGED-2040-0001",
-      labour_ids: [secondLabour.id],
-      labour_names: ["Forged Labour"],
-      dispatcher_name: "Forged Dispatcher",
-    });
-    eq(inserted.labour_ids, [secondLabour.id], "the valid assignment is retained");
-    eq(inserted.labour_names, [secondLabour.name], "labour_names is server-derived");
-    eq(inserted.dispatcher_name, "A Superuser", "dispatcher_name is server-derived");
-  });
+  await t(
+    "a direct insert cannot forge labour_names or dispatcher_name",
+    async () => {
+      const inserted = await insertOne("loads", aToken, {
+        id: randomUUID(),
+        quarry_id: QA,
+        customer_id: A.customer.id,
+        truck_id: A.truck.id,
+        product_id: A.product.id,
+        product_name: "Forged Product",
+        driver_name: `${TAG}-direct-insert`,
+        driver_phone: "",
+        quantity: 1,
+        unit: "truckLoad",
+        rate: 100,
+        total_amount: 100,
+        payment_status: "credit",
+        payment_method: "cash",
+        paid_amount: 0,
+        notes: "",
+        loaded_at: "2040-02-01T06:00:00Z",
+        challan_number: "FORGED-2040-0001",
+        labour_ids: [secondLabour.id],
+        labour_names: ["Forged Labour"],
+        dispatcher_name: "Forged Dispatcher",
+      });
+      eq(
+        inserted.labour_ids,
+        [secondLabour.id],
+        "the valid assignment is retained",
+      );
+      eq(
+        inserted.labour_names,
+        [secondLabour.name],
+        "labour_names is server-derived",
+      );
+      eq(
+        inserted.dispatcher_name,
+        "A Superuser",
+        "dispatcher_name is server-derived",
+      );
+    },
+  );
 
-  await t("the old 15-argument named create_load call still works with an empty crew", async () => {
-    const res = await rpc(
-      "create_load",
-      {
-        p_customer_id: A.customer.id,
-        p_truck_id: A.truck.id,
-        p_product_id: A.product.id,
-        p_quantity: 1,
-        p_rate: 100,
-        p_total_amount: 100,
-        p_payment_status: "credit",
-        p_payment_method: "cash",
-        p_paid_amount: 0,
-        p_unit: "truckLoad",
-        p_driver_name: `${TAG}-old-client`,
-        p_driver_phone: "",
-        p_notes: "old named call",
-        p_loaded_at: "2040-02-02T06:00:00Z",
-        p_id: randomUUID(),
-      },
-      aToken,
-    );
-    assert(res.status < 300, `old named call failed: ${res.status} ${res.raw}`);
-    eq(res.row.labour_ids, [], "omitted p_labour_ids defaults to an empty crew");
-    eq(res.row.labour_names, [], "the matching frozen names are empty");
-  });
+  await t(
+    "the old 15-argument named create_load call still works with an empty crew",
+    async () => {
+      const res = await rpc(
+        "create_load",
+        {
+          p_customer_id: A.customer.id,
+          p_truck_id: A.truck.id,
+          p_product_id: A.product.id,
+          p_quantity: 1,
+          p_rate: 100,
+          p_total_amount: 100,
+          p_payment_status: "credit",
+          p_payment_method: "cash",
+          p_paid_amount: 0,
+          p_unit: "truckLoad",
+          p_driver_name: `${TAG}-old-client`,
+          p_driver_phone: "",
+          p_notes: "old named call",
+          p_loaded_at: "2040-02-02T06:00:00Z",
+          p_id: randomUUID(),
+        },
+        aToken,
+      );
+      assert(
+        res.status < 300,
+        `old named call failed: ${res.status} ${res.raw}`,
+      );
+      eq(
+        res.row.labour_ids,
+        [],
+        "omitted p_labour_ids defaults to an empty crew",
+      );
+      eq(res.row.labour_names, [], "the matching frozen names are empty");
+    },
+  );
 
   // ── 0034/0038: loads_summary ─────────────────────────────────────────────
 
@@ -8974,11 +9522,18 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
     );
   });
 
-  await t("admin gets 0 amount, 0 quantity, 0 count and null unit from loads_summary()", async () => {
-    const res = await loadSummary({}, fx.tokens.admin);
-    eq(res.status, 200, `admin got ${res.status} ${res.raw}`);
-    eq([res.amount, res.quantity, res.count, res.unit], [0, 0, 0, null], "admin has no quarry rows");
-  });
+  await t(
+    "admin gets 0 amount, 0 quantity, 0 count and null unit from loads_summary()",
+    async () => {
+      const res = await loadSummary({}, fx.tokens.admin);
+      eq(res.status, 200, `admin got ${res.status} ${res.raw}`);
+      eq(
+        [res.amount, res.quantity, res.count, res.unit],
+        [0, 0, 0, null],
+        "admin has no quarry rows",
+      );
+    },
+  );
 
   let summaryCustomer;
   let summaryProductA;
@@ -8990,91 +9545,183 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
   const SUMMARY_FROM = "2042-01-01T00:00:00Z";
   const SUMMARY_TO = "2042-02-01T00:00:00Z";
 
-  await t("seeding isolated mixed-unit loads for loads_summary parity", async () => {
-    summaryCustomer = await insertOne("customers", aToken, {
-      quarry_id: QA,
-      name: `${TAG} Summary Customer`,
-      opening_balance: 0,
-    });
-    summaryProductA = await insertOne("products", aToken, {
-      quarry_id: QA,
-      name: `${TAG} Summary Truckload`,
-      unit: "truckLoad",
-      default_rate: 100,
-    });
-    summaryProductB = await insertOne("products", aToken, {
-      quarry_id: QA,
-      name: `${TAG} Summary Cubic Feet`,
-      unit: "cubicFeet",
-      default_rate: 120,
-    });
-    summaryTruckA = await insertOne("trucks", aToken, {
-      quarry_id: QA,
-      number: `KL-${RUN}-S1`,
-    });
-    summaryTruckB = await insertOne("trucks", aToken, {
-      quarry_id: QA,
-      number: `KL-${RUN}-S2`,
-    });
+  await t(
+    "seeding isolated mixed-unit loads for loads_summary parity",
+    async () => {
+      summaryCustomer = await insertOne("customers", aToken, {
+        quarry_id: QA,
+        name: `${TAG} Summary Customer`,
+        opening_balance: 0,
+      });
+      summaryProductA = await insertOne("products", aToken, {
+        quarry_id: QA,
+        name: `${TAG} Summary Truckload`,
+        unit: "truckLoad",
+        default_rate: 100,
+      });
+      summaryProductB = await insertOne("products", aToken, {
+        quarry_id: QA,
+        name: `${TAG} Summary Cubic Feet`,
+        unit: "cubicFeet",
+        default_rate: 120,
+      });
+      summaryTruckA = await insertOne("trucks", aToken, {
+        quarry_id: QA,
+        number: `KL-${RUN}-S1`,
+      });
+      summaryTruckB = await insertOne("trucks", aToken, {
+        quarry_id: QA,
+        number: `KL-${RUN}-S2`,
+      });
 
-    const specs = [
-      [summaryCustomer, summaryProductA, summaryTruckA, 2, 200, "credit", 0, "Alpha", "2042-01-02T06:00:00Z"],
-      [summaryCustomer, summaryProductA, summaryTruckB, 3, 330, "credit", 0, "Beta", "2042-01-03T06:00:00Z"],
-      [summaryCustomer, summaryProductB, summaryTruckA, 4, 480, "credit", 0, "Gamma", "2042-01-04T06:00:00Z"],
-      [A.customer2, summaryProductB, summaryTruckB, 5, 650, "credit", 0, "Delta", "2042-01-05T06:00:00Z"],
-      [summaryCustomer, summaryProductA, summaryTruckA, 6, 720, "paid", 720, "Paid", "2042-01-06T06:00:00Z"],
-      [summaryCustomer, summaryProductB, summaryTruckA, 7, 910, "partial", 100, "Partial", "2042-01-07T06:00:00Z"],
-    ];
-    for (const [customer, product, truck, quantity, amount, status, paid, suffix, at] of specs) {
-      summaryLoads.push(await mustCreateLoad(aToken, {
+      const specs = [
+        [
+          summaryCustomer,
+          summaryProductA,
+          summaryTruckA,
+          2,
+          200,
+          "credit",
+          0,
+          "Alpha",
+          "2042-01-02T06:00:00Z",
+        ],
+        [
+          summaryCustomer,
+          summaryProductA,
+          summaryTruckB,
+          3,
+          330,
+          "credit",
+          0,
+          "Beta",
+          "2042-01-03T06:00:00Z",
+        ],
+        [
+          summaryCustomer,
+          summaryProductB,
+          summaryTruckA,
+          4,
+          480,
+          "credit",
+          0,
+          "Gamma",
+          "2042-01-04T06:00:00Z",
+        ],
+        [
+          A.customer2,
+          summaryProductB,
+          summaryTruckB,
+          5,
+          650,
+          "credit",
+          0,
+          "Delta",
+          "2042-01-05T06:00:00Z",
+        ],
+        [
+          summaryCustomer,
+          summaryProductA,
+          summaryTruckA,
+          6,
+          720,
+          "paid",
+          720,
+          "Paid",
+          "2042-01-06T06:00:00Z",
+        ],
+        [
+          summaryCustomer,
+          summaryProductB,
+          summaryTruckA,
+          7,
+          910,
+          "partial",
+          100,
+          "Partial",
+          "2042-01-07T06:00:00Z",
+        ],
+      ];
+      for (const [
         customer,
         product,
         truck,
-      }, {
-        p_quantity: quantity,
-        p_rate: amount / quantity,
-        p_total_amount: amount,
-        p_payment_status: status,
-        p_payment_method: paid > 0 ? "upi" : "cash",
-        p_paid_amount: paid,
-        p_unit: product.unit,
-        p_driver_name: `${SUMMARY_SEARCH}-${suffix}`,
-        p_loaded_at: at,
-      }));
-    }
+        quantity,
+        amount,
+        status,
+        paid,
+        suffix,
+        at,
+      ] of specs) {
+        summaryLoads.push(
+          await mustCreateLoad(
+            aToken,
+            {
+              customer,
+              product,
+              truck,
+            },
+            {
+              p_quantity: quantity,
+              p_rate: amount / quantity,
+              p_total_amount: amount,
+              p_payment_status: status,
+              p_payment_method: paid > 0 ? "upi" : "cash",
+              p_paid_amount: paid,
+              p_unit: product.unit,
+              p_driver_name: `${SUMMARY_SEARCH}-${suffix}`,
+              p_loaded_at: at,
+            },
+          ),
+        );
+      }
 
-    const doomed = await mustCreateLoad(aToken, {
-      customer: summaryCustomer,
-      product: summaryProductA,
-      truck: summaryTruckA,
-    }, {
-      p_quantity: 99,
-      p_rate: 100,
-      p_total_amount: 9900,
-      p_driver_name: `${SUMMARY_SEARCH}-deleted`,
-      p_loaded_at: "2042-01-08T06:00:00Z",
-    });
-    const deleted = await rpc("soft_delete_load", { p_id: doomed.id }, aToken);
-    assert(deleted.status < 300, `summary soft-delete seed failed: ${deleted.raw}`);
+      const doomed = await mustCreateLoad(
+        aToken,
+        {
+          customer: summaryCustomer,
+          product: summaryProductA,
+          truck: summaryTruckA,
+        },
+        {
+          p_quantity: 99,
+          p_rate: 100,
+          p_total_amount: 9900,
+          p_driver_name: `${SUMMARY_SEARCH}-deleted`,
+          p_loaded_at: "2042-01-08T06:00:00Z",
+        },
+      );
+      const deleted = await rpc(
+        "soft_delete_load",
+        { p_id: doomed.id },
+        aToken,
+      );
+      assert(
+        deleted.status < 300,
+        `summary soft-delete seed failed: ${deleted.raw}`,
+      );
 
-    const foreign = await mustCreateLoad(bToken, B, {
-      p_quantity: 88,
-      p_rate: 100,
-      p_total_amount: 8800,
-      p_driver_name: `${SUMMARY_SEARCH}-foreign`,
-      p_loaded_at: "2042-01-09T06:00:00Z",
-    });
-    assert(foreign.id, "foreign summary fixture exists");
-  });
+      const foreign = await mustCreateLoad(bToken, B, {
+        p_quantity: 88,
+        p_rate: 100,
+        p_total_amount: 8800,
+        p_driver_name: `${SUMMARY_SEARCH}-foreign`,
+        p_loaded_at: "2042-01-09T06:00:00Z",
+      });
+      assert(foreign.id, "foreign summary fixture exists");
+    },
+  );
 
   function listParams(args, offset) {
     const params = new URLSearchParams();
     params.set("select", "id,total_amount,quantity,unit");
     params.set("deleted_at", "is.null");
-    if (args.p_customer_id) params.set("customer_id", `eq.${args.p_customer_id}`);
+    if (args.p_customer_id)
+      params.set("customer_id", `eq.${args.p_customer_id}`);
     if (args.p_product_id) params.set("product_id", `eq.${args.p_product_id}`);
     if (args.p_truck_id) params.set("truck_id", `eq.${args.p_truck_id}`);
-    if (args.p_payment_status) params.set("payment_status", `eq.${args.p_payment_status}`);
+    if (args.p_payment_status)
+      params.set("payment_status", `eq.${args.p_payment_status}`);
     if (args.p_from) params.set("loaded_at", `gte.${args.p_from}`);
     if (args.p_to) params.append("loaded_at", `lt.${args.p_to}`);
     if (args.p_search) {
@@ -9093,8 +9740,14 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
     const rows = [];
     let offset = 0;
     for (let guard = 0; guard < 100; guard++) {
-      const res = await rest(`/loads?${listParams(args, offset).toString()}`, { token });
-      eq(res.status, 200, `independent loads page failed: ${res.status} ${res.raw}`);
+      const res = await rest(`/loads?${listParams(args, offset).toString()}`, {
+        token,
+      });
+      eq(
+        res.status,
+        200,
+        `independent loads page failed: ${res.status} ${res.raw}`,
+      );
       const raw = res.body ?? [];
       const hasMore = raw.length > 20;
       const page = hasMore ? raw.slice(0, 20) : raw;
@@ -9116,25 +9769,35 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
   async function expectSummaryParity(label, args) {
     const expected = await independentLoadTotals(args);
     const actual = await loadSummary(args, aToken);
-    eq(actual.status, 200, `${label}: summary failed ${actual.status} ${actual.raw}`);
+    eq(
+      actual.status,
+      200,
+      `${label}: summary failed ${actual.status} ${actual.raw}`,
+    );
     close(actual.amount, expected.amount, `${label}: amount`, 0.005);
     close(actual.quantity, expected.quantity, `${label}: quantity`, 0.005);
     eq(actual.count, expected.count, `${label}: count`);
     eq(actual.unit, expected.unit, `${label}: quantity unit`);
-    assert(expected.count > 0, `${label}: fixture must select at least one row`);
+    assert(
+      expected.count > 0,
+      `${label}: fixture must select at least one row`,
+    );
   }
 
-  await t("read-only user can call loads_summary() and sees the same tenant total", async () => {
-    const args = { p_search: SUMMARY_SEARCH };
-    const writer = await loadSummary(args, aToken);
-    const reader = await loadSummary(args, readerToken);
-    eq(reader.status, 200, `reader got ${reader.status} ${reader.raw}`);
-    eq(
-      [reader.amount, reader.quantity, reader.count, reader.unit],
-      [writer.amount, writer.quantity, writer.count, writer.unit],
-      "reader and superuser see the same live rows",
-    );
-  });
+  await t(
+    "read-only user can call loads_summary() and sees the same tenant total",
+    async () => {
+      const args = { p_search: SUMMARY_SEARCH };
+      const writer = await loadSummary(args, aToken);
+      const reader = await loadSummary(args, readerToken);
+      eq(reader.status, 200, `reader got ${reader.status} ${reader.raw}`);
+      eq(
+        [reader.amount, reader.quantity, reader.count, reader.unit],
+        [writer.amount, writer.quantity, writer.count, writer.unit],
+        "reader and superuser see the same live rows",
+      );
+    },
+  );
 
   await t("loads_summary is tenant-isolated", async () => {
     const args = { p_search: SUMMARY_SEARCH };
@@ -9155,51 +9818,88 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
     ["product", () => ({ p_product_id: summaryProductA.id })],
     ["truck", () => ({ p_truck_id: summaryTruckB.id })],
     ["status", () => ({ p_payment_status: "paid" })],
-    ["date window", () => ({ p_from: "2042-01-03T00:00:00Z", p_to: "2042-01-06T00:00:00Z" })],
+    [
+      "date window",
+      () => ({ p_from: "2042-01-03T00:00:00Z", p_to: "2042-01-06T00:00:00Z" }),
+    ],
     ["search", () => ({ p_search: SUMMARY_SEARCH })],
-    ["all combined", () => ({
-      p_customer_id: summaryCustomer.id,
-      p_product_id: summaryProductA.id,
-      p_truck_id: summaryTruckA.id,
-      p_payment_status: "credit",
-      p_from: SUMMARY_FROM,
-      p_to: SUMMARY_TO,
-      p_search: `${SUMMARY_SEARCH}-Alpha`,
-    })],
+    [
+      "all combined",
+      () => ({
+        p_customer_id: summaryCustomer.id,
+        p_product_id: summaryProductA.id,
+        p_truck_id: summaryTruckA.id,
+        p_payment_status: "credit",
+        p_from: SUMMARY_FROM,
+        p_to: SUMMARY_TO,
+        p_search: `${SUMMARY_SEARCH}-Alpha`,
+      }),
+    ],
   ];
   for (const [label, args] of summaryScenarios) {
-    await t(`loads_summary amount, quantity and count match independent list sums for ${label}`, async () => {
-      await expectSummaryParity(label, args());
-    });
+    await t(
+      `loads_summary amount, quantity and count match independent list sums for ${label}`,
+      async () => {
+        await expectSummaryParity(label, args());
+      },
+    );
   }
 
-  await t("loads_summary quantity_unit is the sole unit or null when units are mixed", async () => {
-    const oneUnit = await loadSummary({ p_product_id: summaryProductA.id }, aToken);
-    eq(oneUnit.unit, "truckLoad", "one product has one quantity unit");
-    const mixed = await loadSummary({ p_customer_id: summaryCustomer.id }, aToken);
-    eq(mixed.unit, null, "the customer's truckLoad and cubicFeet rows cannot be labelled as one unit");
-  });
+  await t(
+    "loads_summary quantity_unit is the sole unit or null when units are mixed",
+    async () => {
+      const oneUnit = await loadSummary(
+        { p_product_id: summaryProductA.id },
+        aToken,
+      );
+      eq(oneUnit.unit, "truckLoad", "one product has one quantity unit");
+      const mixed = await loadSummary(
+        { p_customer_id: summaryCustomer.id },
+        aToken,
+      );
+      eq(
+        mixed.unit,
+        null,
+        "the customer's truckLoad and cubicFeet rows cannot be labelled as one unit",
+      );
+    },
+  );
 
-  await t("a soft-deleted load is excluded from loads_summary immediately", async () => {
-    const marker = `${TAG}-summary-soft-delete`;
-    const load = await mustCreateLoad(aToken, {
-      customer: summaryCustomer,
-      product: summaryProductA,
-      truck: summaryTruckA,
-    }, {
-      p_quantity: 9,
-      p_rate: 10,
-      p_total_amount: 90,
-      p_driver_name: marker,
-      p_loaded_at: "2042-01-20T06:00:00Z",
-    });
-    const before = await loadSummary({ p_search: marker }, aToken);
-    eq([before.amount, before.quantity, before.count, before.unit], [90, 9, 1, "truckLoad"], "live row contributes");
-    const deleted = await rpc("soft_delete_load", { p_id: load.id }, aToken);
-    assert(deleted.status < 300, `soft_delete_load failed: ${deleted.raw}`);
-    const after = await loadSummary({ p_search: marker }, aToken);
-    eq([after.amount, after.quantity, after.count, after.unit], [0, 0, 0, null], "deleted row contributes nothing");
-  });
+  await t(
+    "a soft-deleted load is excluded from loads_summary immediately",
+    async () => {
+      const marker = `${TAG}-summary-soft-delete`;
+      const load = await mustCreateLoad(
+        aToken,
+        {
+          customer: summaryCustomer,
+          product: summaryProductA,
+          truck: summaryTruckA,
+        },
+        {
+          p_quantity: 9,
+          p_rate: 10,
+          p_total_amount: 90,
+          p_driver_name: marker,
+          p_loaded_at: "2042-01-20T06:00:00Z",
+        },
+      );
+      const before = await loadSummary({ p_search: marker }, aToken);
+      eq(
+        [before.amount, before.quantity, before.count, before.unit],
+        [90, 9, 1, "truckLoad"],
+        "live row contributes",
+      );
+      const deleted = await rpc("soft_delete_load", { p_id: load.id }, aToken);
+      assert(deleted.status < 300, `soft_delete_load failed: ${deleted.raw}`);
+      const after = await loadSummary({ p_search: marker }, aToken);
+      eq(
+        [after.amount, after.quantity, after.count, after.unit],
+        [0, 0, 0, null],
+        "deleted row contributes nothing",
+      );
+    },
+  );
 
   // ── 0036: per-load payment history ──────────────────────────────────────
 
@@ -9208,79 +9908,110 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
   let deletedHistoryPayment;
   let liveHistoryRows = [];
 
-  await t("seeding load payment history with tied instants, a deleted row and distractors", async () => {
-    historyLoad = await mustCreateLoad(aToken, {
-      customer: summaryCustomer,
-      product: summaryProductA,
-      truck: summaryTruckA,
-    }, {
-      p_quantity: 1,
-      p_rate: 100000,
-      p_total_amount: 100000,
-      p_driver_name: `${TAG}-history-load`,
-      p_loaded_at: "2043-01-01T06:00:00Z",
-    });
+  await t(
+    "seeding load payment history with tied instants, a deleted row and distractors",
+    async () => {
+      historyLoad = await mustCreateLoad(
+        aToken,
+        {
+          customer: summaryCustomer,
+          product: summaryProductA,
+          truck: summaryTruckA,
+        },
+        {
+          p_quantity: 1,
+          p_rate: 100000,
+          p_total_amount: 100000,
+          p_driver_name: `${TAG}-history-load`,
+          p_loaded_at: "2043-01-01T06:00:00Z",
+        },
+      );
 
-    const made = [];
-    for (let i = 0; i < 26; i++) {
-      const res = await rpc(
+      const made = [];
+      for (let i = 0; i < 26; i++) {
+        const res = await rpc(
+          "record_payment",
+          {
+            p_id: randomUUID(),
+            p_customer_id: summaryCustomer.id,
+            p_load_id: historyLoad.id,
+            p_amount: 10 + i,
+            p_method: "cash",
+            p_notes: `${TAG}-history-${i}`,
+            // Every four rows share an instant, exercising the id tie-breaker.
+            p_paid_at: new Date(
+              Date.UTC(2043, 0, 1 + Math.floor(i / 4), 6),
+            ).toISOString(),
+          },
+          aToken,
+        );
+        assert(res.status < 300, `history payment ${i} failed: ${res.raw}`);
+        made.push(res.row);
+      }
+      deletedHistoryPayment = made[7];
+      const deleted = await rpc(
+        "soft_delete_payment",
+        { p_id: deletedHistoryPayment.id },
+        aToken,
+      );
+      assert(
+        deleted.status < 300,
+        `history payment delete failed: ${deleted.raw}`,
+      );
+      liveHistoryRows = plainOrder(
+        made.filter((row) => row.id !== deletedHistoryPayment.id),
+        "paid_at",
+      );
+
+      const otherLoad = await mustCreateLoad(
+        aToken,
+        {
+          customer: summaryCustomer,
+          product: summaryProductA,
+          truck: summaryTruckA,
+        },
+        {
+          p_total_amount: 1000,
+          p_driver_name: `${TAG}-history-other-load`,
+          p_loaded_at: "2043-01-02T06:00:00Z",
+        },
+      );
+      const other = await rpc(
         "record_payment",
         {
-          p_id: randomUUID(),
           p_customer_id: summaryCustomer.id,
-          p_load_id: historyLoad.id,
-          p_amount: 10 + i,
+          p_load_id: otherLoad.id,
+          p_amount: 1,
           p_method: "cash",
-          p_notes: `${TAG}-history-${i}`,
-          // Every four rows share an instant, exercising the id tie-breaker.
-          p_paid_at: new Date(Date.UTC(2043, 0, 1 + Math.floor(i / 4), 6)).toISOString(),
+          p_paid_at: "2043-01-10T06:00:00Z",
         },
         aToken,
       );
-      assert(res.status < 300, `history payment ${i} failed: ${res.raw}`);
-      made.push(res.row);
-    }
-    deletedHistoryPayment = made[7];
-    const deleted = await rpc("soft_delete_payment", { p_id: deletedHistoryPayment.id }, aToken);
-    assert(deleted.status < 300, `history payment delete failed: ${deleted.raw}`);
-    liveHistoryRows = plainOrder(
-      made.filter((row) => row.id !== deletedHistoryPayment.id),
-      "paid_at",
-    );
+      assert(other.status < 300, `distractor payment failed: ${other.raw}`);
+      distractorPayment = other.row;
 
-    const otherLoad = await mustCreateLoad(aToken, {
-      customer: summaryCustomer,
-      product: summaryProductA,
-      truck: summaryTruckA,
-    }, {
-      p_total_amount: 1000,
-      p_driver_name: `${TAG}-history-other-load`,
-      p_loaded_at: "2043-01-02T06:00:00Z",
-    });
-    const other = await rpc("record_payment", {
-      p_customer_id: summaryCustomer.id,
-      p_load_id: otherLoad.id,
-      p_amount: 1,
-      p_method: "cash",
-      p_paid_at: "2043-01-10T06:00:00Z",
-    }, aToken);
-    assert(other.status < 300, `distractor payment failed: ${other.raw}`);
-    distractorPayment = other.row;
-
-    const bLoad = await mustCreateLoad(bToken, B, {
-      p_total_amount: 1000,
-      p_driver_name: `${TAG}-history-b`,
-      p_loaded_at: "2043-01-03T06:00:00Z",
-    });
-    const foreign = await rpc("record_payment", {
-      p_customer_id: B.customer.id,
-      p_load_id: bLoad.id,
-      p_amount: 1,
-      p_method: "cash",
-      p_paid_at: "2043-01-11T06:00:00Z",
-    }, bToken);
-    assert(foreign.status < 300, `foreign history payment failed: ${foreign.raw}`);
-  });
+      const bLoad = await mustCreateLoad(bToken, B, {
+        p_total_amount: 1000,
+        p_driver_name: `${TAG}-history-b`,
+        p_loaded_at: "2043-01-03T06:00:00Z",
+      });
+      const foreign = await rpc(
+        "record_payment",
+        {
+          p_customer_id: B.customer.id,
+          p_load_id: bLoad.id,
+          p_amount: 1,
+          p_method: "cash",
+          p_paid_at: "2043-01-11T06:00:00Z",
+        },
+        bToken,
+      );
+      assert(
+        foreign.status < 300,
+        `foreign history payment failed: ${foreign.raw}`,
+      );
+    },
+  );
 
   async function walkPaymentHistory(token) {
     const accepted = [];
@@ -9296,7 +10027,11 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
         offset: String(offset),
       });
       const res = await rest(`/payments?${params.toString()}`, { token });
-      eq(res.status, 200, `payment-history page failed: ${res.status} ${res.raw}`);
+      eq(
+        res.status,
+        200,
+        `payment-history page failed: ${res.status} ${res.raw}`,
+      );
       const raw = res.body ?? [];
       rawSizes.push(raw.length);
       const hasMore = raw.length > 20;
@@ -9309,66 +10044,121 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
     return { rows: accepted, rawSizes };
   }
 
-  await t("load payment history uses bounded 20 + sentinel pages in paid_at then id descending order", async () => {
-    const walk = await walkPaymentHistory(aToken);
-    eq(walk.rawSizes, [21, 5], "first request gets 20 plus a sentinel; second gets the remainder");
-    eq(
-      walk.rows.map((row) => row.id),
-      liveHistoryRows.map((row) => row.id),
-      "every live row follows the independent paid_at/id ordering",
-    );
-    eq(new Set(walk.rows.map((row) => row.id)).size, 25, "each payment appears exactly once across pages");
-  });
+  await t(
+    "load payment history uses bounded 20 + sentinel pages in paid_at then id descending order",
+    async () => {
+      const walk = await walkPaymentHistory(aToken);
+      eq(
+        walk.rawSizes,
+        [21, 5],
+        "first request gets 20 plus a sentinel; second gets the remainder",
+      );
+      eq(
+        walk.rows.map((row) => row.id),
+        liveHistoryRows.map((row) => row.id),
+        "every live row follows the independent paid_at/id ordering",
+      );
+      eq(
+        new Set(walk.rows.map((row) => row.id)).size,
+        25,
+        "each payment appears exactly once across pages",
+      );
+    },
+  );
 
-  await t("soft-deleted and other-load payments are excluded from load payment history", async () => {
-    const ids = (await walkPaymentHistory(aToken)).rows.map((row) => row.id);
-    assert(!ids.includes(deletedHistoryPayment.id), "the soft-deleted payment is absent");
-    assert(!ids.includes(distractorPayment.id), "a payment linked to another load is absent");
-    eq(ids.length, 25, "only the 25 live payments linked to this load remain");
-  });
+  await t(
+    "soft-deleted and other-load payments are excluded from load payment history",
+    async () => {
+      const ids = (await walkPaymentHistory(aToken)).rows.map((row) => row.id);
+      assert(
+        !ids.includes(deletedHistoryPayment.id),
+        "the soft-deleted payment is absent",
+      );
+      assert(
+        !ids.includes(distractorPayment.id),
+        "a payment linked to another load is absent",
+      );
+      eq(
+        ids.length,
+        25,
+        "only the 25 live payments linked to this load remain",
+      );
+    },
+  );
 
-  await t("another quarry sees no rows in the load payment history", async () => {
-    eq((await walkPaymentHistory(bToken)).rows, [], "quarry B cannot read quarry A's linked payments");
-  });
+  await t(
+    "another quarry sees no rows in the load payment history",
+    async () => {
+      eq(
+        (await walkPaymentHistory(bToken)).rows,
+        [],
+        "quarry B cannot read quarry A's linked payments",
+      );
+    },
+  );
 
-  await t("a read-only user sees the same load payment history rows", async () => {
-    const writer = await walkPaymentHistory(aToken);
-    const reader = await walkPaymentHistory(readerToken);
-    eq(reader.rows.map((row) => row.id), writer.rows.map((row) => row.id), "reader history equals superuser history");
-  });
+  await t(
+    "a read-only user sees the same load payment history rows",
+    async () => {
+      const writer = await walkPaymentHistory(aToken);
+      const reader = await walkPaymentHistory(readerToken);
+      eq(
+        reader.rows.map((row) => row.id),
+        writer.rows.map((row) => row.id),
+        "reader history equals superuser history",
+      );
+    },
+  );
 
   // ── 0035: GSTIN storage, tenant reads and Edge validation ────────────────
 
   const VALID_GSTIN = "32ABCDE1234F1Z5";
-  await t("own-quarry superuser and reader can read GSTIN but cannot read another quarry's", async () => {
-    const set = await rest(`/quarries?id=eq.${QA}`, {
-      method: "PATCH",
-      prefer: "return=representation",
-      body: { gstin: VALID_GSTIN },
-    });
-    eq(set.status, 200, `GSTIN fixture update failed: ${set.raw}`);
-    for (const [who, token] of [
-      ["superuser", aToken],
-      ["reader", readerToken],
-    ]) {
-      const own = await rest(`/quarries?select=id,gstin`, { token });
-      eq(own.status, 200, `${who} own-quarry read failed: ${own.raw}`);
-      eq(own.body, [{ id: QA, gstin: VALID_GSTIN }], `${who} sees exactly the own quarry GSTIN`);
-      const other = await rest(`/quarries?id=eq.${fx.quarries.b.id}&select=id,gstin`, { token });
-      eq(other.body, [], `${who} cannot read quarry B's GSTIN`);
-    }
-  });
+  await t(
+    "own-quarry superuser and reader can read GSTIN but cannot read another quarry's",
+    async () => {
+      const set = await rest(`/quarries?id=eq.${QA}`, {
+        method: "PATCH",
+        prefer: "return=representation",
+        body: { gstin: VALID_GSTIN },
+      });
+      eq(set.status, 200, `GSTIN fixture update failed: ${set.raw}`);
+      for (const [who, token] of [
+        ["superuser", aToken],
+        ["reader", readerToken],
+      ]) {
+        const own = await rest(`/quarries?select=id,gstin`, { token });
+        eq(own.status, 200, `${who} own-quarry read failed: ${own.raw}`);
+        eq(
+          own.body,
+          [{ id: QA, gstin: VALID_GSTIN }],
+          `${who} sees exactly the own quarry GSTIN`,
+        );
+        const other = await rest(
+          `/quarries?id=eq.${fx.quarries.b.id}&select=id,gstin`,
+          { token },
+        );
+        eq(other.body, [], `${who} cannot read quarry B's GSTIN`);
+      }
+    },
+  );
 
-  await t("the database CHECK refuses a service-role direct malformed GSTIN update", async () => {
-    const res = await rest(`/quarries?id=eq.${QA}`, {
-      method: "PATCH",
-      prefer: "return=representation",
-      body: { gstin: "32ABCDE1234F0Z5" },
-    });
-    eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
-    eq(res.body?.code, "23514", "database CHECK violation");
-    eq((await sql(`/quarries?id=eq.${QA}&select=gstin`))[0].gstin, VALID_GSTIN, "valid value remains stored");
-  });
+  await t(
+    "the database CHECK refuses a service-role direct malformed GSTIN update",
+    async () => {
+      const res = await rest(`/quarries?id=eq.${QA}`, {
+        method: "PATCH",
+        prefer: "return=representation",
+        body: { gstin: "32ABCDE1234F0Z5" },
+      });
+      eq(res.status, 400, `expected 400, got ${res.status} ${res.raw}`);
+      eq(res.body?.code, "23514", "database CHECK violation");
+      eq(
+        (await sql(`/quarries?id=eq.${QA}&select=gstin`))[0].gstin,
+        VALID_GSTIN,
+        "valid value remains stored",
+      );
+    },
+  );
 
   const invoke = (name, body, token) =>
     http(`/functions/v1/${name}`, { token, method: "POST", body });
@@ -9396,24 +10186,34 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
   let thirdQuarryId;
   try {
     await t(edgeTestNames[0], async () => {
-      const res = await invoke("create-quarry", {
-        name: `${TAG}-GSTIN-THIRD`,
-        address: "GSTIN test",
-        phone: "0000000000",
-        challanPrefix: "GT",
-        gstin: "32abcde1234f1z5",
-      }, fx.tokens.admin);
+      const res = await invoke(
+        "create-quarry",
+        {
+          name: `${TAG}-GSTIN-THIRD`,
+          address: "GSTIN test",
+          phone: "0000000000",
+          challanPrefix: "GT",
+          gstin: "32abcde1234f1z5",
+        },
+        fx.tokens.admin,
+      );
       eq(res.status, 200, `create-quarry failed: ${res.status} ${res.raw}`);
       const quarry = res.body?.data?.quarry;
       assert(quarry?.id, "created quarry has an id");
       thirdQuarryId = quarry.id;
-      eq(quarry.gstin, VALID_GSTIN, "lowercase input is normalized to uppercase");
+      eq(
+        quarry.gstin,
+        VALID_GSTIN,
+        "lowercase input is normalized to uppercase",
+      );
     });
 
     await t(edgeTestNames[1], async () => {
       const listed = await invoke("list-quarries", {}, fx.tokens.admin);
       eq(listed.status, 200, `admin list failed: ${listed.raw}`);
-      const quarry = (listed.body?.data?.quarries ?? []).find((q) => q.id === thirdQuarryId);
+      const quarry = (listed.body?.data?.quarries ?? []).find(
+        (q) => q.id === thirdQuarryId,
+      );
       assert(quarry, "the third quarry is listed");
       eq(quarry.gstin, VALID_GSTIN, "list-quarries includes GSTIN");
       for (const [who, token] of [
@@ -9422,7 +10222,11 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
       ]) {
         const refused = await invoke("list-quarries", {}, token);
         eq(refused.status, 403, `${who} cannot call list-quarries`);
-        eq(refused.body?.error?.code, "forbidden", `${who} gets the forbidden code`);
+        eq(
+          refused.body?.error?.code,
+          "forbidden",
+          `${who} gets the forbidden code`,
+        );
       }
     });
 
@@ -9433,26 +10237,38 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
         ["27abcde1234f1z5", "27ABCDE1234F1Z5"],
         ["", ""],
       ]) {
-        const res = await invoke("update-quarry", {
-          quarryId: thirdQuarryId,
-          gstin: input,
-        }, fx.tokens.admin);
-        eq(res.status, 200, `update-quarry(${JSON.stringify(input)}) failed: ${res.raw}`);
-        eq(res.body?.data?.quarry?.gstin, expected, `stored GSTIN for ${JSON.stringify(input)}`);
+        const res = await invoke(
+          "update-quarry",
+          {
+            quarryId: thirdQuarryId,
+            gstin: input,
+          },
+          fx.tokens.admin,
+        );
+        eq(
+          res.status,
+          200,
+          `update-quarry(${JSON.stringify(input)}) failed: ${res.raw}`,
+        );
+        eq(
+          res.body?.data?.quarry?.gstin,
+          expected,
+          `stored GSTIN for ${JSON.stringify(input)}`,
+        );
       }
     });
 
     await t(edgeTestNames[3], async () => {
-      const malformed = [
-        "32ABCDE1234F0Z5",
-        "32ABCDE1234F1Z",
-        "not-a-gstin",
-      ];
+      const malformed = ["32ABCDE1234F0Z5", "32ABCDE1234F1Z", "not-a-gstin"];
       for (const gstin of malformed) {
-        const update = await invoke("update-quarry", {
-          quarryId: thirdQuarryId,
-          gstin,
-        }, fx.tokens.admin);
+        const update = await invoke(
+          "update-quarry",
+          {
+            quarryId: thirdQuarryId,
+            gstin,
+          },
+          fx.tokens.admin,
+        );
         eq(update.status, 400, `malformed update ${gstin} should be 400`);
         eq(update.body?.error?.code, "bad_request", "bad-request code");
         eq(
@@ -9463,11 +10279,15 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
       }
 
       const badName = `${TAG}-BAD-GSTIN-SHOULD-NOT-EXIST`;
-      const create = await invoke("create-quarry", {
-        name: badName,
-        challanPrefix: "BG",
-        gstin: "not-a-gstin",
-      }, fx.tokens.admin);
+      const create = await invoke(
+        "create-quarry",
+        {
+          name: badName,
+          challanPrefix: "BG",
+          gstin: "not-a-gstin",
+        },
+        fx.tokens.admin,
+      );
       eq(create.status, 400, "malformed create should be 400");
       eq(create.body?.error?.code, "bad_request", "create bad-request code");
       eq(
@@ -9475,19 +10295,33 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
         "GSTIN must be a valid 15-character Indian GSTIN",
         "create uses the same validate.ts message",
       );
-      eq(await sql(`/quarries?name=eq.${badName}&select=id`), [], "invalid create leaves no quarry");
+      eq(
+        await sql(`/quarries?name=eq.${badName}&select=id`),
+        [],
+        "invalid create leaves no quarry",
+      );
     });
   } finally {
     if (thirdQuarryId) {
-      const counter = await rest(`/quarry_counters?quarry_id=eq.${thirdQuarryId}`, {
-        method: "DELETE",
-      });
-      assert(counter.status < 300, `third-quarry counter cleanup failed: ${counter.raw}`);
+      const counter = await rest(
+        `/quarry_counters?quarry_id=eq.${thirdQuarryId}`,
+        {
+          method: "DELETE",
+        },
+      );
+      assert(
+        counter.status < 300,
+        `third-quarry counter cleanup failed: ${counter.raw}`,
+      );
       const quarry = await rest(`/quarries?id=eq.${thirdQuarryId}`, {
         method: "DELETE",
       });
       assert(quarry.status < 300, `third-quarry cleanup failed: ${quarry.raw}`);
-      eq(await sql(`/quarries?id=eq.${thirdQuarryId}&select=id`), [], "third quarry was removed locally");
+      eq(
+        await sql(`/quarries?id=eq.${thirdQuarryId}&select=id`),
+        [],
+        "third quarry was removed locally",
+      );
     }
   }
 }

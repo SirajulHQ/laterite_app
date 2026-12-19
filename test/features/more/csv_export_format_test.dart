@@ -79,7 +79,7 @@ void main() {
       );
       expect(
         out['payments']!.split('\n').first,
-        'id,customer_id,load_id,amount,method,reference,notes,paid_at',
+        'id,customer_id,load_id,receipt_number,amount,method,reference,notes,paid_at',
       );
       expect(
         out['expenses']!.split('\n').first,
@@ -94,14 +94,16 @@ void main() {
       expect(
         out['payments'],
         contains(
-          'pay-3,c1,load-3,400.25,upi,"UPI, ref ""88213""",'
+          'pay-3,c1,load-3,LQ-2026-R0003,400.25,upi,"UPI, ref ""88213""",'
           '"first line\nsecond line, with comma",2026-04-03T09:31:00.000\n',
         ),
       );
       // A payment with no load and no text: empty cells, nothing quoted.
       expect(
         out['payments'],
-        contains('pay-2,c2,,100.0,cash,,,2026-04-02T12:00:00.000\n'),
+        contains(
+          'pay-2,c2,,LQ-2026-R0002,100.0,cash,,,2026-04-02T12:00:00.000\n',
+        ),
       );
 
       // The salary row carries the labour and the overtime.

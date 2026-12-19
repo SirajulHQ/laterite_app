@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../model/customer.dart';
+import '../widgets/delete_customer_dialog.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_scope.dart';
 
@@ -57,6 +59,28 @@ class _CustomerFormPageState extends State<CustomerFormPage>
     _gst.dispose();
     _opening.dispose();
     super.dispose();
+  }
+
+  Future<void> _confirmDelete() async {
+    final customer = widget.customer;
+    if (customer == null) return;
+    final repo = RepositoryScope.read(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => DeleteCustomerDialog(
+        customerName: customer.name,
+        countHistory: () => repo.countCustomerHistory(customer.id),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await repo.deleteCustomer(customer.id);
+      if (mounted) Navigator.pop(context, 'deleted');
+    } catch (error) {
+      if (mounted) {
+        ToastificationHelper.showError(context, friendlyErrorMessage(error));
+      }
+    }
   }
 
   Future<void> _save() async {
@@ -161,6 +185,18 @@ class _CustomerFormPageState extends State<CustomerFormPage>
                       )
                     : Text(_isEdit ? 'Save Changes' : 'Add Customer'),
               ),
+              if (_isEdit) ...[
+                SizedBox(height: (Dimensions.height10 * 1.2)),
+                OutlinedButton.icon(
+                  onPressed: _submitting ? null : _confirmDelete,
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Delete customer'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.warn,
+                    side: const BorderSide(color: AppColors.warn),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

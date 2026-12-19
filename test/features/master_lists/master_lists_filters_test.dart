@@ -7,8 +7,6 @@ import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/core/widgets/app_widgets.dart';
 import 'package:laterite_app/core/widgets/list_filter_bar.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/customers/model/customer.dart';
-import 'package:laterite_app/features/customers/view/customers_page.dart';
 import 'package:laterite_app/features/labour/model/labour.dart';
 import 'package:laterite_app/features/labour/view/labour_page.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
@@ -20,35 +18,17 @@ import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 import '../../helpers/load_seed.dart';
 
-/// Step 5 as a whole: the four master lists (Customers, Trucks, Products,
-/// Labour) share one search-and-chips bar and one "no matches" state, filter
-/// only what is already on the phone, and behave the same way around Clear and
+/// Step 5 as a whole: the master lists that share one search-and-chips bar
+/// (Trucks, Products, Labour) use one "no matches" state, filter only what is
+/// already on the phone, and behave the same way around Clear and
 /// pull-to-refresh. Each screen's own rules are tested next to it; this file
-/// checks that the four stay alike.
+/// checks that they stay alike.
+///
+/// The Customers screen was redesigned to the Quarry Manager reference with its
+/// own bespoke search and All / Due / Clear pills, so it no longer uses the
+/// shared bar and is covered entirely by customers_page_filters_test.dart.
 void main() {
   final specs = <_Spec>[
-    _Spec(
-      title: 'Customers',
-      page: () => const CustomersPage(),
-      seed: (repo) async {
-        await seedMasters(repo);
-        await seedTruckLoads(repo, truckId: 't1', count: 3);
-        await repo.saveCustomer(
-          Customer(
-            id: 'c2',
-            name: 'Beta Movers',
-            createdAt: DateTime(2026, 1, 1),
-          ),
-        );
-      },
-      chip: 'Owing',
-      query: 'alpha',
-      keep: 'Alpha Traders',
-      drop: 'Beta Movers',
-      noMatch: "No customers match 'zzz'",
-      add: 'Add Customer',
-      emptyTitle: 'No customers found',
-    ),
     _Spec(
       title: 'Trucks',
       page: () => const TrucksPage(),

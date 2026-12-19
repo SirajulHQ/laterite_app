@@ -97,51 +97,70 @@ void main() {
     return repo;
   }
 
-  testWidgets('a read-only session can read and filter the ledger but has no '
-      'write controls', (tester) async {
+  Future<void> tapTab(WidgetTester tester, String label) async {
+    await tester.tap(find.text(label));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a read-only session can read every tab but has no write '
+      'controls', (tester) async {
     await seed(loads: 1, payments: 1);
     await pumpPage(tester, canWrite: false, role: AppRole.user);
 
-    expect(find.text('Alpha Traders'), findsOneWidget);
-    expect(find.text('Laterite'), findsOneWidget);
-    expect(find.textContaining('Payment · UPI'), findsOneWidget);
+    expect(find.text('Alpha Traders'), findsWidgets);
+    // Loads tab (default) shows the load; the payment is on another tab.
+    expect(find.textContaining('Laterite'), findsOneWidget);
+    expect(find.text('UPI'), findsNothing);
+
+    // The three tabs are all available to a reader.
+    expect(find.text('Loads'), findsOneWidget);
+    expect(find.text('Payments'), findsOneWidget);
+    expect(find.text('Ledger'), findsOneWidget);
+
+    // The Ledger tab is a statement: a Challan row and a Payment row.
+    await tapTab(tester, 'Ledger');
+    expect(find.text('Particulars'), findsOneWidget);
+    expect(find.textContaining('Challan #'), findsOneWidget);
+    expect(find.textContaining('Payment #'), findsOneWidget);
     expect(find.text('— end of list —'), findsOneWidget);
 
-    // Reading and filtering stay available...
-    expect(find.byIcon(Icons.filter_list_outlined), findsOneWidget);
-    // ...writing does not.
+    // Writing is not offered.
     expect(find.byType(FloatingActionButton), findsNothing);
     expect(find.text('New Load'), findsNothing);
-    expect(find.text('Record Payment'), findsNothing);
+    expect(find.text('Receive Payment'), findsNothing);
     expect(find.byIcon(Icons.edit_outlined), findsNothing);
-    expect(find.byIcon(Icons.delete_outline), findsNothing);
   });
 
-  testWidgets('a superuser keeps New Load, Record Payment, edit and delete', (
-    tester,
-  ) async {
+  testWidgets('a superuser gets edit and Receive Payment; delete moved to the '
+      'edit form', (tester) async {
     await seed(loads: 1);
     await pumpPage(tester, canWrite: true, role: AppRole.superuser);
 
-    expect(find.text('New Load'), findsOneWidget);
-    expect(find.text('Record Payment'), findsOneWidget);
+    expect(find.text('Receive Payment'), findsOneWidget);
     expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.delete_outline), findsOneWidget);
-    expect(find.byIcon(Icons.filter_list_outlined), findsOneWidget);
+    // These left the detail screen in the redesign.
+    expect(find.text('New Load'), findsNothing);
+    expect(find.byIcon(Icons.delete_outline), findsNothing);
+    expect(find.byIcon(Icons.filter_list_outlined), findsNothing);
   });
 
-  testWidgets('the header balance is the server\'s, not a sum of the loaded '
-      'rows', (tester) async {
+  testWidgets('the balance card shows the server figures, not a sum of the '
+      'loaded rows', (tester) async {
     await seed(loads: 25);
     await pumpPage(tester, canWrite: true, role: AppRole.superuser);
 
-    expect(find.text(Fmt.money(opening + 2500)), findsOneWidget);
-    expect(find.text('Billed'), findsOneWidget);
-    expect(find.text(Fmt.money(2500)), findsOneWidget);
+    // Three columns: Total Billed / Paid / Due. ("Due" also appears as a load
+    // status chip, so the two unique labels stand in for the layout.)
+    expect(find.text('Total Billed'), findsOneWidget);
+    expect(find.text('Paid'), findsOneWidget);
+    expect(find.text(Fmt.money(2500)), findsOneWidget); // billed
+    expect(find.text(Fmt.money(opening + 2500)), findsWidgets); // due
 
-    // The ledger itself has not reached the end of the list yet.
+    // On the Ledger tab the statement has a running-balance column and the
+    // list has not reached its end yet.
+    await tapTab(tester, 'Ledger');
+    expect(find.text('Balance'), findsOneWidget);
     expect(find.text('— end of list —'), findsNothing);
-    expect(find.textContaining('Bal '), findsWidgets);
   });
 
   testWidgets('the balance card says so when the balance cannot be read', (
@@ -173,7 +192,7 @@ void main() {
     expect(find.text(Fmt.money(opening)), findsNothing);
   });
 
-  testWidgets('returning from Record Payment reloads the ledger and the '
+  testWidgets('returning from Receive Payment reloads the ledger and the '
       'balance from the top', (tester) async {
     await seed(loads: 1);
     final repo = await pumpPage(
@@ -181,10 +200,10 @@ void main() {
       canWrite: true,
       role: AppRole.superuser,
     );
-    expect(find.text(Fmt.money(opening + 100)), findsOneWidget);
-    expect(find.textContaining('Payment · UPI'), findsNothing);
+    expect(find.text(Fmt.money(opening + 100)), findsWidgets);
+    expect(find.textContaining('Payment #'), findsNothing);
 
-    await tester.tap(find.text('Record Payment'));
+    await tester.tap(find.text('Receive Payment'));
     await tester.pumpAndSettle();
 
     await repo.recordPayment(
@@ -199,50 +218,43 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Payment · UPI'), findsOneWidget);
+    await tapTab(tester, 'Ledger');
+    expect(find.textContaining('Payment #'), findsOneWidget);
     expect(find.text(Fmt.money(opening + 100 - 60)), findsWidgets);
   });
 
-  testWidgets('the type filter narrows the ledger and shows an active chip', (
+  testWidgets('the Payments tab narrows the ledger to payments', (
     tester,
   ) async {
     await seed(loads: 1, payments: 1);
     await pumpPage(tester, canWrite: true, role: AppRole.superuser);
-    expect(find.text('Laterite'), findsOneWidget);
-    expect(find.textContaining('Payment · UPI'), findsOneWidget);
+    expect(find.textContaining('Laterite'), findsOneWidget);
+    expect(find.text('UPI'), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.filter_list_outlined));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilterChip, 'Payments'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Apply'));
-    await tester.pumpAndSettle();
+    await tapTab(tester, 'Payments');
 
-    expect(find.text('Laterite'), findsNothing);
-    expect(find.textContaining('Payment · UPI'), findsOneWidget);
-    expect(find.widgetWithText(InputChip, 'Payments'), findsOneWidget);
-    // The header balance is the whole customer's, not the filtered rows'.
+    expect(find.textContaining('Laterite'), findsNothing);
+    // The payment card titles the row by its method.
+    expect(find.text('UPI'), findsOneWidget);
+    // The balance card is the whole customer's, not the tab's rows.
     expect(find.text(Fmt.money(opening + 100 - 10)), findsWidgets);
   });
 
-  testWidgets('a filter that matches nothing says so', (tester) async {
+  testWidgets('a tab with nothing in it says so', (tester) async {
     await seed(loads: 1);
     await pumpPage(tester, canWrite: true, role: AppRole.superuser);
 
-    await tester.tap(find.byIcon(Icons.filter_list_outlined));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilterChip, 'Payments'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Apply'));
-    await tester.pumpAndSettle();
+    await tapTab(tester, 'Payments');
 
-    expect(find.textContaining('No matching entries'), findsOneWidget);
-    expect(find.text('No transactions yet.'), findsNothing);
+    expect(find.text('No payments yet.'), findsOneWidget);
+    expect(find.text('No loads yet.'), findsNothing);
   });
 
-  testWidgets('a customer with no history says so', (tester) async {
+  testWidgets('a customer with no history says so on the Loads tab', (
+    tester,
+  ) async {
     await seed();
     await pumpPage(tester, canWrite: true, role: AppRole.superuser);
-    expect(find.text('No transactions yet.'), findsOneWidget);
+    expect(find.text('No loads yet.'), findsOneWidget);
   });
 }

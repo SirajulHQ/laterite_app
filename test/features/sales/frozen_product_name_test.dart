@@ -105,8 +105,10 @@ void main() {
         repo,
         const CustomerDetailPage(customerId: 'c1'),
       );
+      await tester.tap(find.text('Ledger'));
+      await tester.pumpAndSettle();
 
-      expect(find.text(frozen), findsOneWidget);
+      expect(find.textContaining(frozen), findsOneWidget);
       expectFrozen();
     });
 
@@ -228,8 +230,10 @@ void main() {
         repo,
         const CustomerDetailPage(customerId: 'c1'),
       );
+      await tester.tap(find.text('Ledger'));
+      await tester.pumpAndSettle();
 
-      expect(find.text(frozen), findsOneWidget);
+      expect(find.textContaining(frozen), findsOneWidget);
       expect(find.text('Load'), findsNothing);
     });
 

@@ -60,7 +60,11 @@ void main() {
     final (repo, _) = await seededWithServerLoad();
     await pumpScreen(tester, repo, const CustomerDetailPage(customerId: 'c1'));
 
-    await tester.tap(find.text('Laterite'));
+    // The merged Ledger tab lists a load as a tappable statement row; its
+    // product name sits in the row subtitle.
+    await tester.tap(find.text('Ledger'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Laterite'));
     await tester.pumpAndSettle();
 
     expectLoadDetailOpen(tester);

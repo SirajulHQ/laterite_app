@@ -172,7 +172,7 @@ select is(
   (select pg_get_function_result(p.oid) from pg_proc p
    join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = 'customer_ledger'),
-  'TABLE(entry_type text, entry_id uuid, entry_at timestamp with time zone, amount numeric, balance_after numeric, challan_number text, load_id uuid, product_name text, quantity numeric, unit measurement_unit, rate numeric, payment_status payment_status, method payment_method, reference text, notes text)',
+  'TABLE(entry_type text, entry_id uuid, entry_at timestamp with time zone, amount numeric, balance_after numeric, challan_number text, load_id uuid, truck_number text, receipt_number text, product_name text, quantity numeric, unit measurement_unit, rate numeric, payment_status payment_status, method payment_method, reference text, notes text)',
   'customer_ledger() keeps its result columns, in order'
 );
 

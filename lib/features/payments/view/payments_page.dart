@@ -587,7 +587,11 @@ class _PaymentListTile extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    '${p.method.label} · ${Fmt.date(p.paidAt)}',
+                    [
+                      p.method.label,
+                      Fmt.date(p.paidAt),
+                      if (p.receiptNumber.isNotEmpty) p.receiptNumber,
+                    ].join(' · '),
                     style: TextStyle(
                       color: colors.textTertiary,
                       fontSize: (Dimensions.font16 * 0.75),

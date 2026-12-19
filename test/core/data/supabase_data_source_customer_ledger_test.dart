@@ -13,6 +13,7 @@ void main() {
     Object amount = 12500.5,
     Object balanceAfter = 12750.5,
     Object? challan = 'LQ-2026-0007',
+    Object? truckNumber = 'KL-10-BK-4821',
     Object? product = 'Laterite 6 inch',
     Object quantity = 12.5,
     Object unit = 'cubicFeet',
@@ -27,6 +28,8 @@ void main() {
     'balance_after': balanceAfter,
     'challan_number': challan,
     'load_id': null,
+    'truck_number': truckNumber,
+    'receipt_number': null,
     'product_name': product,
     'quantity': quantity,
     'unit': unit,
@@ -45,6 +48,7 @@ void main() {
     Object balanceAfter = 8750.5,
     Object? challan,
     Object? loadId,
+    Object? receiptNumber = 'LQ-2026-R0042',
     Object method = 'upi',
     Object? reference = 'UPI-88213',
     Object? notes = 'Advance',
@@ -56,6 +60,8 @@ void main() {
     'balance_after': balanceAfter,
     'challan_number': challan,
     'load_id': loadId,
+    'truck_number': null,
+    'receipt_number': receiptNumber,
     'product_name': null,
     'quantity': null,
     'unit': null,
@@ -78,6 +84,8 @@ void main() {
       expect(mapped['amount'], 12500.5);
       expect(mapped['balanceAfter'], 12750.5);
       expect(mapped['challanNumber'], 'LQ-2026-0007');
+      expect(mapped['truckNumber'], 'KL-10-BK-4821');
+      expect(mapped['receiptNumber'], '');
       expect(mapped['productName'], 'Laterite 6 inch');
       expect(mapped['paymentStatus'], 'partial');
       expect(
@@ -94,6 +102,8 @@ void main() {
       expect(e.amount, 12500.5);
       expect(e.balanceAfter, 12750.5);
       expect(e.challanNumber, 'LQ-2026-0007');
+      expect(e.truckNumber, 'KL-10-BK-4821');
+      expect(e.receiptNumber, '');
       expect(e.productName, 'Laterite 6 inch');
       expect(e.quantity, 12.5);
       expect(e.unit, 'cubicFeet');
@@ -114,6 +124,7 @@ void main() {
       expect(e.amount, 4000.0);
       expect(e.balanceAfter, 8750.5);
       expect(e.method, PaymentMethod.upi);
+      expect(e.receiptNumber, 'LQ-2026-R0042');
       expect(e.reference, 'UPI-88213');
       expect(e.notes, 'Advance');
       // A general balance payment: no load, no challan.

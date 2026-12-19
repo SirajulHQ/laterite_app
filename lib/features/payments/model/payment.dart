@@ -9,6 +9,11 @@ class Payment {
   /// balance payment against the customer.
   final String loadId;
 
+  /// Immutable receipt number assigned by the server (for example
+  /// `LQ-2026-R0001`). Empty only for legacy/local fixture data that predates
+  /// receipt numbering.
+  final String receiptNumber;
+
   final double amount;
   final PaymentMethod method;
   final String reference; // cheque no, UPI ref, bank ref, etc.
@@ -19,6 +24,7 @@ class Payment {
     required this.id,
     required this.customerId,
     this.loadId = '',
+    this.receiptNumber = '',
     required this.amount,
     required this.method,
     this.reference = '',
@@ -29,6 +35,7 @@ class Payment {
   Payment copyWith({
     String? customerId,
     String? loadId,
+    String? receiptNumber,
     double? amount,
     PaymentMethod? method,
     String? reference,
@@ -39,6 +46,7 @@ class Payment {
       id: id,
       customerId: customerId ?? this.customerId,
       loadId: loadId ?? this.loadId,
+      receiptNumber: receiptNumber ?? this.receiptNumber,
       amount: amount ?? this.amount,
       method: method ?? this.method,
       reference: reference ?? this.reference,
@@ -51,6 +59,7 @@ class Payment {
     'id': id,
     'customerId': customerId,
     'loadId': loadId,
+    'receiptNumber': receiptNumber,
     'amount': amount,
     'method': method.name,
     'reference': reference,
@@ -62,6 +71,7 @@ class Payment {
     id: json['id'] as String,
     customerId: json['customerId'] as String,
     loadId: json['loadId'] as String? ?? '',
+    receiptNumber: json['receiptNumber'] as String? ?? '',
     amount: (json['amount'] as num).toDouble(),
     method: PaymentMethod.fromName(json['method'] as String?),
     reference: json['reference'] as String? ?? '',

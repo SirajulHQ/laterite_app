@@ -18,6 +18,7 @@ class LocalDataSource implements QuarryDataSource {
   static const _kSeeded = 'seeded_v1';
   static const _kDemoPurged = 'demo_purged_v1';
   static const _kChallanSeq = 'challan_seq';
+  static const _kReceiptSeqPrefix = 'receipt_seq_';
 
   @override
   Future<void> initialize() async {}
@@ -96,6 +97,17 @@ class LocalDataSource implements QuarryDataSource {
   @override
   Future<void> setChallanSeq(int value) => _store.setInt(_kChallanSeq, value);
 
+  /// Allocates the next payment receipt number locally, mirroring the server's
+  /// per-quarry, per-year sequence (0041). The dev data source has one quarry,
+  /// so the year-specific key is the only partition it needs.
+  Future<String> _nextReceiptNumber() async {
+    final year = DateTime.now().year;
+    final key = '$_kReceiptSeqPrefix$year';
+    final seq = _store.getInt(key) + 1;
+    await _store.setInt(key, seq);
+    return 'LQ-$year-R${seq.toString().padLeft(4, '0')}';
+  }
+
   // ── Server-authoritative operations, done locally ──────────────────────
 
   @override
@@ -146,6 +158,7 @@ class LocalDataSource implements QuarryDataSource {
         'method': method,
         'reference': '',
         'notes': 'Collected at loading',
+        'receiptNumber': await _nextReceiptNumber(),
         'paidAt': created['loadedAt'],
       });
       await writePayments(payments);
@@ -157,9 +170,11 @@ class LocalDataSource implements QuarryDataSource {
   @override
   Future<Map<String, dynamic>> recordPayment(Map<String, dynamic> input) async {
     final payments = await readPayments();
-    payments.add(input);
+    // The receipt number is server-assigned (0041); mint it here for dev.
+    final created = {...input, 'receiptNumber': await _nextReceiptNumber()};
+    payments.add(created);
     await writePayments(payments);
-    return input;
+    return created;
   }
 
   @override
@@ -1121,8 +1136,12 @@ class LocalDataSource implements QuarryDataSource {
     final allLoads = await readLoads();
     final payments = await readPayments();
     final products = await readProducts();
+    final trucks = await readTrucks();
     final productNames = {
       for (final p in products) p['id'] as String: p['name'] as String? ?? '',
+    };
+    final truckNumbers = {
+      for (final t in trucks) t['id'] as String: t['number'] as String? ?? '',
     };
     final challanByLoad = {
       for (final l in allLoads)
@@ -1138,6 +1157,7 @@ class LocalDataSource implements QuarryDataSource {
           'amount': _num(l['totalAmount']),
           'challanNumber': l['challanNumber'] ?? '',
           'loadId': '',
+          'truckNumber': truckNumbers[l['truckId']] ?? '',
           // The name frozen on the load, as the server's customer_ledger
           // returns it. Local rows saved before the name was frozen fall back
           // to the live product.
@@ -1158,6 +1178,8 @@ class LocalDataSource implements QuarryDataSource {
           'amount': _num(p['amount']),
           'challanNumber': challanByLoad[p['loadId']] ?? '',
           'loadId': p['loadId'] ?? '',
+          'truckNumber': '',
+          'receiptNumber': p['receiptNumber'] ?? '',
           'productName': '',
           'quantity': null,
           'unit': null,

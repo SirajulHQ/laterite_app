@@ -109,8 +109,12 @@ void main() {
 
     final newestAt = DateTime(2026, 4, 1).add(const Duration(hours: 21));
     expect(find.text('Final instalment'), findsOneWidget);
+    final receiptYear = DateTime.now().year;
     expect(
-      find.text('${Fmt.date(newestAt)} · UPI · Receipt #R-21'),
+      find.text(
+        '${Fmt.date(newestAt)} · UPI · '
+        'Receipt #LQ-$receiptYear-R0022 · Ref #R-21',
+      ),
       findsOneWidget,
     );
     expect(find.text('+ ${Fmt.money(121)}'), findsOneWidget);

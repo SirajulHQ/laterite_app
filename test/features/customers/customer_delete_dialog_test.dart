@@ -57,7 +57,10 @@ void main() {
     );
     await tester.tap(find.text('open customer'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.delete_outline));
+    // Delete now lives in the edit form, reached from the detail page's pencil.
+    await tester.tap(find.byIcon(Icons.edit_outlined));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete customer'));
     await tester.pump(); // dialog route pushed
     await tester.pump(const Duration(milliseconds: 300));
   }

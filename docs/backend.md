@@ -97,47 +97,50 @@ regardless of the confirmation setting.
 
 ### Migration files
 
-| File                                       | Contents                                                                                                                           |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `0001_foundations.sql`                     | `private` schema, `app_role` + domain enums, `touch_updated_at`                                                                    |
-| `0002_tenancy.sql`                         | `quarries`, `profiles`, `quarry_counters`                                                                                          |
-| `0003_domain_tables.sql`                   | the eight operational tables, FKs, indexes                                                                                         |
-| `0004_access_token_hook.sql`               | `custom_access_token_hook` and its grants                                                                                          |
-| `0005_rls_helpers.sql`                     | `private.*` helper functions                                                                                                       |
-| `0006_grants.sql`                          | revoke-everything-then-grant-precisely                                                                                             |
-| `0007_rls_policies.sql`                    | RLS enabled and policies on every table                                                                                            |
-| `0008_audit_log.sql`                       | `audit_log`, its policies, the trigger on all eight tables                                                                         |
-| `0009_challan_numbering.sql`               | counter allocation and the BEFORE INSERT trigger                                                                                   |
-| `0010_write_rpcs.sql`                      | `create_load`, `record_payment`, the payment-sync helper                                                                           |
-| `0011_salary_mirror.sql`                   | salary expense ⇄ salary history trigger, `record_labour_payment`                                                                   |
-| `0012_soft_delete_rpcs.sql`                | sixteen `soft_delete_*` / `restore_*` functions                                                                                    |
-| `0013_reporting.sql`                       | dashboard and report views, `sales_trend`                                                                                          |
-| `0014_admin_surface.sql`                   | admin-only quarry overview, session revocation                                                                                     |
-| `0015_recently_deleted.sql`                | drops the OR-ed deleted-rows policy, adds `recently_deleted()`                                                                     |
-| `0016_close_grant_gaps.sql`                | revokes leftover default grants, hardens default privileges                                                                        |
-| `0017_padhaar_enum.sql`                    | adds `padhaar` to `expense_category`                                                                                               |
-| `0018_padhaar_columns.sql`                 | `expenses.quantity` / `rate` (positive when present), UPDATE grant                                                                 |
-| `0019_dashboard_totals.sql`                | `quarry_dashboard()` RPC                                                                                                           |
-| `0020_loads_search_index.sql`              | loads trigram search index and `(quarry_id, loaded_at, id)` paging index                                                           |
-| `0021_move_pg_trgm_to_extensions.sql`      | moves `pg_trgm` out of `public`, recreates the index                                                                               |
-| `0022_payments_search_and_summary.sql`     | payments paging and search indexes, `payments_summary()`                                                                           |
-| `0023_expenses_search_and_summary.sql`     | expenses paging and search indexes, `expenses_summary()`                                                                           |
-| `0024_customer_ledger.sql`                 | `customer_ledger()` RPC: merged, ordered, paged, with running balance                                                              |
-| `0025_truck_stats.sql`                     | `v_truck_stats` view                                                                                                               |
-| `0026_dashboard_overdue_customers.sql`     | adds `overdue_customers` to `quarry_dashboard()`                                                                                   |
-| `0027_loads_product_name.sql`              | `loads.product_name` (backfilled, NOT NULL, no UPDATE grant), BEFORE INSERT freeze trigger, `create_load` copies the name          |
-| `0028_customer_ledger_frozen_name.sql`     | `customer_ledger()` reads `loads.product_name`, no join on `products`                                                              |
-| `0029_sync_load_payment_state_definer.sql` | `private.sync_load_payment_state` becomes SECURITY DEFINER with an authorization check                                             |
-| `0030_loads_resync_on_total_change.sql`    | AFTER UPDATE OF `quantity`, `total_amount` trigger re-derives payment status                                                       |
-| `0031_lock_load_and_payment_columns.sql`   | revokes UPDATE on `loads` `product_id`, `rate`, `unit`, `payment_status`, `paid_amount`, `payment_method` and on all of `payments` |
-| `0032_padhaar_amount_server_rule.sql`      | BEFORE INSERT OR UPDATE trigger sets a Padhaar `amount`, plus `expenses_padhaar_amount_ck`                                         |
-| `0033_daily_report_range.sql`              | `daily_report_range()` and `product_report_range()` RPCs, `private.check_report_range()` (31-day limit, enforced by the database)  |
-| `0034_loads_summary.sql`                   | exact filtered amount, quantity and count for Sales History via `loads_summary()`                                                  |
-| `0035_quarry_gstin.sql`                    | optional checked `quarries.gstin`; admin overview and Edge Function responses include it                                           |
-| `0036_load_payment_history_index.sql`      | live per-load payment paging index on `(quarry_id, load_id, paid_at desc, id desc)`                                                |
-| `0037_load_labour_and_dispatcher.sql`      | ordered labour IDs, frozen labour names and creator profile name; 16-argument `create_load` with a defaulted labour array          |
-| `0038_loads_summary_unit.sql`              | adds `quantity_unit` to `loads_summary()`: the sole unit, or null for empty/mixed results                                          |
-| `0039_lock_load_labour.sql`                | revokes load labour updates, documents the creation-time lock and caps a crew at 20 IDs                                            |
+| File                                       | Contents                                                                                                                            |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `0001_foundations.sql`                     | `private` schema, `app_role` + domain enums, `touch_updated_at`                                                                     |
+| `0002_tenancy.sql`                         | `quarries`, `profiles`, `quarry_counters`                                                                                           |
+| `0003_domain_tables.sql`                   | the eight operational tables, FKs, indexes                                                                                          |
+| `0004_access_token_hook.sql`               | `custom_access_token_hook` and its grants                                                                                           |
+| `0005_rls_helpers.sql`                     | `private.*` helper functions                                                                                                        |
+| `0006_grants.sql`                          | revoke-everything-then-grant-precisely                                                                                              |
+| `0007_rls_policies.sql`                    | RLS enabled and policies on every table                                                                                             |
+| `0008_audit_log.sql`                       | `audit_log`, its policies, the trigger on all eight tables                                                                          |
+| `0009_challan_numbering.sql`               | counter allocation and the BEFORE INSERT trigger                                                                                    |
+| `0010_write_rpcs.sql`                      | `create_load`, `record_payment`, the payment-sync helper                                                                            |
+| `0011_salary_mirror.sql`                   | salary expense ⇄ salary history trigger, `record_labour_payment`                                                                    |
+| `0012_soft_delete_rpcs.sql`                | sixteen `soft_delete_*` / `restore_*` functions                                                                                     |
+| `0013_reporting.sql`                       | dashboard and report views, `sales_trend`                                                                                           |
+| `0014_admin_surface.sql`                   | admin-only quarry overview, session revocation                                                                                      |
+| `0015_recently_deleted.sql`                | drops the OR-ed deleted-rows policy, adds `recently_deleted()`                                                                      |
+| `0016_close_grant_gaps.sql`                | revokes leftover default grants, hardens default privileges                                                                         |
+| `0017_padhaar_enum.sql`                    | adds `padhaar` to `expense_category`                                                                                                |
+| `0018_padhaar_columns.sql`                 | `expenses.quantity` / `rate` (positive when present), UPDATE grant                                                                  |
+| `0019_dashboard_totals.sql`                | `quarry_dashboard()` RPC                                                                                                            |
+| `0020_loads_search_index.sql`              | loads trigram search index and `(quarry_id, loaded_at, id)` paging index                                                            |
+| `0021_move_pg_trgm_to_extensions.sql`      | moves `pg_trgm` out of `public`, recreates the index                                                                                |
+| `0022_payments_search_and_summary.sql`     | payments paging and search indexes, `payments_summary()`                                                                            |
+| `0023_expenses_search_and_summary.sql`     | expenses paging and search indexes, `expenses_summary()`                                                                            |
+| `0024_customer_ledger.sql`                 | `customer_ledger()` RPC: merged, ordered, paged, with running balance                                                               |
+| `0025_truck_stats.sql`                     | `v_truck_stats` view                                                                                                                |
+| `0026_dashboard_overdue_customers.sql`     | adds `overdue_customers` to `quarry_dashboard()`                                                                                    |
+| `0027_loads_product_name.sql`              | `loads.product_name` (backfilled, NOT NULL, no UPDATE grant), BEFORE INSERT freeze trigger, `create_load` copies the name           |
+| `0028_customer_ledger_frozen_name.sql`     | `customer_ledger()` reads `loads.product_name`, no join on `products`                                                               |
+| `0029_sync_load_payment_state_definer.sql` | `private.sync_load_payment_state` becomes SECURITY DEFINER with an authorization check                                              |
+| `0030_loads_resync_on_total_change.sql`    | AFTER UPDATE OF `quantity`, `total_amount` trigger re-derives payment status                                                        |
+| `0031_lock_load_and_payment_columns.sql`   | revokes UPDATE on `loads` `product_id`, `rate`, `unit`, `payment_status`, `paid_amount`, `payment_method` and on all of `payments`  |
+| `0032_padhaar_amount_server_rule.sql`      | BEFORE INSERT OR UPDATE trigger sets a Padhaar `amount`, plus `expenses_padhaar_amount_ck`                                          |
+| `0033_daily_report_range.sql`              | `daily_report_range()` and `product_report_range()` RPCs, `private.check_report_range()` (31-day limit, enforced by the database)   |
+| `0034_loads_summary.sql`                   | exact filtered amount, quantity and count for Sales History via `loads_summary()`                                                   |
+| `0035_quarry_gstin.sql`                    | optional checked `quarries.gstin`; admin overview and Edge Function responses include it                                            |
+| `0036_load_payment_history_index.sql`      | live per-load payment paging index on `(quarry_id, load_id, paid_at desc, id desc)`                                                 |
+| `0037_load_labour_and_dispatcher.sql`      | ordered labour IDs, frozen labour names and creator profile name; 16-argument `create_load` with a defaulted labour array           |
+| `0038_loads_summary_unit.sql`              | adds `quantity_unit` to `loads_summary()`: the sole unit, or null for empty/mixed results                                           |
+| `0039_lock_load_labour.sql`                | revokes load labour updates, documents the creation-time lock and caps a crew at 20 IDs                                             |
+| `0040_customer_ledger_truck_number.sql`    | adds the live truck registration number to load rows returned by `customer_ledger()`                                                |
+| `0041_payment_receipt_number.sql`          | backfills immutable payment receipt numbers, adds the server-only yearly counter/insert trigger, and returns receipts in the ledger |
+| `0042_payment_receipt_hardening.sql`       | removes synthetic audit rows from the 0041 backfill and adds the receipt-counter non-negative invariant                             |
 
 ### Edge Functions
 
@@ -207,7 +210,12 @@ through Edge Functions.
 else ⇒ a quarry.
 
 **`quarry_counters`** — `(quarry_id, year)` primary key, `last_number`. No
-grants and no policies: unreachable from the API. Only `create_load` touches it.
+grants and no policies: unreachable from the API. Only the load-number trigger
+touches it.
+
+**`quarry_receipt_counters`** — the same server-only shape and boundary for
+payment receipt numbers. The receipt trigger allocates from it atomically; the
+app cannot read, edit, or burn numbers directly.
 
 ### Operational
 
@@ -219,7 +227,7 @@ grants and no policies: unreachable from the API. Only `create_load` touches it.
 | `labour`          | `Labour`        | `name`, `phone`, `salary`, `ot_hours`, `ot_rate`                                                                                                                                                                                                                     |
 | `salary_payments` | `SalaryPayment` | `labour_id`, `amount`, `paid_at`, `note`                                                                                                                                                                                                                             |
 | `loads`           | `LoadEntry`     | `customer_id`, `truck_id`, `product_id`, `driver_name`, `driver_phone`, `quantity`, `unit`, `rate`, `total_amount`, payment snapshot, `notes`, `loaded_at`, `challan_number`, frozen `product_name`, ordered `labour_ids` / `labour_names`, frozen `dispatcher_name` |
-| `payments`        | `Payment`       | `customer_id`, `load_id`, `amount`, `method`, `reference`, `notes`, `paid_at`                                                                                                                                                                                        |
+| `payments`        | `Payment`       | immutable server-assigned `receipt_number`, `customer_id`, `load_id`, `amount`, `method`, instrument/bank `reference`, `notes`, `paid_at`                                                                                                                            |
 | `expenses`        | `Expense`       | `category`, `title`, `amount`, `hours`, `hourly_rate`, `notes`, `bill_image_path`, `spent_at`, `labour_id`, `ot_hours`, `quantity`, `rate` (Padhaar, 0018)                                                                                                           |
 
 ### Domain rules held in the schema
@@ -250,6 +258,12 @@ grants and no policies: unreachable from the API. Only `create_load` touches it.
 - **Challan numbers are never reused.** `unique (quarry_id, challan_number)`
   spans soft-deleted rows deliberately, so a deleted load keeps its number and
   that number is never handed out again.
+- **Payment receipt numbers are server-assigned and never reused.** Every
+  payment insert receives `<prefix>-<year>-R<sequence>` from a per-quarry,
+  per-year atomic counter. `unique (quarry_id, receipt_number)` spans deleted
+  rows, and soft-delete/restore never changes the receipt. The client-supplied
+  `reference` remains the real cheque, UPI, or bank reference; it is not the
+  receipt number.
 - **Labour totals stay computed in Dart** (`overtime = ot_hours × ot_rate`,
   `total_pay = salary + overtime`). Nothing derived is stored.
 - **Salary expense ↔ salary payment is 1:1 by id.** A mirrored

@@ -19,6 +19,8 @@ class LedgerEntry {
     required this.balanceAfter,
     this.challanNumber = '',
     this.loadId = '',
+    this.truckNumber = '',
+    this.receiptNumber = '',
     this.productName = '',
     this.quantity,
     this.unit,
@@ -36,6 +38,15 @@ class LedgerEntry {
   final double balanceAfter;
   final String challanNumber;
   final String loadId;
+
+  /// Registration number of the truck the load went out on. Load rows only;
+  /// empty for payments (and for a load whose truck has since been removed).
+  final String truckNumber;
+
+  /// The payment's receipt number (e.g. `LQ-2026-R0001`). Payment rows only;
+  /// empty for loads.
+  final String receiptNumber;
+
   final String productName;
   final double? quantity;
   final String? unit;
@@ -62,6 +73,8 @@ class LedgerEntry {
       balanceAfter: (json['balanceAfter'] as num?)?.toDouble() ?? 0,
       challanNumber: json['challanNumber'] as String? ?? '',
       loadId: json['loadId'] as String? ?? '',
+      truckNumber: json['truckNumber'] as String? ?? '',
+      receiptNumber: json['receiptNumber'] as String? ?? '',
       productName: json['productName'] as String? ?? '',
       quantity: (json['quantity'] as num?)?.toDouble(),
       unit: json['unit'] as String?,

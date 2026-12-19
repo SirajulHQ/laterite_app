@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:laterite_app/core/apptheme/apptheme.dart';
 import 'package:laterite_app/core/data/local_store.dart';
 import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/core/widgets/app_widgets.dart';
@@ -16,7 +17,7 @@ import 'package:laterite_app/features/payments/model/payment.dart';
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 
-/// The Customers screen: search, the All / Owing / Settled chips, balances that
+/// The Customers screen: search, the All / Due / Clear pills, balances that
 /// may not have arrived, and how the filter behaves around refreshes and writes.
 ///
 /// Opening balances stand in for what customers owe (the local data source adds
@@ -103,16 +104,25 @@ void main() {
   Future<void> flushToast(WidgetTester tester) =>
       tester.pump(const Duration(seconds: 4));
 
-  Finder chip(String label) => find.widgetWithText(FilterChip, label);
+  // ── Filter pills ──────────────────────────────────────────────────────────
+  // The All / Due / Clear pills carry stable keys. Their state is read from the
+  // label colour: white when selected, the tertiary grey when disabled, the
+  // primary text colour when enabled-but-unselected.
+  Finder chip(String which) => find.byKey(ValueKey('customer-filter-$which'));
 
-  bool chipEnabled(WidgetTester tester, String label) =>
-      tester.widget<FilterChip>(chip(label)).onSelected != null;
+  Color pillColor(WidgetTester tester, String which) {
+    final text = find.descendant(of: chip(which), matching: find.byType(Text));
+    return tester.widget<Text>(text).style!.color!;
+  }
 
-  bool chipSelected(WidgetTester tester, String label) =>
-      tester.widget<FilterChip>(chip(label)).selected;
+  bool chipSelected(WidgetTester tester, String which) =>
+      pillColor(tester, which) == Colors.white;
 
-  Future<void> tapChip(WidgetTester tester, String label) async {
-    await tester.tap(chip(label));
+  bool chipEnabled(WidgetTester tester, String which) =>
+      pillColor(tester, which) != AppThemeColors.light.textTertiary;
+
+  Future<void> tapChip(WidgetTester tester, String which) async {
+    await tester.tap(chip(which));
     await tester.pumpAndSettle();
   }
 
@@ -145,7 +155,7 @@ void main() {
   Finder inTile(String name, String text) =>
       find.descendant(of: tileOf(name), matching: find.text(text));
 
-  group('the chips', () {
+  group('the pills', () {
     testWidgets('All lists everyone, alphabetically and case-insensitively', (
       tester,
     ) async {
@@ -153,37 +163,37 @@ void main() {
       await pumpCustomers(tester, repo);
 
       expect(shown(tester), alphabetical);
-      expect(chipSelected(tester, 'All'), isTrue);
+      expect(chipSelected(tester, 'all'), isTrue);
     });
 
-    testWidgets('Owing shows only people who owe, largest amount first', (
+    testWidgets('Due shows only people who owe, largest amount first', (
       tester,
     ) async {
       final (repo, _) = await seeded();
       await pumpCustomers(tester, repo);
 
-      await tapChip(tester, 'Owing');
+      await tapChip(tester, 'due');
 
       expect(shown(tester), ['Alpha Traders', 'Delta Co', 'Zeta']);
       expect(inTile('Alpha Traders', 'Due'), findsOneWidget);
-      expect(chipSelected(tester, 'Owing'), isTrue);
+      expect(chipSelected(tester, 'due'), isTrue);
     });
 
-    testWidgets('Settled includes advances and anyone at 0.5 or less, '
+    testWidgets('Clear includes advances and anyone at 0.5 or less, '
         'alphabetically', (tester) async {
       final (repo, _) = await seeded();
       await pumpCustomers(tester, repo);
 
-      await tapChip(tester, 'Settled');
+      await tapChip(tester, 'clear');
 
       expect(shown(tester), ['Beta Movers', 'Epsilon', 'Gamma Stones']);
-      expect(inTile('Gamma Stones', 'Settled'), findsOneWidget);
+      expect(inTile('Gamma Stones', 'Clear'), findsOneWidget);
     });
 
-    testWidgets('a search narrows the chip\'s list', (tester) async {
+    testWidgets('a search narrows the pill\'s list', (tester) async {
       final (repo, _) = await seeded();
       await pumpCustomers(tester, repo);
-      await tapChip(tester, 'Owing');
+      await tapChip(tester, 'due');
 
       await type(tester, 'a');
 
@@ -193,7 +203,6 @@ void main() {
       await type(tester, 'delta');
 
       expect(shown(tester), ['Delta Co']);
-      expect(find.text('Showing 1 of 6'), findsOneWidget);
     });
 
     testWidgets('a phone typed with +91 and spaces finds the customer', (
@@ -207,38 +216,61 @@ void main() {
       expect(shown(tester), ['Alpha Traders']);
     });
 
-    testWidgets('the count line and Clear appear only while something is '
-        'active', (tester) async {
+    testWidgets('selecting Due then All restores the whole list', (
+      tester,
+    ) async {
       final (repo, _) = await seeded();
       await pumpCustomers(tester, repo);
-      expect(find.textContaining('Showing'), findsNothing);
 
-      await tapChip(tester, 'Owing');
-      expect(find.text('Showing 3 of 6'), findsOneWidget);
+      await tapChip(tester, 'due');
+      expect(shown(tester), ['Alpha Traders', 'Delta Co', 'Zeta']);
 
-      await tester.tap(find.byKey(const ValueKey('list-filter-clear')));
+      await tapChip(tester, 'all');
+
+      expect(shown(tester), alphabetical);
+      expect(chipSelected(tester, 'all'), isTrue);
+    });
+  });
+
+  group('the sort control', () {
+    testWidgets('Amount due orders the whole list largest first', (
+      tester,
+    ) async {
+      final (repo, _) = await seeded();
+      await pumpCustomers(tester, repo);
+
+      await tester.tap(find.byTooltip('Sort'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Amount due').last);
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Showing'), findsNothing);
-      expect(shown(tester), alphabetical);
-      expect(chipSelected(tester, 'All'), isTrue);
+      // Everyone is still shown (All), now by balance: 1000, 200, 0.6, 0.4, 0,
+      // -300.
+      expect(shown(tester), [
+        'Alpha Traders',
+        'Delta Co',
+        'Zeta',
+        'Epsilon',
+        'Beta Movers',
+        'Gamma Stones',
+      ]);
     });
   });
 
   group('balances that have not arrived', () {
-    testWidgets('while loading, Owing and Settled are disabled and tiles show '
-        '"…", not ₹0 and "Settled"', (tester) async {
+    testWidgets('while loading, Due and Clear are disabled and tiles show '
+        '"…", not ₹0 and "Clear"', (tester) async {
       final (repo, ds) = await seeded();
       ds.balanceGate = Completer<void>();
       await pumpCustomers(tester, repo, settle: false);
 
-      expect(chipEnabled(tester, 'All'), isTrue);
-      expect(chipEnabled(tester, 'Owing'), isFalse);
-      expect(chipEnabled(tester, 'Settled'), isFalse);
+      expect(chipEnabled(tester, 'all'), isTrue);
+      expect(chipEnabled(tester, 'due'), isFalse);
+      expect(chipEnabled(tester, 'clear'), isFalse);
       expect(find.text('…'), findsNWidgets(6));
       final list = find.byType(ListView);
       expect(
-        find.descendant(of: list, matching: find.text('Settled')),
+        find.descendant(of: list, matching: find.text('Clear')),
         findsNothing,
       );
       expect(
@@ -247,13 +279,13 @@ void main() {
       );
       expect(shown(tester), alphabetical, reason: 'the list is already there');
 
-      await tester.tap(chip('Owing'));
+      await tester.tap(chip('due'));
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Balances loading'), findsOneWidget);
       expect(
         shown(tester),
         alphabetical,
-        reason: 'a disabled chip does nothing',
+        reason: 'a disabled pill does nothing',
       );
 
       // Search works without balances.
@@ -266,21 +298,21 @@ void main() {
       ds.balanceGate!.complete();
       await tester.pumpAndSettle();
 
-      expect(chipEnabled(tester, 'Owing'), isTrue);
-      expect(chipEnabled(tester, 'Settled'), isTrue);
+      expect(chipEnabled(tester, 'due'), isTrue);
+      expect(chipEnabled(tester, 'clear'), isTrue);
       expect(find.text('…'), findsNothing);
       expect(inTile('Alpha Traders', 'Due'), findsOneWidget);
-      expect(inTile('Beta Movers', 'Settled'), findsOneWidget);
+      expect(inTile('Beta Movers', 'Clear'), findsOneWidget);
     });
 
-    testWidgets('when they cannot be read, the chips stay disabled and tiles '
+    testWidgets('when they cannot be read, the pills stay disabled and tiles '
         'show "—"', (tester) async {
       final (repo, ds) = await seeded();
       ds.failSummaryReads = true;
       await pumpCustomers(tester, repo);
 
-      expect(chipEnabled(tester, 'Owing'), isFalse);
-      expect(chipEnabled(tester, 'Settled'), isFalse);
+      expect(chipEnabled(tester, 'due'), isFalse);
+      expect(chipEnabled(tester, 'clear'), isFalse);
       expect(find.text('—'), findsNWidgets(6));
       expect(find.text('…'), findsNothing);
       expect(shown(tester), alphabetical);
@@ -290,7 +322,7 @@ void main() {
         reason: 'the first read says nothing, as before',
       );
 
-      await tester.tap(chip('Settled'));
+      await tester.tap(chip('clear'));
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Balances unavailable'), findsOneWidget);
       expect(find.text('Balances loading'), findsNothing);
@@ -311,23 +343,23 @@ void main() {
       await pull(tester);
 
       expect(find.text('—'), findsNothing);
-      expect(chipEnabled(tester, 'Owing'), isTrue);
+      expect(chipEnabled(tester, 'due'), isTrue);
       expect(inTile('Alpha Traders', 'Due'), findsOneWidget);
     });
 
     testWidgets('a failed background reload keeps the balances and the '
-        'chips', (tester) async {
+        'pills', (tester) async {
       final (repo, ds) = await seeded();
       await pumpCustomers(tester, repo);
-      await tapChip(tester, 'Owing');
+      await tapChip(tester, 'due');
 
       ds.failSummaryReads = true;
       await repo.refresh();
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
 
-      expect(chipEnabled(tester, 'Owing'), isTrue);
-      expect(chipSelected(tester, 'Owing'), isTrue);
+      expect(chipEnabled(tester, 'due'), isTrue);
+      expect(chipSelected(tester, 'due'), isTrue);
       expect(shown(tester), ['Alpha Traders', 'Delta Co', 'Zeta']);
       expect(find.text('—'), findsNothing);
     });
@@ -335,7 +367,7 @@ void main() {
 
   group('empty states', () {
     testWidgets('no customers at all is unchanged: the Add button, no search '
-        'or chips', (tester) async {
+        'or pills', (tester) async {
       final (repo, _) = await buildFlakyRepository();
       await pumpCustomers(tester, repo);
 
@@ -343,7 +375,7 @@ void main() {
       expect(find.text('Add Customer'), findsOneWidget);
       expect(find.byType(NoMatchesState), findsNothing);
       expect(find.byType(TextField), findsNothing);
-      expect(find.byType(FilterChip), findsNothing);
+      expect(chip('all'), findsNothing);
     });
 
     testWidgets('a read-only session sees no Add button when there are no '
@@ -375,7 +407,7 @@ void main() {
     ) async {
       final (repo, _) = await seeded();
       await pumpCustomers(tester, repo);
-      await tapChip(tester, 'Owing');
+      await tapChip(tester, 'due');
       await type(tester, 'zzz');
       expect(find.text("No customers owing match 'zzz'"), findsOneWidget);
 
@@ -383,18 +415,18 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(searchText(tester), '');
-      expect(chipSelected(tester, 'All'), isTrue);
+      expect(chipSelected(tester, 'all'), isTrue);
       expect(shown(tester), alphabetical);
       expect(find.byType(NoMatchesState), findsNothing);
     });
 
-    testWidgets('Owing with nobody owing says nobody owes anything', (
+    testWidgets('Due with nobody owing says nobody owes anything', (
       tester,
     ) async {
       final (repo, _) = await seeded({'Beta Movers': 0, 'Gamma Stones': -50});
       await pumpCustomers(tester, repo);
 
-      await tapChip(tester, 'Owing');
+      await tapChip(tester, 'due');
 
       expect(find.text('No customers owe anything'), findsOneWidget);
       expect(find.text('Clear filters'), findsOneWidget);
@@ -420,7 +452,7 @@ void main() {
     testWidgets('a pull-to-refresh', (tester) async {
       final (repo, ds) = await seeded();
       await pumpCustomers(tester, repo);
-      await tapChip(tester, 'Owing');
+      await tapChip(tester, 'due');
       await type(tester, 'a');
       await type(tester, 'delta');
       final reads = ds.balancesCalls;
@@ -428,7 +460,7 @@ void main() {
       await pull(tester);
 
       expect(ds.balancesCalls, greaterThan(reads), reason: 'the pull re-read');
-      expect(chipSelected(tester, 'Owing'), isTrue);
+      expect(chipSelected(tester, 'due'), isTrue);
       expect(searchText(tester), 'delta');
       expect(shown(tester), ['Delta Co']);
     });
@@ -436,13 +468,13 @@ void main() {
     testWidgets('a failed pull', (tester) async {
       final (repo, ds) = await seeded();
       await pumpCustomers(tester, repo);
-      await tapChip(tester, 'Owing');
+      await tapChip(tester, 'due');
 
       ds.failMasterReads = true;
       await pull(tester);
 
       expect(find.text('simulated reload outage'), findsOneWidget);
-      expect(chipSelected(tester, 'Owing'), isTrue);
+      expect(chipSelected(tester, 'due'), isTrue);
       expect(shown(tester), ['Alpha Traders', 'Delta Co', 'Zeta']);
       await flushToast(tester);
     });
@@ -451,7 +483,7 @@ void main() {
         'one out', (tester) async {
       final (repo, _) = await seeded();
       await pumpCustomers(tester, repo);
-      await tapChip(tester, 'Owing');
+      await tapChip(tester, 'due');
 
       // A customer added now is known by their opening balance at once, before
       // the next balances read.
@@ -465,7 +497,7 @@ void main() {
       );
       await tester.pump();
       expect(shown(tester), ['Alpha Traders', 'Delta Co', 'Eta', 'Zeta']);
-      expect(chipSelected(tester, 'Owing'), isTrue);
+      expect(chipSelected(tester, 'due'), isTrue);
 
       // The server's answer arrives after the window and agrees.
       await tester.pump(const Duration(milliseconds: 1100));
@@ -486,7 +518,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(shown(tester), ['Delta Co', 'Eta', 'Zeta']);
-      expect(chipSelected(tester, 'Owing'), isTrue);
+      expect(chipSelected(tester, 'due'), isTrue);
     });
 
     testWidgets('switching tabs: the page sits in an IndexedStack', (
@@ -513,7 +545,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tapChip(tester, 'Owing');
+      await tapChip(tester, 'due');
       await type(tester, 'delta');
 
       tab.value = 1;
@@ -522,7 +554,7 @@ void main() {
       tab.value = 0;
       await tester.pumpAndSettle();
 
-      expect(chipSelected(tester, 'Owing'), isTrue);
+      expect(chipSelected(tester, 'due'), isTrue);
       expect(searchText(tester), 'delta');
       expect(shown(tester), ['Delta Co']);
     });
@@ -550,17 +582,17 @@ void main() {
       expect(ds.balancesCalls, reads + 1, reason: 'nothing more pending');
     });
 
-    testWidgets('typing and choosing chips cause no request', (tester) async {
+    testWidgets('typing and choosing pills cause no request', (tester) async {
       final (repo, ds) = await seeded();
       await pumpCustomers(tester, repo);
       final balances = ds.balancesCalls;
       final summaries = ds.summaryCalls;
 
       await type(tester, 'alp');
-      await tapChip(tester, 'Owing');
-      await tapChip(tester, 'Settled');
+      await tapChip(tester, 'due');
+      await tapChip(tester, 'clear');
       await type(tester, '');
-      await tapChip(tester, 'All');
+      await tapChip(tester, 'all');
       await tester.pump(const Duration(seconds: 3));
 
       expect(ds.balancesCalls, balances);
@@ -600,14 +632,14 @@ void main() {
       // The newer read answers first: Alpha has paid.
       ds.pending[1].complete(_rows({'c-alpha': 0}));
       await tester.pumpAndSettle();
-      expect(inTile('Alpha Traders', 'Settled'), findsOneWidget);
+      expect(inTile('Alpha Traders', 'Clear'), findsOneWidget);
 
       // The older read answers late, with the old figure.
       ds.pending[0].complete(_rows({'c-alpha': 1000}));
       await tester.pumpAndSettle();
 
       expect(
-        inTile('Alpha Traders', 'Settled'),
+        inTile('Alpha Traders', 'Clear'),
         findsOneWidget,
         reason: 'the stale answer was dropped',
       );

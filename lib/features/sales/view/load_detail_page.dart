@@ -822,7 +822,8 @@ class _LoadPaymentHistoryState extends State<_LoadPaymentHistory> {
     final detail = [
       Fmt.date(payment.paidAt),
       payment.method.label,
-      if (payment.reference.isNotEmpty) 'Receipt #${payment.reference}',
+      if (payment.receiptNumber.isNotEmpty) 'Receipt #${payment.receiptNumber}',
+      if (payment.reference.isNotEmpty) 'Ref #${payment.reference}',
     ].join(' · ');
     return Padding(
       padding: EdgeInsets.symmetric(vertical: dimensions.height(10)),

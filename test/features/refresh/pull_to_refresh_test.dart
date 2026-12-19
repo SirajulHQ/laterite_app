@@ -276,13 +276,17 @@ void main() {
         repo,
         const CustomerDetailPage(customerId: 'c1'),
       );
+      // The merged view lives on the Ledger tab (the default Loads tab shows
+      // only loads).
+      await tester.tap(find.text('Ledger'));
+      await tester.pumpAndSettle();
       expect(find.text('No transactions yet.'), findsOneWidget);
 
       await addPayment(repo, 'p1', 'c1');
       await pull(tester);
 
       expect(find.text('No transactions yet.'), findsNothing);
-      expect(find.textContaining('Payment · Cash'), findsOneWidget);
+      expect(find.textContaining('Payment #'), findsOneWidget);
       expect(find.text(Fmt.money(150)), findsWidgets);
     });
 
@@ -303,13 +307,15 @@ void main() {
         repo,
         const CustomerDetailPage(customerId: 'c1'),
       );
-      expect(find.textContaining('Payment · Cash'), findsOneWidget);
+      await tester.tap(find.text('Ledger'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Payment #'), findsOneWidget);
       expect(find.text(Fmt.money(150)), findsWidgets);
 
       ds.failPagedReads = true;
       await pull(tester);
 
-      expect(find.textContaining('Payment · Cash'), findsOneWidget);
+      expect(find.textContaining('Payment #'), findsOneWidget);
       expect(find.text(Fmt.money(150)), findsWidgets);
       expect(find.text('simulated outage'), findsOneWidget);
       expect(find.textContaining('Balance unavailable'), findsNothing);
@@ -362,11 +368,16 @@ void main() {
       );
       expect(find.text('Could not load'), findsOneWidget);
 
+      // Move to the Ledger tab (still failing, so still the error state), then
+      // recover with a pull.
+      await tester.tap(find.text('Ledger'));
+      await tester.pumpAndSettle();
+
       ds.failPagedReads = false;
       await pull(tester);
 
       expect(find.text('Could not load'), findsNothing);
-      expect(find.textContaining('Payment · Cash'), findsOneWidget);
+      expect(find.textContaining('Payment #'), findsOneWidget);
     });
   });
 }

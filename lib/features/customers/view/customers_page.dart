@@ -7,7 +7,7 @@ import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
-import '../../../core/widgets/list_filter_bar.dart';
+import '../../../core/widgets/slate_app_bar.dart';
 import '../model/customer.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_repository.dart';
@@ -16,8 +16,8 @@ import 'customer_detail_page.dart';
 import '../model/customer_filters.dart';
 import 'customer_form_page.dart';
 
-/// Customer master list with search, a balance filter and outstanding balance
-/// indicators.
+/// Customer master list with search, balance filters, a sort control and
+/// outstanding-balance indicators, styled to the Quarry Manager reference.
 class CustomersPage extends StatefulWidget {
   const CustomersPage({super.key});
 
@@ -33,6 +33,7 @@ class _CustomersPageState extends State<CustomersPage> {
   final _search = TextEditingController();
   String _query = '';
   CustomerFilter _filter = CustomerFilter.all;
+  CustomerSort _sort = CustomerSort.name;
 
   /// Outstanding amount per customer id. Null until the first read answers (or
   /// if it never does); once loaded it is only ever replaced by a newer read.
@@ -127,8 +128,21 @@ class _CustomersPageState extends State<CustomersPage> {
     });
   }
 
+  /// Sum of every customer's positive outstanding balance — the "due" figure in
+  /// the header. Null until balances load so the header can omit it.
+  double? _totalDue(List<Customer> all, Map<String, double>? balances) {
+    if (balances == null) return null;
+    var sum = 0.0;
+    for (final c in all) {
+      final out = CustomerFilters.outstandingFor(c, balances);
+      if (CustomerFilters.isOwing(out)) sum += out;
+    }
+    return sum;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final d = context.dimensions;
     final repo = RepositoryScope.of(context);
     final canWrite = Permissions.of(context).canWrite;
     final all = repo.customers;
@@ -138,54 +152,107 @@ class _CustomersPageState extends State<CustomersPage> {
       balances: balances,
       query: _query,
       filter: _filter,
+      sort: _sort,
     );
+
+    final due = _totalDue(all, balances);
+    final subtitle = due == null
+        ? '${all.length} active'
+        : '${all.length} active · ${Fmt.money(due)} due';
 
     final balancesTip = _balancesFailed
         ? 'Balances unavailable'
         : 'Balances loading';
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Customers')),
+      appBar: SlateAppBar(
+        title: 'Customers',
+        subtitle: all.isEmpty ? null : subtitle,
+        actions: [
+          if (all.isNotEmpty)
+            PopupMenuButton<CustomerSort>(
+              tooltip: 'Sort',
+              icon: const Icon(Icons.sort_rounded, color: Colors.white),
+              initialValue: _sort,
+              onSelected: (s) => setState(() => _sort = s),
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: CustomerSort.name,
+                  child: Text('Name (A–Z)'),
+                ),
+                PopupMenuItem(
+                  value: CustomerSort.dueHighToLow,
+                  child: Text('Amount due'),
+                ),
+              ],
+            ),
+        ],
+      ),
       floatingActionButton: (!canWrite || all.isEmpty)
           ? null
-          : FloatingActionButton.extended(
+          : FloatingActionButton(
               heroTag: 'fab_add_customer',
+              backgroundColor: AppColors.accent,
+              foregroundColor: AppColors.onAccent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(d.scale(18)),
+              ),
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const CustomerFormPage()),
               ),
-              icon: const Icon(Icons.person_add_alt_1),
-              label: const Text('Customer'),
+              child: const Icon(Icons.add_rounded),
             ),
       body: Column(
         children: [
           if (all.isNotEmpty)
-            ListFilterBar<CustomerFilter>(
-              searchHint: 'Search name, phone or company',
-              query: _query,
-              searchController: _search,
-              onSearchChanged: (v) => setState(() => _query = v),
-              options: [
-                const FilterOption(value: CustomerFilter.all, label: 'All'),
-                FilterOption(
-                  value: CustomerFilter.owing,
-                  label: 'Owing',
-                  enabled: balances != null,
-                  disabledTooltip: balancesTip,
-                ),
-                FilterOption(
-                  value: CustomerFilter.settled,
-                  label: 'Settled',
-                  enabled: balances != null,
-                  disabledTooltip: balancesTip,
-                ),
-              ],
-              selected: _filter,
-              allValue: CustomerFilter.all,
-              onSelected: (v) => setState(() => _filter = v),
-              onClear: _clearFilters,
-              shownCount: customers.length,
-              totalCount: all.length,
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                d.width(16),
+                d.height(12),
+                d.width(16),
+                d.height(4),
+              ),
+              child: Column(
+                children: [
+                  _SearchPill(
+                    controller: _search,
+                    onChanged: (v) => setState(() => _query = v),
+                  ),
+                  SizedBox(height: d.height(12)),
+                  Row(
+                    children: [
+                      _FilterPill(
+                        key: const ValueKey('customer-filter-all'),
+                        label: 'All',
+                        selected: _filter == CustomerFilter.all,
+                        onTap: () =>
+                            setState(() => _filter = CustomerFilter.all),
+                      ),
+                      SizedBox(width: d.width(10)),
+                      _FilterPill(
+                        key: const ValueKey('customer-filter-due'),
+                        label: 'Due',
+                        selected: _filter == CustomerFilter.owing,
+                        enabled: balances != null,
+                        disabledTooltip: balancesTip,
+                        onTap: () =>
+                            setState(() => _filter = CustomerFilter.owing),
+                      ),
+                      SizedBox(width: d.width(10)),
+                      _FilterPill(
+                        key: const ValueKey('customer-filter-clear'),
+                        label: 'Clear',
+                        selected: _filter == CustomerFilter.settled,
+                        enabled: balances != null,
+                        disabledTooltip: balancesTip,
+                        onTap: () =>
+                            setState(() => _filter = CustomerFilter.settled),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           Expanded(
             child: RefreshIndicator(
@@ -231,14 +298,14 @@ class _CustomersPageState extends State<CustomersPage> {
                   : ListView.separated(
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: EdgeInsets.fromLTRB(
-                        (Dimensions.width10 * 1.6),
-                        (Dimensions.height10 * 0.4),
-                        (Dimensions.width10 * 1.6),
-                        (Dimensions.height10 * 9.6),
+                        d.width(16),
+                        d.height(8),
+                        d.width(16),
+                        d.height(96),
                       ),
                       itemCount: customers.length,
                       separatorBuilder: (_, _) =>
-                          SizedBox(height: Dimensions.height10),
+                          SizedBox(height: d.height(10)),
                       itemBuilder: (context, i) => _CustomerTile(
                         customer: customers[i],
                         outstanding: balances == null
@@ -258,6 +325,133 @@ class _CustomersPageState extends State<CustomersPage> {
   }
 }
 
+/// The rounded white search field in the reference.
+class _SearchPill extends StatelessWidget {
+  const _SearchPill({required this.controller, required this.onChanged});
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) => Container(
+        decoration: BoxDecoration(
+          color: colors.card,
+          borderRadius: BorderRadius.circular(AppRadii.full),
+          border: Border.all(color: colors.border),
+        ),
+        padding: EdgeInsets.symmetric(horizontal: d.width(14)),
+        child: Row(
+          children: [
+            Icon(
+              Icons.search_rounded,
+              size: d.scale(20),
+              color: colors.textTertiary,
+            ),
+            SizedBox(width: d.width(8)),
+            Expanded(
+              child: TextField(
+                controller: controller,
+                onChanged: onChanged,
+                textInputAction: TextInputAction.search,
+                style: TextStyle(
+                  fontSize: d.font(14),
+                  color: colors.textPrimary,
+                ),
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  border: InputBorder.none,
+                  hintText: 'Search name or phone...',
+                  hintStyle: TextStyle(
+                    color: colors.textTertiary,
+                    fontSize: d.font(14),
+                  ),
+                  contentPadding: EdgeInsets.symmetric(vertical: d.height(13)),
+                ),
+              ),
+            ),
+            if (value.text.isNotEmpty)
+              GestureDetector(
+                key: const ValueKey('list-search-clear'),
+                onTap: () {
+                  controller.clear();
+                  onChanged('');
+                },
+                child: Icon(
+                  Icons.close_rounded,
+                  size: d.scale(18),
+                  color: colors.textTertiary,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One pill in the All / Due / Clear filter row.
+class _FilterPill extends StatelessWidget {
+  const _FilterPill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.enabled = true,
+    this.disabledTooltip,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final bool enabled;
+  final String? disabledTooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    final pill = Material(
+      color: selected ? AppColors.primary : colors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.full),
+        side: BorderSide(color: selected ? AppColors.primary : colors.border),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadii.full),
+        onTap: enabled && !selected ? onTap : null,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: d.width(18),
+            vertical: d.height(8),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: d.font(13),
+              fontWeight: FontWeight.w600,
+              color: selected
+                  ? Colors.white
+                  : (enabled ? colors.textPrimary : colors.textTertiary),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (enabled || disabledTooltip == null) return pill;
+    return Tooltip(
+      message: disabledTooltip!,
+      triggerMode: TooltipTriggerMode.tap,
+      child: pill,
+    );
+  }
+}
+
 class _CustomerTile extends StatelessWidget {
   const _CustomerTile({
     required this.customer,
@@ -268,87 +462,115 @@ class _CustomerTile extends StatelessWidget {
   final Customer customer;
 
   /// Null while balances have not loaded: the tile shows "…" (or "—" if the
-  /// read failed) rather than a ₹0 that would read as "Settled".
+  /// read failed) rather than a ₹0 that would read as "Clear".
   final double? outstanding;
   final bool balancesFailed;
 
   @override
   Widget build(BuildContext context) {
+    final d = context.dimensions;
     final colors = context.colors;
     final amount = outstanding;
     final owes = amount != null && CustomerFilters.isOwing(amount);
-    return InkWell(
-      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => CustomerDetailPage(customerId: customer.id),
+    // A stable two-tone so the list looks like the reference without depending
+    // on scroll position: half the avatars filled slate, half soft grey.
+    final dark = customer.id.hashCode.isEven;
+
+    return Material(
+      color: colors.card,
+      borderRadius: BorderRadius.circular(d.scale(14)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(d.scale(14)),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => CustomerDetailPage(customerId: customer.id),
+          ),
         ),
-      ),
-      child: SectionCard(
-        padding: EdgeInsets.symmetric(
-          horizontal: (Dimensions.width10 * 1.4),
-          vertical: (Dimensions.height10 * 1.2),
-        ),
-        child: Row(
-          children: [
-            InitialsAvatar(name: customer.name),
-            SizedBox(width: (Dimensions.width10 * 1.2)),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    customer.name,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                  SizedBox(height: (Dimensions.height10 * 0.2)),
-                  Text(
-                    customer.company.isNotEmpty
-                        ? customer.company
-                        : (customer.phone.isNotEmpty
-                              ? customer.phone
-                              : 'No contact'),
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: (Dimensions.font16 * 0.78125),
-                    ),
-                  ),
-                ],
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(d.scale(14)),
+            border: Border.all(color: colors.border),
+          ),
+          padding: EdgeInsets.symmetric(
+            horizontal: d.width(14),
+            vertical: d.height(12),
+          ),
+          child: Row(
+            children: [
+              InitialsAvatar(
+                name: customer.name,
+                size: d.scale(44),
+                background: dark ? AppColors.primary : colors.surfaceLight,
+                foreground: dark ? Colors.white : AppColors.primary,
               ),
-            ),
-            if (amount == null)
-              Text(
-                balancesFailed ? '—' : '…',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: colors.textTertiary,
+              SizedBox(width: d.width(12)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      customer.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: d.font(15),
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    SizedBox(height: d.height(2)),
+                    Text(
+                      customer.phone.isNotEmpty
+                          ? customer.phone
+                          : (customer.company.isNotEmpty
+                                ? customer.company
+                                : 'No contact'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: d.font(13),
+                      ),
+                    ),
+                  ],
                 ),
-              )
-            else
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    Fmt.money(amount),
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: owes ? AppColors.warn : AppColors.ok,
-                    ),
-                  ),
-                  Text(
-                    owes ? 'Due' : 'Settled',
-                    style: TextStyle(
-                      color: colors.textTertiary,
-                      fontSize: (Dimensions.font16 * 0.71875),
-                    ),
-                  ),
-                ],
               ),
-          ],
+              SizedBox(width: d.width(8)),
+              if (amount == null)
+                Text(
+                  balancesFailed ? '—' : '…',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: d.font(15),
+                    color: colors.textTertiary,
+                  ),
+                )
+              else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      Fmt.money(amount),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: d.font(15),
+                        color: owes ? AppColors.warn : AppColors.ok,
+                      ),
+                    ),
+                    SizedBox(height: d.height(2)),
+                    Text(
+                      owes ? 'Due' : 'Clear',
+                      style: TextStyle(
+                        color: owes ? AppColors.warn : AppColors.ok,
+                        fontWeight: FontWeight.w600,
+                        fontSize: d.font(11.5),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
         ),
       ),
     );
