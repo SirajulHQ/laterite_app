@@ -45,8 +45,9 @@ id, so the order never depends on the order the data arrived in.
 
 ### Customers
 
-- **Owing**: outstanding balance **greater than 0.5**. **Settled**: 0.5 or less,
-  so a customer in advance (negative balance) is Settled. The 0.5 threshold
+- **Owing**: outstanding balance **greater than 0.5**. **Settled**: 0.5 or
+  less. Since migration 0049 every balance comes from loads and their linked
+  payments, so a customer cannot be paid into advance. The 0.5 threshold
   (`kOwingThreshold`) is the same one the tile's "Due" label and the dashboard's
   overdue-customers count use, so the three always agree.
 - A customer the last balances read does not know yet (just added) is judged by

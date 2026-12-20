@@ -61,17 +61,38 @@ Future<List<LoadEntry>> seedTruckLoads(
   return loads;
 }
 
-/// [count] payments from [customerId], each of 10.
+/// [count] load-linked payments from [customerId], each of 10.
 Future<void> seedPayments(
   QuarryRepository repo, {
   String customerId = 'c1',
   int count = 1,
 }) async {
+  if (count == 0) return;
+  var loads = await repo.fetchLoadsPage(
+    offset: 0,
+    limit: 1,
+    customerId: customerId,
+  );
+  if (loads.isEmpty) {
+    await seedTruckLoads(
+      repo,
+      customerId: customerId,
+      count: 1,
+      base: 1000 + count * 10,
+    );
+    loads = await repo.fetchLoadsPage(
+      offset: 0,
+      limit: 1,
+      customerId: customerId,
+    );
+  }
+  final loadId = loads.first.id;
   for (var i = 0; i < count; i++) {
     await repo.recordPayment(
       Payment(
         id: 'seed-pay-$customerId-$i',
         customerId: customerId,
+        loadId: loadId,
         amount: 10,
         method: PaymentMethod.upi,
         paidAt: DateTime(2026, 4, 1).add(Duration(hours: i)),

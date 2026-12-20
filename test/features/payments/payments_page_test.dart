@@ -15,10 +15,26 @@ void main() {
     await seeder.saveCustomer(
       Customer(id: 'c1', name: 'Cust', createdAt: DateTime(2025, 1, 1)),
     );
+    final load = await seeder.createLoad(
+      customerId: 'c1',
+      truckId: 't1',
+      productId: 'p1',
+      driverName: '',
+      driverPhone: '',
+      quantity: 1,
+      unit: 'truckLoad',
+      rate: 1000,
+      totalAmount: 1000,
+      paymentStatus: PaymentStatus.credit,
+      paymentMethod: PaymentMethod.cash,
+      paidAmount: 0,
+      loadedAt: DateTime(2025, 1, 1),
+    );
     await seeder.recordPayment(
       Payment(
         id: 'pay1',
         customerId: 'c1',
+        loadId: load.id,
         amount: 500,
         method: PaymentMethod.cash,
         paidAt: DateTime(2025, 1, 2),
@@ -98,11 +114,27 @@ void main() {
       await seeder.saveCustomer(
         Customer(id: 'c1', name: 'Cust', createdAt: DateTime(2025, 1, 1)),
       );
+      final load = await seeder.createLoad(
+        customerId: 'c1',
+        truckId: 't1',
+        productId: 'p1',
+        driverName: '',
+        driverPhone: '',
+        quantity: 1,
+        unit: 'truckLoad',
+        rate: 3000,
+        totalAmount: 3000,
+        paymentStatus: PaymentStatus.credit,
+        paymentMethod: PaymentMethod.cash,
+        paidAmount: 0,
+        loadedAt: DateTime(2025, 1, 1),
+      );
       for (var i = 0; i < 25; i++) {
         await seeder.recordPayment(
           Payment(
             id: 'pay-$i',
             customerId: 'c1',
+            loadId: load.id,
             amount: 100,
             method: PaymentMethod.cash,
             paidAt: DateTime(2025, 1, 2).add(Duration(hours: i)),
@@ -181,10 +213,16 @@ void main() {
       expect(find.text('Receive Payment'), findsOneWidget);
 
       // Stand in for "Record Payment" there: a write through the repository.
+      final load = (await repo.fetchLoadsPage(
+        offset: 0,
+        limit: 1,
+        customerId: 'c1',
+      )).single;
       await repo.recordPayment(
         Payment(
           id: 'pay2',
           customerId: 'c1',
+          loadId: load.id,
           amount: 300,
           method: PaymentMethod.upi,
           paidAt: DateTime(2025, 1, 3),

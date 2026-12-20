@@ -105,20 +105,28 @@ void main() {
       },
     );
 
-    test('a payment not against a load sends no load id', () async {
+    test('a payment without a load is refused before any request', () async {
       final ds = sourceAnswering((_) => json(paymentRow(loadId: null)));
 
-      final result = await ds.recordPayment({
-        'id': 'pay-1',
-        'customerId': 'cust-1',
-        'loadId': '',
-        'amount': 400,
-        'method': 'cash',
-        'paidAt': '2026-04-01T18:00:00.000000',
-      });
+      await expectLater(
+        ds.recordPayment({
+          'id': 'pay-1',
+          'customerId': 'cust-1',
+          'loadId': '',
+          'amount': 400,
+          'method': 'cash',
+          'paidAt': '2026-04-01T18:00:00.000000',
+        }),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'Choose an unpaid challan',
+          ),
+        ),
+      );
 
-      expect(sentBody(requests.single)['p_load_id'], isNull);
-      expect(result['loadId'], '');
+      expect(requests, isEmpty);
     });
 
     test(

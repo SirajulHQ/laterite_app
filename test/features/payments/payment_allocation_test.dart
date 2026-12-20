@@ -12,8 +12,8 @@ import 'package:laterite_app/features/payments/view/payment_form_page.dart';
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/load_seed.dart';
 
-/// Explicit payment allocation: a payment either names one unpaid challan and
-/// updates that load, or is deliberately put on account and updates none.
+/// Explicit payment allocation: every payment names one unpaid challan and
+/// updates that load. On-account / advance payments were removed in 0049.
 void main() {
   Future<QuarryRepository> seeded() async {
     final repo = await buildTestRepository(canWrite: true);
@@ -156,14 +156,14 @@ void main() {
     );
     await pumpForm(tester, repo);
 
-    expect(find.text('Choose challan or On account'), findsOneWidget);
+    expect(find.text('Choose an unpaid challan'), findsWidgets);
     await tester.enterText(amountField(), '200');
     await save(tester);
-    expect(find.text('Choose a challan or On account'), findsOneWidget);
+    expect(find.text('Choose an unpaid challan'), findsWidgets);
 
     await tester.tap(targetField());
     await tester.pumpAndSettle();
-    expect(find.text('On account / Advance'), findsOneWidget);
+    expect(find.text('On account / Advance'), findsNothing);
     expect(find.textContaining('#${older.challanNumber}'), findsOneWidget);
     expect(find.textContaining('#${newer.challanNumber}'), findsOneWidget);
     await tester.tap(find.textContaining('#${newer.challanNumber}'));
@@ -197,45 +197,19 @@ void main() {
     expect(await repo.fetchPaymentsPage(offset: 0, limit: 20), isEmpty);
   });
 
-  testWidgets('On account clears customer due but does not mark loads Paid', (
+  testWidgets('a customer with no unpaid challans cannot receive a payment', (
     tester,
   ) async {
     final repo = await seeded();
-    final first = await addLoad(
-      repo,
-      'account-one',
-      500,
-      DateTime.utc(2026, 4, 1, 6, 30),
-    );
-    final second = await addLoad(
-      repo,
-      'account-two',
-      700,
-      DateTime.utc(2026, 4, 2, 6, 30),
-    );
     await pumpForm(tester, repo);
 
-    await tester.tap(targetField());
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('On account / Advance'));
-    await tester.pumpAndSettle();
-    expect(find.text('Does not change any load status'), findsOneWidget);
-
-    await tester.enterText(amountField(), '1200');
+    expect(find.text('Choose an unpaid challan'), findsWidgets);
+    expect(find.text('No unpaid challans for this customer'), findsOneWidget);
+    await tester.enterText(amountField(), '100');
     await save(tester);
 
-    expect(
-      (await repo.fetchLoad(first.id))!.paymentStatus,
-      PaymentStatus.credit,
-    );
-    expect(
-      (await repo.fetchLoad(second.id))!.paymentStatus,
-      PaymentStatus.credit,
-    );
-    final payments = await repo.fetchPaymentsPage(offset: 0, limit: 20);
-    expect(payments.single.loadId, '', reason: 'explicitly unallocated');
-    final balance = await repo.fetchCustomerBalance('c1');
-    expect((balance!['outstanding'] as num).toDouble(), 0);
+    expect(find.text('Choose an unpaid challan'), findsWidgets);
+    expect(await repo.fetchPaymentsPage(offset: 0, limit: 20), isEmpty);
   });
 }
 

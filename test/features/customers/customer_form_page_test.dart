@@ -8,8 +8,9 @@ import 'package:laterite_app/features/loading/controller/quarry_repository.dart'
 
 import '../../helpers/fake_data_source.dart';
 
-/// The Add / Edit Customer form: the reference fields, what each one saves,
-/// and that fields the form does not show survive an edit.
+/// The Add / Edit Customer form after opening balances were retired in 0049:
+/// customer details, optional credit limit and notes, plus preservation of the
+/// company and GST fields that this reference form does not show.
 void main() {
   Finder field(String name) => find.byKey(ValueKey('customer-form-$name'));
 
@@ -55,8 +56,9 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('shows the reference labels, hints and defaults without '
-      'overflowing', (tester) async {
+  testWidgets('shows the reference fields with no opening balance', (
+    tester,
+  ) async {
     await pumpForm(tester);
 
     expect(tester.takeException(), isNull);
@@ -67,7 +69,6 @@ void main() {
       'Customer / Company name',
       'Phone number',
       'Site / Billing address',
-      'Opening balance (₹)',
       'Credit limit (₹)',
       'Notes (optional)',
       'e.g. Malappuram Roadways',
@@ -77,11 +78,8 @@ void main() {
     ]) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
-    // A new customer starts at a zero opening balance and no credit limit.
-    expect(
-      tester.widget<TextFormField>(field('opening')).controller!.text,
-      '0',
-    );
+    expect(find.text('Opening balance (₹)'), findsNothing);
+    expect(field('opening'), findsNothing);
     expect(
       tester.widget<TextFormField>(field('credit-limit')).controller!.text,
       '',
@@ -89,13 +87,13 @@ void main() {
     expect(find.text('Delete customer'), findsNothing);
   });
 
-  testWidgets('saving a new customer stores every field', (tester) async {
+  testWidgets('saving a new customer stores every visible field and zero '
+      'opening balance', (tester) async {
     final repo = await pumpForm(tester);
 
     await tester.enterText(field('name'), 'Malappuram Roadways');
     await tester.enterText(field('phone'), '9847000000');
     await tester.enterText(field('address'), 'Town, Malappuram, Kerala');
-    await tester.enterText(field('opening'), '1500');
     await tester.enterText(field('credit-limit'), '50000');
     await tester.enterText(field('notes'), '30 days credit');
     await submit(tester);
@@ -105,7 +103,7 @@ void main() {
     expect(saved.name, 'Malappuram Roadways');
     expect(saved.phone, '9847000000');
     expect(saved.address, 'Town, Malappuram, Kerala');
-    expect(saved.openingBalance, 1500);
+    expect(saved.openingBalance, 0);
     expect(saved.creditLimit, 50000);
     expect(saved.notes, '30 days credit');
   });
@@ -119,6 +117,7 @@ void main() {
 
     expect(repo.customers.single.name, 'Quick Save Co');
     expect(repo.customers.single.creditLimit, isNull, reason: 'no limit');
+    expect(repo.customers.single.openingBalance, 0);
   });
 
   testWidgets('a name is required, and the credit field accepts no minus '
@@ -141,8 +140,6 @@ void main() {
     final repo = await pumpForm(tester);
 
     await tester.enterText(field('name'), 'N' * 121);
-    // 1001 code points the database would reject: emoji are two UTF-16 units
-    // each, so this also proves the count is by code point.
     await tester.enterText(field('notes'), '😀' * 1001);
     await submit(tester);
 
@@ -158,8 +155,8 @@ void main() {
     expect(repo.customers.single.notes.runes.length, 1000);
   });
 
-  testWidgets('editing keeps company and GST, and clearing the limit removes '
-      'it', (tester) async {
+  testWidgets('editing keeps company and GST, clears the limit, and '
+      'normalizes any legacy opening balance to zero', (tester) async {
     final repo = await pumpForm(
       tester,
       customer: Customer(
@@ -177,10 +174,7 @@ void main() {
     expect(find.text('Edit Customer'), findsOneWidget);
     expect(find.text('Save Changes'), findsOneWidget);
     expect(find.text('Delete customer'), findsOneWidget);
-    expect(
-      tester.widget<TextFormField>(field('opening')).controller!.text,
-      '250.5',
-    );
+    expect(field('opening'), findsNothing);
     expect(
       tester.widget<TextFormField>(field('credit-limit')).controller!.text,
       '80000',
@@ -195,6 +189,6 @@ void main() {
     expect(saved.notes, 'Net 30');
     expect(saved.company, 'Alpha Pvt Ltd', reason: 'not on the form, kept');
     expect(saved.gstNumber, '32ABCDE1234F1Z5', reason: 'not on the form, kept');
-    expect(saved.openingBalance, 250.5);
+    expect(saved.openingBalance, 0);
   });
 }

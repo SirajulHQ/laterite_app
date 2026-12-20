@@ -26,7 +26,7 @@ class _BalanceFails extends LocalDataSource {
 }
 
 void main() {
-  const opening = 250.0;
+  const opening = 0.0;
 
   Future<void> seed({int loads = 0, int payments = 0}) async {
     final repo = await buildTestRepository(canWrite: true);
@@ -34,7 +34,6 @@ void main() {
       Customer(
         id: 'c1',
         name: 'Alpha Traders',
-        openingBalance: opening,
         createdAt: DateTime(2026, 1, 1),
       ),
     );
@@ -47,8 +46,9 @@ void main() {
         createdAt: DateTime(2026, 1, 1),
       ),
     );
+    String? paymentLoadId;
     for (var i = 0; i < loads; i++) {
-      await repo.createLoad(
+      final load = await repo.createLoad(
         customerId: 'c1',
         truckId: 't1',
         productId: 'p1',
@@ -63,12 +63,17 @@ void main() {
         paidAmount: 0,
         loadedAt: DateTime(2026, 4, 1).add(Duration(hours: i * 5)),
       );
+      paymentLoadId ??= load.id;
+    }
+    if (payments > 0 && paymentLoadId == null) {
+      throw StateError('Payments in this test need a load');
     }
     for (var i = 0; i < payments; i++) {
       await repo.recordPayment(
         Payment(
           id: 'pay-$i',
           customerId: 'c1',
+          loadId: paymentLoadId!,
           amount: 10,
           method: PaymentMethod.upi,
           paidAt: DateTime(2026, 4, 1).add(Duration(hours: i * 5 + 2)),
@@ -153,7 +158,7 @@ void main() {
     // status chip, so the two unique labels stand in for the layout.)
     expect(find.text('Total Billed'), findsOneWidget);
     expect(find.text('Paid'), findsOneWidget);
-    expect(find.text(Fmt.money(2500)), findsOneWidget); // billed
+    expect(find.text(Fmt.money(2500)), findsWidgets); // billed and due
     expect(find.text(Fmt.money(opening + 2500)), findsWidgets); // due
 
     // On the Ledger tab the statement has a running-balance column and the
@@ -174,7 +179,6 @@ void main() {
       Customer(
         id: 'c1',
         name: 'Alpha Traders',
-        openingBalance: opening,
         createdAt: DateTime(2026, 1, 1),
       ),
     );
@@ -210,6 +214,11 @@ void main() {
       Payment(
         id: 'new-pay',
         customerId: 'c1',
+        loadId: (await repo.fetchLoadsPage(
+          offset: 0,
+          limit: 1,
+          customerId: 'c1',
+        )).single.id,
         amount: 60,
         method: PaymentMethod.upi,
         paidAt: DateTime(2026, 4, 5),

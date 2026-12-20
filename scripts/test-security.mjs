@@ -358,7 +358,6 @@ async function seedQuarryData(quarryId, label) {
     }),
     customer: await mk("customers", {
       name: `${label} Customer One`,
-      opening_balance: 500,
     }),
     customer2: await mk("customers", { name: `${label} Customer Two` }),
     truck: await mk("trucks", { number: `KL-${label}-0001` }),
@@ -2099,6 +2098,33 @@ async function testQuarryDashboard() {
 async function testPaymentsSummary() {
   group("payments_summary(): grants, tenant isolation, predicate parity");
 
+  const makePaymentLoad = async (data, customerId, token) => {
+    const res = await rpc(
+      "create_load",
+      {
+        p_id: randomUUID(),
+        p_customer_id: customerId,
+        p_truck_id: data.truck.id,
+        p_product_id: data.product.id,
+        p_quantity: 1,
+        p_rate: 1000000000,
+        p_total_amount: 1000000000,
+        p_payment_status: "credit",
+        p_payment_method: "cash",
+        p_paid_amount: 0,
+        p_unit: data.product.unit,
+        p_loaded_at: "2020-01-01T06:00:00Z",
+      },
+      token,
+    );
+    assert(res.status < 300, `payment anchor load failed: ${res.raw}`);
+    return res.row.id;
+  };
+
+  let probeLoadId;
+  let aProbeLoadId;
+  let bProbeLoadId;
+
   const SUMMARY = "/rest/v1/rpc/payments_summary";
 
   /** Calls payments_summary and returns {status, amount, count}. */
@@ -2157,6 +2183,21 @@ async function testPaymentsSummary() {
   await t(
     `seeding ${PROBE_COUNT} payments in quarry A (spans two pages of 20)`,
     async () => {
+      probeLoadId = await makePaymentLoad(
+        fx.data.a,
+        PROBE_CUSTOMER,
+        fx.tokens.aSuper,
+      );
+      aProbeLoadId = await makePaymentLoad(
+        fx.data.a,
+        fx.data.a.customer.id,
+        fx.tokens.aSuper,
+      );
+      bProbeLoadId = await makePaymentLoad(
+        fx.data.b,
+        fx.data.b.customer.id,
+        fx.tokens.bSuper,
+      );
       for (let i = 0; i < PROBE_COUNT; i++) {
         const amount = 100 + i;
         probeAmountTotal += amount;
@@ -2164,6 +2205,7 @@ async function testPaymentsSummary() {
           "record_payment",
           {
             p_customer_id: PROBE_CUSTOMER,
+            p_load_id: probeLoadId,
             p_amount: amount,
             p_method: "upi",
             p_notes: `probe-${TAG}-${i}`,
@@ -2181,6 +2223,7 @@ async function testPaymentsSummary() {
         "record_payment",
         {
           p_customer_id: fx.data.b.customer.id,
+          p_load_id: bProbeLoadId,
           p_amount: 99999,
           p_method: "upi",
           p_notes: `probe-${TAG}-b`,
@@ -2314,6 +2357,7 @@ async function testPaymentsSummary() {
       "record_payment",
       {
         p_customer_id: fx.data.a.customer.id,
+        p_load_id: aProbeLoadId,
         p_amount: 1234,
         p_method: "cheque",
         p_notes: `boundary-${TAG}`,
@@ -2365,6 +2409,7 @@ async function testPaymentsSummary() {
       "record_payment",
       {
         p_customer_id: fx.data.a.customer.id,
+        p_load_id: aProbeLoadId,
         p_amount: 4321,
         p_method: "bank",
         p_notes: `doomed-${TAG}`,
@@ -2884,7 +2929,7 @@ async function testCustomerLedger() {
 
   const LEDGER = "/rest/v1/rpc/customer_ledger";
   const QA = fx.quarries.a.id;
-  const OPENING = 250;
+  const OPENING = 0;
   const DAY = 86400000;
   const PAGE = 20;
 
@@ -3040,7 +3085,6 @@ async function testCustomerLedger() {
       body: {
         quarry_id: QA,
         name: `${TAG} Ledger Customer`,
-        opening_balance: OPENING,
       },
     });
     assert(created.status < 300, `customer insert failed: ${created.raw}`);
@@ -3057,11 +3101,12 @@ async function testCustomerLedger() {
     }
     plainLoadIds.push(...loadRows.map((r) => r.id));
     linkedLoad = { id: loadRows[0].id, challan: loadRows[0].challan_number };
-    // ...and 22 general payments, one a day at 18:00Z, interleaved with them.
+    // ...and 22 linked payments, one a day at 18:00Z, interleaved with them.
     for (let i = 0; i < 22; i++) {
       const p = await recordPayment({
         at: base + i * DAY + 12 * 3600000,
         amount: 100 + i,
+        loadId: loadRows[i].id,
       });
       generalPaymentIds.push(p.id);
     }
@@ -3069,10 +3114,14 @@ async function testCustomerLedger() {
     // A cluster at ONE instant: two loads and two payments. Within a type the
     // order falls to id; across types the payment must sit above the load.
     T1 = base + 23 * DAY;
-    await createLoad({ at: T1, total: 2000 });
-    await createLoad({ at: T1, total: 2100 });
-    generalPaymentIds.push((await recordPayment({ at: T1, amount: 300 })).id);
-    generalPaymentIds.push((await recordPayment({ at: T1, amount: 310 })).id);
+    const clusterLoad1 = await createLoad({ at: T1, total: 2000 });
+    const clusterLoad2 = await createLoad({ at: T1, total: 2100 });
+    generalPaymentIds.push(
+      (await recordPayment({ at: T1, amount: 300, loadId: clusterLoad1.id })).id,
+    );
+    generalPaymentIds.push(
+      (await recordPayment({ at: T1, amount: 310, loadId: clusterLoad2.id })).id,
+    );
 
     // Money taken at loading: create_load records a payment at the load's own
     // instant, so each of these is a same-instant load/payment pair.
@@ -3088,8 +3137,15 @@ async function testCustomerLedger() {
 
     // The IST day boundary: 23:50 IST on 5 Jun is 18:20Z; 00:10 IST on 6 Jun
     // is 18:40Z.
-    await createLoad({ at: Date.UTC(2026, 5, 5, 18, 20, 0), total: 1234 });
-    await recordPayment({ at: Date.UTC(2026, 5, 5, 18, 40, 0), amount: 77 });
+    const boundaryLoad = await createLoad({
+      at: Date.UTC(2026, 5, 5, 18, 20, 0),
+      total: 1234,
+    });
+    await recordPayment({
+      at: Date.UTC(2026, 5, 5, 18, 40, 0),
+      amount: 77,
+      loadId: boundaryLoad.id,
+    });
 
     const all = await truth(cust.id);
     assert(all.length >= 45, `seeded ${all.length} entries, wanted 45 or more`);
@@ -3201,10 +3257,9 @@ async function testCustomerLedger() {
           r.load_id === next.entry_id
         );
       });
-      eq(
-        paired.length,
-        2,
-        "both weighbridge payments sit directly above their load",
+      assert(
+        paired.length >= 2,
+        `expected at least the two weighbridge pairs, got ${paired.length}`,
       );
     },
   );
@@ -3273,13 +3328,13 @@ async function testCustomerLedger() {
     );
     eq(against.method, "cash", "payment carries its method");
 
-    const general = full.find(
+    const linked = full.find(
       (r) =>
         r.entry_type === "payment" && generalPaymentIds.includes(r.entry_id),
     );
-    assert(general, "found a general payment");
-    eq(general.load_id, null, "a general payment has no load");
-    eq(general.challan_number, null, "a general payment has no challan");
+    assert(linked, "found a linked payment");
+    assert(linked.load_id, "every payment names a load");
+    assert(linked.challan_number, "every payment carries its challan");
   });
 
   // ── filters ──────────────────────────────────────────────────────────────
@@ -3380,8 +3435,8 @@ async function testCustomerLedger() {
       const before = full.length;
       const topBefore = Number(full[0].balance_after);
 
-      // A load with nothing recorded against it (so no cascade) and a general
-      // payment.
+      // One load and its linked payment. soft_delete_load retires both in the
+      // same transaction.
       const loadId = plainLoadIds[1];
       const loadAmount = Number(full.find((r) => r.entry_id === loadId).amount);
       const payId = generalPaymentIds[1];
@@ -3393,12 +3448,6 @@ async function testCustomerLedger() {
         fx.tokens.aSuper,
       );
       assert(dl.status < 300, `soft_delete_load failed: ${dl.raw}`);
-      const dp = await rpc(
-        "soft_delete_payment",
-        { p_id: payId },
-        fx.tokens.aSuper,
-      );
-      assert(dp.status < 300, `soft_delete_payment failed: ${dp.raw}`);
 
       const after = await walk(cust.id);
       eq(after.rows.length, before - 2, "both rows are gone from the ledger");
@@ -3446,14 +3495,36 @@ async function testCustomerLedger() {
     assert(created.status < 300, `customer insert failed: ${created.raw}`);
     const doomed = Array.isArray(created.body) ? created.body[0] : created.body;
 
+    const doomedLoad = await rpc(
+      "create_load",
+      {
+        p_id: randomUUID(),
+        p_customer_id: doomed.id,
+        p_truck_id: fx.data.a.truck.id,
+        p_product_id: fx.data.a.product.id,
+        p_quantity: 1,
+        p_rate: 100,
+        p_total_amount: 100,
+        p_payment_status: "credit",
+        p_payment_method: "cash",
+        p_paid_amount: 0,
+      },
+      fx.tokens.aSuper,
+    );
+    assert(doomedLoad.status < 300, `create_load failed: ${doomedLoad.raw}`);
     const p = await rpc(
       "record_payment",
-      { p_customer_id: doomed.id, p_amount: 10, p_method: "cash" },
+      {
+        p_customer_id: doomed.id,
+        p_load_id: doomedLoad.row.id,
+        p_amount: 10,
+        p_method: "cash",
+      },
       fx.tokens.aSuper,
     );
     assert(p.status < 300, `record_payment failed: ${p.raw}`);
     const live = await ledger({ p_customer_id: doomed.id }, fx.tokens.aSuper);
-    eq(live.rows.length, 1, "the live customer has its one payment");
+    eq(live.rows.length, 2, "the live customer has one load and its payment");
 
     const del = await rpc(
       "soft_delete_customer",
@@ -3738,7 +3809,7 @@ async function testDashboardOverdueCustomers() {
     return local.length;
   }
 
-  async function addCustomer(token, quarryId, name, opening) {
+  async function addCustomer(token, quarryId, name) {
     const res = await rest("/customers", {
       token,
       method: "POST",
@@ -3746,17 +3817,42 @@ async function testDashboardOverdueCustomers() {
       body: {
         quarry_id: quarryId,
         name: `${TAG} ${name}`,
-        opening_balance: opening,
       },
     });
     assert(res.status < 300, `customer insert failed: ${res.raw}`);
     return (Array.isArray(res.body) ? res.body[0] : res.body).id;
   }
 
-  async function pay(token, customerId, amount) {
+  async function debt(token, data, customerId, total) {
+    const res = await rpc(
+      "create_load",
+      {
+        p_id: randomUUID(),
+        p_customer_id: customerId,
+        p_truck_id: data.truck.id,
+        p_product_id: data.product.id,
+        p_quantity: 1,
+        p_rate: total,
+        p_total_amount: total,
+        p_payment_status: "credit",
+        p_payment_method: "cash",
+        p_paid_amount: 0,
+      },
+      token,
+    );
+    assert(res.status < 300, `create_load failed: ${res.raw}`);
+    return res.row.id;
+  }
+
+  async function pay(token, customerId, loadId, amount) {
     const res = await rpc(
       "record_payment",
-      { p_customer_id: customerId, p_amount: amount, p_method: "cash" },
+      {
+        p_customer_id: customerId,
+        p_load_id: loadId,
+        p_amount: amount,
+        p_method: "cash",
+      },
       token,
     );
     assert(res.status < 300, `record_payment failed: ${res.raw}`);
@@ -3852,35 +3948,33 @@ async function testDashboardOverdueCustomers() {
     async () => {
       const before = Number((await dashboard(aToken)).overdue_customers);
 
-      // Owes exactly 0.50: not overdue. 0.51: overdue.
-      await addCustomer(aToken, QA, "Overdue exactly 0.50", 0.5);
+      // Debt comes from loads. Exactly 0.50 is not overdue; 0.51 is.
+      const exact = await addCustomer(aToken, QA, "Overdue exactly 0.50");
+      await debt(aToken, fx.data.a, exact, 0.5);
       eq(
         Number((await dashboard(aToken)).overdue_customers),
         before,
         "0.50 is not overdue",
       );
-      await addCustomer(aToken, QA, "Overdue 0.51", 0.51);
+      const over = await addCustomer(aToken, QA, "Overdue 0.51");
+      await debt(aToken, fx.data.a, over, 0.51);
       eq(
         Number((await dashboard(aToken)).overdue_customers),
         before + 1,
         "0.51 is overdue",
       );
 
-      // Balances reached through payments, not just opening balances.
-      const paidUp = await addCustomer(
-        aToken,
-        QA,
-        "Overdue paid in full",
-        1000,
-      );
-      await pay(aToken, paidUp, 1000);
-      const overpaid = await addCustomer(aToken, QA, "Overdue overpaid", 300);
-      await pay(aToken, overpaid, 400);
-      const justUnder = await addCustomer(aToken, QA, "Overdue left 0.50", 100);
-      await pay(aToken, justUnder, 99.5);
-      const justOver = await addCustomer(aToken, QA, "Overdue left 0.51", 100);
-      await pay(aToken, justOver, 99.49);
+      const paidUp = await addCustomer(aToken, QA, "Overdue paid in full");
+      const paidUpLoad = await debt(aToken, fx.data.a, paidUp, 1000);
+      await pay(aToken, paidUp, paidUpLoad, 1000);
 
+      const justUnder = await addCustomer(aToken, QA, "Overdue left 0.50");
+      const justUnderLoad = await debt(aToken, fx.data.a, justUnder, 100);
+      await pay(aToken, justUnder, justUnderLoad, 99.5);
+
+      const justOver = await addCustomer(aToken, QA, "Overdue left 0.51");
+      const justOverLoad = await debt(aToken, fx.data.a, justOver, 100);
+      await pay(aToken, justOver, justOverLoad, 99.49);
       const row = await dashboard(aToken);
       eq(
         Number(row.overdue_customers),
@@ -3944,7 +4038,8 @@ async function testDashboardOverdueCustomers() {
 
   await t("a soft-deleted customer is not counted", async () => {
     const before = Number((await dashboard(aToken)).overdue_customers);
-    const id = await addCustomer(aToken, QA, "Overdue then deleted", 9999);
+    const id = await addCustomer(aToken, QA, "Overdue then deleted");
+    await debt(aToken, fx.data.a, id, 9999);
     eq(
       Number((await dashboard(aToken)).overdue_customers),
       before + 1,
@@ -3966,7 +4061,8 @@ async function testDashboardOverdueCustomers() {
       const beforeB = Number((await dashboard(bToken)).overdue_customers);
       eq(beforeB, await independentOverdue(bToken), "B's own count is right");
 
-      await addCustomer(bToken, QB, "Overdue in B", 777);
+      const bOverdue = await addCustomer(bToken, QB, "Overdue in B");
+      await debt(bToken, fx.data.b, bOverdue, 777);
 
       eq(
         Number((await dashboard(aToken)).overdue_customers),
@@ -4136,11 +4232,12 @@ async function testStep7Reads() {
     return res.row.id;
   }
 
-  async function newPayment(token, customerId, at, amount = 1) {
+  async function newPayment(token, customerId, loadId, at, amount = 1) {
     const res = await rpc(
       "record_payment",
       {
         p_customer_id: customerId,
+        p_load_id: loadId,
         p_amount: amount,
         p_method: "cash",
         ...(at ? { p_paid_at: at } : {}),
@@ -4180,8 +4277,11 @@ async function testStep7Reads() {
     loadIds.push(await newLoad(aToken, a, { at }));
   }
   const paymentIds = [];
-  for (const at of [T, T, T, T, T, T_PLUS_1US, T_MINUS_1US]) {
-    paymentIds.push(await newPayment(aToken, a.customer.id, at));
+  const paymentTimes = [T, T, T, T, T, T_PLUS_1US, T_MINUS_1US];
+  for (let i = 0; i < paymentTimes.length; i++) {
+    paymentIds.push(
+      await newPayment(aToken, a.customer.id, loadIds[i], paymentTimes[i]),
+    );
   }
   const expenseIds = [];
   for (const [i, at] of [T, T, T, T, T, T_PLUS_1US, T_MINUS_1US].entries()) {
@@ -4352,7 +4452,12 @@ async function testStep7Reads() {
 
       const first = await exportChunk("payments", "paid_at", aToken, 3, null);
       // A payment saved NOW (newer than everything) while the export is running.
-      const late = await newPayment(aToken, a.customer.id, undefined);
+      const late = await newPayment(
+        aToken,
+        a.customer.id,
+        loadIds[7],
+        undefined,
+      );
       let cursor = first.next;
       const seen = first.rows.map((r) => r.id);
       while (cursor) {
@@ -4510,7 +4615,9 @@ async function testStep7Reads() {
   }
   const histPayments = [];
   for (let i = 0; i < 2; i++) {
-    histPayments.push(await newPayment(aToken, hist.id, undefined, 5));
+    histPayments.push(
+      await newPayment(aToken, hist.id, histLoads[i + 1], undefined, 5),
+    );
   }
   // A payment recorded against a load.
   const against = await rpc(
@@ -4754,12 +4861,12 @@ async function testBalancesAgree() {
   const aToken = fx.tokens.aSuper;
   const a = fx.data.a;
 
-  async function makeCustomer(name, opening) {
+  async function makeCustomer(name) {
     const res = await rest("/customers", {
       token: aToken,
       method: "POST",
       prefer: "return=representation",
-      body: { quarry_id: QA, name: `${TAG} ${name}`, opening_balance: opening },
+      body: { quarry_id: QA, name: `${TAG} ${name}` },
     });
     assert(res.status < 300, `customer insert failed: ${res.raw}`);
     return (Array.isArray(res.body) ? res.body[0] : res.body).id;
@@ -4787,14 +4894,15 @@ async function testBalancesAgree() {
   }
 
   async function payFor(customerId, amount, at, loadId) {
+    assert(loadId, "every payment fixture needs a load");
     const res = await rpc(
       "record_payment",
       {
         p_customer_id: customerId,
+        p_load_id: loadId,
         p_amount: amount,
         p_method: "cash",
         ...(at ? { p_paid_at: at } : {}),
-        ...(loadId ? { p_load_id: loadId } : {}),
       },
       aToken,
     );
@@ -4841,8 +4949,8 @@ async function testBalancesAgree() {
     return Number(res.body[0].balance_after);
   }
 
-  /** Opening + loads - payments, from the raw rows. */
-  async function fromRows(customerId, opening) {
+  /** Loads - their linked payments, from the raw rows. */
+  async function fromRows(customerId) {
     const l = await rest(
       `/loads?customer_id=eq.${customerId}&select=total_amount`,
       { token: aToken },
@@ -4856,89 +4964,91 @@ async function testBalancesAgree() {
       0,
     );
     const paid = (p.body ?? []).reduce((s, r) => s + Number(r.amount), 0);
-    return opening + billed - paid;
+    return billed - paid;
   }
 
-  // A customer with a messy history: an opening balance, loads and payments at
-  // an identical instant, a payment against a load, and a deleted load and
-  // payment that must not count anywhere.
+  // A customer with a messy load history: linked payments at the same instant,
+  // plus a deleted payment and load that must not count anywhere.
   const SAME = "2026-02-10T08:00:00.250000+00:00";
-  const opening = 1234.5;
-  const mixed = await makeCustomer("Balance Mixed", opening);
+  const mixed = await makeCustomer("Balance Mixed");
   const l1 = await loadFor(mixed, 1000, SAME);
   const l2 = await loadFor(mixed, 2500.75, SAME);
   const l3 = await loadFor(mixed, 300, "2026-02-11T08:00:00+00:00");
-  await payFor(mixed, 400, SAME);
+  await payFor(mixed, 400, SAME, l2);
   await payFor(mixed, 150.25, SAME, l1);
-  const pDeleted = await payFor(mixed, 999, "2026-02-12T08:00:00+00:00");
+  const pDeleted = await payFor(
+    mixed,
+    99,
+    "2026-02-12T08:00:00+00:00",
+    l3,
+  );
   const lDeleted = await loadFor(mixed, 7777, "2026-02-13T08:00:00+00:00");
   for (const [rpcName, id] of [
     ["soft_delete_payment", pDeleted],
     ["soft_delete_load", lDeleted],
   ]) {
     const del = await rpc(rpcName, { p_id: id }, aToken);
-    assert(del.status < 300, `${rpcName} failed: ${del.raw}`);
+    assert(
+      del.status < 300,
+      `${rpcName} failed: ${del.status} ${del.raw}`,
+    );
   }
-  // l2 and l3 stay live.
-  void l2;
-  void l3;
-
-  const overpaidOpening = 100;
-  const overpaid = await makeCustomer("Balance Overpaid", overpaidOpening);
-  await payFor(overpaid, 350, "2026-02-14T08:00:00+00:00");
 
   await t(
-    "form, picker and ledger top agree for a customer with a messy history",
+    "form, picker and ledger top agree for a customer with linked payments",
     async () => {
-      const expected = await fromRows(mixed, opening);
+      const expected = await fromRows(mixed);
       const form = await formBalance(mixed);
       const picker = (await pickerRows()).get(mixed);
       const ledger = await ledgerTop(mixed);
 
-      close(form, expected, "form balance equals opening + loads - payments");
+      close(form, expected, "form balance equals loads - linked payments");
       close(picker, form, "picker equals form");
       close(ledger, form, "ledger top equals form");
-      // 1234.50 + (1000 + 2500.75 + 300) - (400 + 150.25)
-      close(form, 4485, "and it is the number worked out by hand");
+      // (1000 + 2500.75 + 300) - (400 + 150.25)
+      close(form, 3250.5, "and it is the number worked out by hand");
     },
   );
 
-  await t(
-    "a customer who has overpaid reads the same negative number everywhere",
-    async () => {
-      const expected = await fromRows(overpaid, overpaidOpening);
-      const form = await formBalance(overpaid);
-      close(form, -250, "100 - 350");
-      close(form, expected, "equals the rows");
-      close((await pickerRows()).get(overpaid), form, "picker equals form");
-      close(await ledgerTop(overpaid), form, "ledger top equals form");
-    },
-  );
+  await t("overpayment is refused and cannot create an advance", async () => {
+    const res = await rpc(
+      "record_payment",
+      {
+        p_customer_id: mixed,
+        p_load_id: l1,
+        p_amount: 900,
+        p_method: "cash",
+      },
+      aToken,
+    );
+    eq(res.status, 400, `got ${res.status} ${res.raw}`);
+    eq(res.body?.code, "22023", "SQLSTATE 22023");
+    close(await formBalance(mixed), 3250.5, "balance stays nonnegative");
+  });
 
   await t("a read-only user sees the same three numbers", async () => {
     const token = fx.tokens.aReader;
     const form = await formBalance(mixed, token);
-    close(form, 4485, "form");
+    close(form, 3250.5, "form");
     close((await pickerRows(token)).get(mixed), form, "picker");
     close(await ledgerTop(mixed, token), form, "ledger top");
   });
 
   await t(
-    "after another payment all three drop by the same amount",
+    "after another linked payment all three drop by the same amount",
     async () => {
       const before = await formBalance(mixed);
-      await payFor(mixed, 85.5, undefined);
+      await payFor(mixed, 85.5, undefined, l1);
       const form = await formBalance(mixed);
       close(form, before - 85.5, "form moved by the payment");
       close((await pickerRows()).get(mixed), form, "picker follows");
       close(await ledgerTop(mixed), form, "ledger top follows");
-      close(form, await fromRows(mixed, opening), "still equals the rows");
+      close(form, await fromRows(mixed), "still equals the rows");
     },
   );
-
   await t("another quarry sees none of these customers' balances", async () => {
     const other = await pickerRows(fx.tokens.bSuper);
-    assert(!other.has(mixed) && !other.has(overpaid), "not in B's picker");
+    assert(!other.has(mixed), "not in B's picker");
     const res = await rest(
       `/v_customer_balances?customer_id=eq.${mixed}&select=*`,
       {
@@ -5235,10 +5345,9 @@ async function testTruckScreensAndCustomerCounts() {
       "record_payment",
       {
         p_customer_id: customer,
+        p_load_id: custLoads[i],
         p_amount: 5 + i,
         p_method: "cash",
-        // The first two are recorded against loads, the others are general.
-        ...(i < 2 ? { p_load_id: custLoads[i] } : {}),
       },
       aToken,
     );
@@ -5286,8 +5395,8 @@ async function testTruckScreensAndCustomerCounts() {
   await t(
     "deleting a load and a payment changes the counts the dialog would show",
     async () => {
-      // A load deleted takes its own payments with it (custPayments[0] was on
-      // custLoads[0]); one general payment is deleted separately.
+      // A load deleted takes its own payment with it; another linked payment
+      // is deleted separately.
       let del = await rpc("soft_delete_load", { p_id: custLoads[0] }, aToken);
       assert(del.status < 300, `soft_delete_load failed: ${del.raw}`);
       del = await rpc("soft_delete_payment", { p_id: custPayments[3] }, aToken);
@@ -5299,7 +5408,7 @@ async function testTruckScreensAndCustomerCounts() {
       eq(
         got.payments,
         2,
-        "four, minus the deleted load's payment, minus the general one",
+        "four, minus the deleted load's payment, minus one deleted separately",
       );
     },
   );
@@ -6539,20 +6648,18 @@ async function testPaymentWrites() {
     },
   );
 
-  await t(
-    "an overpayment still reads as paid, with the full amount recorded",
-    async () => {
-      const customer = await newCustomer(aToken, QA, "Overpay");
-      const load = await newLoad(aToken, a, customer);
-      const res = await record(aToken, customer, load, 1500);
-      assert(res.status < 300, `record_payment failed: ${res.raw}`);
-      eq(
-        await loadState(load.id),
-        { status: "paid", paid: 1500 },
-        "paid, 1500 collected",
-      );
-    },
-  );
+  await t("an overpayment is refused and the load stays credit", async () => {
+    const customer = await newCustomer(aToken, QA, "Overpay");
+    const load = await newLoad(aToken, a, customer);
+    const res = await record(aToken, customer, load, 1500);
+    eq(res.status, 400, `got ${res.status} ${res.raw}`);
+    eq(res.body?.code, "22023", "SQLSTATE 22023");
+    eq(
+      await loadState(load.id),
+      { status: "credit", paid: 0 },
+      "nothing was collected",
+    );
+  });
 
   await t(
     "a payment of half a rupee or less leaves the load at credit",
@@ -6569,12 +6676,12 @@ async function testPaymentWrites() {
     },
   );
 
-  await t("a general payment (no load) changes no load", async () => {
+  await t("a payment without a load is refused", async () => {
     const customer = await newCustomer(aToken, QA, "General");
     const load = await newLoad(aToken, a, customer);
     const res = await record(aToken, customer, null, 300);
-    assert(res.status < 300, `record_payment failed: ${res.raw}`);
-    eq(res.row.load_id, null, "no load on the payment");
+    eq(res.status, 400, `got ${res.status} ${res.raw}`);
+    eq(res.body?.code, "22023", "SQLSTATE 22023");
     eq(
       await loadState(load.id),
       { status: "credit", paid: 0 },
@@ -8628,6 +8735,18 @@ async function testDailyReportRange() {
     };
 
     const T = fx.tokens.aSuper;
+    const anchorA = await load(T, A, {
+      p_quantity: 1,
+      p_rate: 100000,
+      p_total_amount: 100000,
+      p_loaded_at: "2020-01-01T06:00:00Z",
+    });
+    const anchorB = await load(fx.tokens.bSuper, B, {
+      p_quantity: 1,
+      p_rate: 100000,
+      p_total_amount: 100000,
+      p_loaded_at: "2020-01-01T06:00:00Z",
+    });
     await load(T, A, {
       p_quantity: 10,
       p_total_amount: 1000,
@@ -8666,21 +8785,25 @@ async function testDailyReportRange() {
     await softDelete("soft_delete_load", doomed.id);
 
     await payment(T, A, {
+      p_load_id: anchorA.id,
       p_amount: 300,
       p_method: "cash",
       p_paid_at: "2031-03-01T12:00:00+05:30",
     });
     await payment(T, A, {
+      p_load_id: anchorA.id,
       p_amount: 120,
       p_method: "bank",
       p_paid_at: "2031-03-02T23:59:59+05:30",
     });
     await payment(T, A, {
+      p_load_id: anchorA.id,
       p_amount: 80,
       p_method: "cheque",
       p_paid_at: "2031-03-02T00:00:00+05:30",
     });
     const doomedPayment = await payment(T, A, {
+      p_load_id: anchorA.id,
       p_amount: 5555,
       p_method: "cash",
       p_paid_at: "2031-03-01T15:00:00+05:30",
@@ -8703,6 +8826,7 @@ async function testDailyReportRange() {
       p_loaded_at: "2031-03-01T12:00:00+05:30",
     });
     await payment(fx.tokens.bSuper, B, {
+      p_load_id: anchorB.id,
       p_amount: 222,
       p_method: "cash",
       p_paid_at: "2031-03-01T12:00:00+05:30",
@@ -9156,6 +9280,17 @@ async function testCustomerCreditLimitAndNotes() {
       eq(await stored(id), { credit_limit: null, notes: "" }, "the defaults");
     },
   );
+
+  await t("a nonzero opening balance is refused", async () => {
+    const bad = await insert({
+      id: randomUUID(),
+      quarry_id: QA,
+      name: `${TAG} 0049 Opening refused`,
+      opening_balance: 1,
+    });
+    eq(bad.status, 400, `got ${bad.status} ${bad.raw}`);
+    eq(bad.body?.code, "23514", "the zero-only CHECK");
+  });
 
   await t(
     "an edit can set, change and clear the limit and the notes",

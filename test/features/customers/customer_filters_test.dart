@@ -82,45 +82,28 @@ void main() {
     });
   });
 
-  group('advances count as settled', () {
-    final people = [c('a', 'Alpha'), c('b', 'Beta')];
-    final balances = {'a': -300.0, 'b': 120.0};
-
-    test('a negative balance is settled, not owing', () {
-      expect(
-        names(
-          apply(people, balances: balances, filter: CustomerFilter.settled),
-        ),
-        ['Alpha'],
-      );
-      expect(
-        names(apply(people, balances: balances, filter: CustomerFilter.owing)),
-        ['Beta'],
-      );
-    });
-  });
-
   group('a customer the last read does not know', () {
-    test('falls back to their opening balance', () {
-      final people = [
-        c('known', 'Known', opening: 0),
-        c('fresh-owing', 'Fresh owing', opening: 500),
-        c('fresh-clear', 'Fresh clear', opening: 0),
-      ];
-      final balances = {'known': 0.0};
+    test(
+      'falls back to zero: debt starts with a load, not the customer row',
+      () {
+        final people = [c('known', 'Known'), c('fresh', 'Fresh', opening: 500)];
+        final balances = {'known': 0.0};
 
-      expect(
-        names(apply(people, balances: balances, filter: CustomerFilter.owing)),
-        ['Fresh owing'],
-      );
-      expect(
-        names(
-          apply(people, balances: balances, filter: CustomerFilter.settled),
-        ),
-        ['Fresh clear', 'Known'],
-      );
-      expect(CustomerFilters.outstandingFor(people[1], balances), 500);
-    });
+        expect(
+          names(
+            apply(people, balances: balances, filter: CustomerFilter.owing),
+          ),
+          isEmpty,
+        );
+        expect(
+          names(
+            apply(people, balances: balances, filter: CustomerFilter.settled),
+          ),
+          ['Fresh', 'Known'],
+        );
+        expect(CustomerFilters.outstandingFor(people[1], balances), 0);
+      },
+    );
   });
 
   group('balances not loaded', () {
@@ -143,7 +126,6 @@ void main() {
       ]);
     });
   });
-
   group('search', () {
     final people = [
       c('1', 'Alpha Traders', phone: '9847012345', company: 'Alpha Co'),

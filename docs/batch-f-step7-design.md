@@ -100,7 +100,7 @@ Tests: `supabase/tests/database/04_daily_report_range.sql` (limit, totals, IST e
 
 **Delivered**:
 
-- Migration 0013: `v_customer_balances` view (`opening_balance + billed - collected`, live rows only).
+- Migration 0013 originally defined `v_customer_balances` as `opening_balance + billed - collected`; migration 0049 supersedes it with live load totals minus payments linked to those loads, while retaining a zero-valued compatibility column.
 - Migration 0024: `customer_ledger(...)` RPC: one customer's loads and payments merged, ordered `entry_at desc, type_rank asc, entry_id desc` (payment above load on a tie), with a running `balance_after` computed over the whole unfiltered ledger, paged by limit/offset, limit clamped to 1..200.
 - Page-order indexes on live rows of loads, payments and expenses (0020, 0022, 0023): `(quarry_id, loaded_at desc, id desc)`, `(quarry_id, paid_at desc, id desc)`, `(quarry_id, spent_at desc, id desc)`, each `where deleted_at is null`.
 

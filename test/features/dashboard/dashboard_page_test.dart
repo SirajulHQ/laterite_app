@@ -213,18 +213,29 @@ void main() {
         Customer(
           id: 'c2',
           name: 'Beta Movers',
-          openingBalance: 40,
           createdAt: DateTime(2026, 1, 1),
         ),
       );
       await repo.saveCustomer(
-        Customer(
-          id: 'c3',
-          name: 'Gamma Paid',
-          openingBalance: 0.5, // exactly the threshold: not overdue
-          createdAt: DateTime(2026, 1, 1),
-        ),
+        Customer(id: 'c3', name: 'Gamma Paid', createdAt: DateTime(2026, 1, 1)),
       );
+      for (final (customerId, total) in [('c2', 40.0), ('c3', 0.5)]) {
+        await repo.createLoad(
+          customerId: customerId,
+          truckId: 't1',
+          productId: 'p1',
+          driverName: '',
+          driverPhone: '',
+          quantity: 1,
+          unit: 'truckLoad',
+          rate: total,
+          totalAmount: total,
+          paymentStatus: PaymentStatus.credit,
+          paymentMethod: PaymentMethod.cash,
+          paidAmount: 0,
+          loadedAt: DateTime(2026, 1, 1),
+        );
+      }
       await pumpDashboard(tester, repo);
 
       expect(find.textContaining('across 2 customers'), findsOneWidget);

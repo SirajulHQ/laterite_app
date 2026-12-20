@@ -27,12 +27,8 @@ void main() {
         createdAt: now,
       ),
     );
-    await repo.saveCustomer(
-      Customer(id: 'c1', name: 'Alice', createdAt: now, openingBalance: 0),
-    );
-    await repo.saveCustomer(
-      Customer(id: 'c2', name: 'Bob', createdAt: now, openingBalance: 0.51),
-    );
+    await repo.saveCustomer(Customer(id: 'c1', name: 'Alice', createdAt: now));
+    await repo.saveCustomer(Customer(id: 'c2', name: 'Bob', createdAt: now));
     await repo.saveTruck(Truck(id: 't1', number: 'KL-01', createdAt: now));
     await repo.saveTruck(Truck(id: 't2', number: 'KL-02', createdAt: now));
     return repo;
@@ -168,8 +164,9 @@ void main() {
   group('overdueCustomersOf / fetchDashboardTotals', () {
     test('reads overdue_customers from the totals', () async {
       final repo = await seededRepo();
-      // Bob opens at 0.51 (overdue); Alice owes 1000 after a load (overdue).
+      // Alice and Bob each owe on a real load.
       await newLoad(repo, customerId: 'c1', total: 1000);
+      await newLoad(repo, customerId: 'c2', total: 0.51);
 
       final totals = await repo.fetchDashboardTotals();
 

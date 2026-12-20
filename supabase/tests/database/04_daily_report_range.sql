@@ -127,9 +127,28 @@ values
    1, 'truckLoad', 100, 9999, 'credit', 0, '2026-03-01 12:00:00+05:30',
    now(), 'dddddddd-0000-0000-0000-0000000000a1');
 
--- Live payments (general balance payments, so no load is touched).
-insert into public.payments (quarry_id, customer_id, amount, method, paid_at)
-select 'dddddddd-0000-0000-0000-000000000001', 'dddddddd-0000-0000-0000-0000000000d1',
+-- Dedicated old loads anchor the received-money fixtures. They sit outside
+-- every report range below, so linking the payments (required since 0049)
+-- keeps the collection totals unchanged without changing the tested sales.
+insert into public.loads
+  (id, quarry_id, customer_id, truck_id, product_id, quantity, unit, rate,
+   total_amount, payment_status, paid_amount, loaded_at)
+values
+  ('dddddddd-0000-0000-0000-0000000000f0',
+   'dddddddd-0000-0000-0000-000000000001', 'dddddddd-0000-0000-0000-0000000000d1',
+   'dddddddd-0000-0000-0000-0000000000e1', 'dddddddd-0000-0000-0000-0000000000c1',
+   1, 'truckLoad', 100000, 100000, 'credit', 0, '2020-01-01 12:00:00+05:30'),
+  ('eeeeeeee-0000-0000-0000-0000000000f0',
+   'eeeeeeee-0000-0000-0000-000000000001', 'eeeeeeee-0000-0000-0000-0000000000d1',
+   'eeeeeeee-0000-0000-0000-0000000000e1', 'eeeeeeee-0000-0000-0000-0000000000c1',
+   1, 'truckLoad', 100000, 100000, 'credit', 0, '2020-01-01 12:00:00+05:30');
+
+-- Live payments, each linked to its quarry's dedicated load.
+insert into public.payments
+  (quarry_id, customer_id, load_id, amount, method, paid_at)
+select 'dddddddd-0000-0000-0000-000000000001',
+       'dddddddd-0000-0000-0000-0000000000d1',
+       'dddddddd-0000-0000-0000-0000000000f0',
        v.amount, v.method::public.payment_method, v.at::timestamptz
 from (values
   (300, 'cash',   '2026-03-01 12:00:00+05:30'),
@@ -140,13 +159,19 @@ from (values
   (  2, 'cash',   '2026-03-04 00:00:00+05:30')
 ) as v(amount, method, at);
 
-insert into public.payments (quarry_id, customer_id, amount, method, paid_at)
-values ('eeeeeeee-0000-0000-0000-000000000001', 'eeeeeeee-0000-0000-0000-0000000000d1',
+insert into public.payments
+  (quarry_id, customer_id, load_id, amount, method, paid_at)
+values ('eeeeeeee-0000-0000-0000-000000000001',
+        'eeeeeeee-0000-0000-0000-0000000000d1',
+        'eeeeeeee-0000-0000-0000-0000000000f0',
         222, 'cash', '2026-03-01 12:00:00+05:30');
 
 insert into public.payments
-  (quarry_id, customer_id, amount, method, paid_at, deleted_at, deleted_by)
-values ('dddddddd-0000-0000-0000-000000000001', 'dddddddd-0000-0000-0000-0000000000d1',
+  (quarry_id, customer_id, load_id, amount, method, paid_at,
+   deleted_at, deleted_by)
+values ('dddddddd-0000-0000-0000-000000000001',
+        'dddddddd-0000-0000-0000-0000000000d1',
+        'dddddddd-0000-0000-0000-0000000000f0',
         5555, 'cash', '2026-03-01 15:00:00+05:30',
         now(), 'dddddddd-0000-0000-0000-0000000000a1');
 

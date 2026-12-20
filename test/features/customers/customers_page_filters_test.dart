@@ -17,20 +17,15 @@ import 'package:laterite_app/features/payments/model/payment.dart';
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 
-/// The Customers screen: search, the All / Due / Clear pills, balances that
-/// may not have arrived, and how the filter behaves around refreshes and writes.
-///
-/// Opening balances stand in for what customers owe (the local data source adds
-/// loads and payments on top, and there are none here), so each customer's
-/// outstanding amount is its opening balance.
+/// Due values are real unpaid loads. Opening balances and advances were
+/// retired in 0049.
 void main() {
-  // name -> opening balance. Alphabetical: Alpha, Beta, Delta, Epsilon, Gamma,
-  // Zeta. Owing (> 0.5): Alpha 1000, Delta 200, Zeta 0.6. Settled: Beta 0,
-  // Epsilon 0.4, Gamma -300 (an advance).
+  // name -> unpaid load total. Owing (> 0.5): Alpha 1000, Delta 200, Zeta 0.6.
+  // Settled: Beta 0, Epsilon 0.4, Gamma 0.
   final people = <String, double>{
     'Alpha Traders': 1000,
     'Beta Movers': 0,
-    'Gamma Stones': -300,
+    'Gamma Stones': 0,
     'Delta Co': 200,
     'Epsilon': 0.4,
     'Zeta': 0.6,
@@ -46,17 +41,38 @@ void main() {
 
   String idOf(String name) => 'c-${name.split(' ').first.toLowerCase()}';
 
+  final loadIds = Expando<Map<String, String>>();
+
   Future<void> seed(QuarryRepository repo, Map<String, double> who) async {
+    final ids = loadIds[repo] ??= <String, String>{};
     for (final entry in who.entries) {
+      final customerId = idOf(entry.key);
       await repo.saveCustomer(
         Customer(
-          id: idOf(entry.key),
+          id: customerId,
           name: entry.key,
           phone: entry.key == 'Alpha Traders' ? '9847012345' : '',
-          openingBalance: entry.value,
           createdAt: DateTime(2026, 1, 1),
         ),
       );
+      if (entry.value > 0) {
+        final load = await repo.createLoad(
+          customerId: customerId,
+          truckId: 't1',
+          productId: 'p1',
+          driverName: '',
+          driverPhone: '',
+          quantity: 1,
+          unit: 'truckLoad',
+          rate: entry.value,
+          totalAmount: entry.value,
+          paymentStatus: PaymentStatus.credit,
+          paymentMethod: PaymentMethod.cash,
+          paidAmount: 0,
+          loadedAt: DateTime(2026, 1, 1),
+        );
+        ids[entry.key] = load.id;
+      }
     }
   }
 
@@ -179,8 +195,9 @@ void main() {
       expect(chipSelected(tester, 'due'), isTrue);
     });
 
-    testWidgets('Clear includes advances and anyone at 0.5 or less, '
-        'alphabetically', (tester) async {
+    testWidgets('Clear includes customers at 0.5 or less, alphabetically', (
+      tester,
+    ) async {
       final (repo, _) = await seeded();
       await pumpCustomers(tester, repo);
 
@@ -244,8 +261,8 @@ void main() {
       await tester.tap(find.text('Amount due').last);
       await tester.pumpAndSettle();
 
-      // Everyone is still shown (All), now by balance: 1000, 200, 0.6, 0.4, 0,
-      // -300.
+      // Everyone is still shown (All), now by balance: 1000, 200, 0.6, 0.4,
+      // then the two clear customers alphabetically.
       expect(shown(tester), [
         'Alpha Traders',
         'Delta Co',
@@ -423,7 +440,7 @@ void main() {
     testWidgets('Due with nobody owing says nobody owes anything', (
       tester,
     ) async {
-      final (repo, _) = await seeded({'Beta Movers': 0, 'Gamma Stones': -50});
+      final (repo, _) = await seeded({'Beta Movers': 0, 'Gamma Stones': 0});
       await pumpCustomers(tester, repo);
 
       await tapChip(tester, 'due');
@@ -485,21 +502,32 @@ void main() {
       await pumpCustomers(tester, repo);
       await tapChip(tester, 'due');
 
-      // A customer added now is known by their opening balance at once, before
-      // the next balances read.
+      // A newly added customer is clear until a real load creates debt.
       await repo.saveCustomer(
-        Customer(
-          id: 'c-eta',
-          name: 'Eta',
-          openingBalance: 50,
-          createdAt: DateTime(2026, 1, 2),
-        ),
+        Customer(id: 'c-eta', name: 'Eta', createdAt: DateTime(2026, 1, 2)),
       );
       await tester.pump();
-      expect(shown(tester), ['Alpha Traders', 'Delta Co', 'Eta', 'Zeta']);
+      expect(shown(tester), ['Alpha Traders', 'Delta Co', 'Zeta']);
       expect(chipSelected(tester, 'due'), isTrue);
 
-      // The server's answer arrives after the window and agrees.
+      final eta = await repo.createLoad(
+        customerId: 'c-eta',
+        truckId: 't1',
+        productId: 'p1',
+        driverName: '',
+        driverPhone: '',
+        quantity: 1,
+        unit: 'truckLoad',
+        rate: 50,
+        totalAmount: 50,
+        paymentStatus: PaymentStatus.credit,
+        paymentMethod: PaymentMethod.cash,
+        paidAmount: 0,
+        loadedAt: DateTime(2026, 1, 2),
+      );
+      (loadIds[repo] ??= <String, String>{})['Eta'] = eta.id;
+
+      // The server's answer arrives after the window.
       await tester.pump(const Duration(milliseconds: 1100));
       await tester.pumpAndSettle();
       expect(shown(tester), ['Alpha Traders', 'Delta Co', 'Eta', 'Zeta']);
@@ -509,6 +537,7 @@ void main() {
         Payment(
           id: 'pay-1',
           customerId: idOf('Alpha Traders'),
+          loadId: loadIds[repo]!["Alpha Traders"]!,
           amount: 1000,
           method: PaymentMethod.cash,
           paidAt: DateTime(2026, 4, 1),

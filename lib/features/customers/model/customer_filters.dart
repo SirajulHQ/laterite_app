@@ -33,8 +33,8 @@ abstract final class CustomerFilters {
   ///   in it is never digit-matched, or "ram 2" would match every phone with a
   ///   2 in it.
   /// * [CustomerFilter.owing]: outstanding greater than [kOwingThreshold].
-  ///   [CustomerFilter.settled]: at most [kOwingThreshold], so a customer in
-  ///   advance (a negative balance) is settled. With [balances] null a balance
+  ///   [CustomerFilter.settled]: at most [kOwingThreshold]. Since 0049 a
+  ///   customer cannot be paid below zero. With [balances] null a balance
   ///   filter cannot be applied and is ignored, as if "all" were chosen.
   /// * Order: alphabetical, case-insensitive. With Owing, the largest amount
   ///   owed first, ties alphabetical. Remaining ties fall back to the exact
@@ -79,11 +79,11 @@ abstract final class CustomerFilters {
   /// Whether [outstanding] counts as owing.
   static bool isOwing(double outstanding) => outstanding > kOwingThreshold;
 
-  /// A customer's outstanding amount: the server's figure, or, for a customer
-  /// the last balance read does not know yet (just added), their opening
-  /// balance, which is exactly what they owe until they have a load or payment.
+  /// A customer's outstanding amount: the server's figure, or 0 for a
+  /// customer the last balance read does not know yet (just added). Customer
+  /// debt now comes only from loads; opening balances were retired in 0049.
   static double outstandingFor(Customer c, Map<String, double> balances) =>
-      balances[c.id] ?? c.openingBalance;
+      balances[c.id] ?? 0;
 
   /// What to tell the user when [query] and [filter] hide every customer.
   static String noMatchesMessage(String query, CustomerFilter filter) {

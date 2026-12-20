@@ -14,7 +14,6 @@ Future<PaymentTarget?> showUnpaidLoadPicker(
   required QuarryRepository repository,
   required String customerId,
   String currentLoadId = '',
-  bool currentOnAccount = false,
 }) => showModalBottomSheet<PaymentTarget>(
   context: context,
   isScrollControlled: true,
@@ -23,25 +22,22 @@ Future<PaymentTarget?> showUnpaidLoadPicker(
     repository: repository,
     customerId: customerId,
     currentLoadId: currentLoadId,
-    currentOnAccount: currentOnAccount,
   ),
 );
 
-/// Bounded, paged picker for assigning a payment to one challan, or explicitly
-/// leaving it on account. Loads/payments themselves are never read unbounded.
+/// Bounded, paged picker for assigning a payment to one unpaid challan.
+/// Loads/payments themselves are never read unbounded.
 class UnpaidLoadPickerSheet extends StatefulWidget {
   const UnpaidLoadPickerSheet({
     super.key,
     required this.repository,
     required this.customerId,
     this.currentLoadId = '',
-    this.currentOnAccount = false,
   });
 
   final QuarryRepository repository;
   final String customerId;
   final String currentLoadId;
-  final bool currentOnAccount;
 
   @override
   State<UnpaidLoadPickerSheet> createState() => _UnpaidLoadPickerSheetState();
@@ -141,12 +137,6 @@ class _UnpaidLoadPickerSheetState extends State<UnpaidLoadPickerSheet> {
                 bottom: 24,
               ),
               children: [
-                _OnAccountTile(
-                  selected: widget.currentOnAccount,
-                  onTap: () =>
-                      Navigator.pop(context, const PaymentTarget.onAccount()),
-                ),
-                SizedBox(height: dimensions.height(12)),
                 if (_loads.isEmpty && _loading)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 32),
@@ -207,54 +197,6 @@ class _UnpaidLoadPickerSheetState extends State<UnpaidLoadPickerSheet> {
                       ),
                     ),
                   ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _OnAccountTile extends StatelessWidget {
-  const _OnAccountTile({required this.selected, required this.onTap});
-
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final dimensions = context.dimensions;
-    final colors = context.colors;
-    return _PickerCard(
-      selected: selected,
-      onTap: onTap,
-      child: Row(
-        children: [
-          Icon(
-            Icons.account_balance_wallet_outlined,
-            color: selected ? AppColors.primary : colors.textSecondary,
-          ),
-          SizedBox(width: dimensions.width(12)),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'On account / Advance',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                SizedBox(height: dimensions.height(3)),
-                Text(
-                  'Lowers the customer balance; does not mark a challan paid.',
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: dimensions.font(12),
-                  ),
-                ),
               ],
             ),
           ),

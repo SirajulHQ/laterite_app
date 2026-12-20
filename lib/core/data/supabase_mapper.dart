@@ -112,7 +112,8 @@ class SupabaseRowMapper {
     'address': _nullToEmpty(row['address']),
     'company': _nullToEmpty(row['company']),
     'gstNumber': _nullToEmpty(row['gst_number']),
-    'openingBalance': row['opening_balance'],
+    // Compatibility field retained in the model; 0049 fixes it at zero.
+    'openingBalance': 0,
     'creditLimit': row['credit_limit'],
     'notes': _nullToEmpty(row['notes']),
     'createdAt': _localIso(row['created_at']),
@@ -129,7 +130,9 @@ class SupabaseRowMapper {
     'address': json['address'],
     'company': json['company'],
     'gst_number': json['gstNumber'],
-    'opening_balance': json['openingBalance'],
+    // Opening balance was retired in 0049; keep the physical compatibility
+    // column at zero even if an old in-memory model carries another value.
+    'opening_balance': 0,
     'credit_limit': json['creditLimit'],
     'notes': json['notes'] ?? '',
   };

@@ -15,9 +15,10 @@ import '../../loading/controller/repository_scope.dart';
 
 /// Add or edit a customer, styled to the Quarry Manager reference.
 ///
-/// The form edits name, phone, address, opening balance, credit limit and
-/// notes. A customer's company and GST number are not on this form; values
-/// already saved on a customer are kept unchanged when it is edited.
+/// The form edits name, phone, address, credit limit and notes. Opening
+/// balances were retired in 0049: customer debt starts with a load. A
+/// customer's company and GST number are not on this form; values already
+/// saved on a customer are kept unchanged when it is edited.
 class CustomerFormPage extends StatefulWidget {
   const CustomerFormPage({super.key, this.customer});
 
@@ -33,7 +34,6 @@ class _CustomerFormPageState extends State<CustomerFormPage>
   late final TextEditingController _name;
   late final TextEditingController _phone;
   late final TextEditingController _address;
-  late final TextEditingController _opening;
   late final TextEditingController _creditLimit;
   late final TextEditingController _notes;
 
@@ -48,7 +48,6 @@ class _CustomerFormPageState extends State<CustomerFormPage>
     _name = TextEditingController(text: c?.name ?? '');
     _phone = TextEditingController(text: c?.phone ?? '');
     _address = TextEditingController(text: c?.address ?? '');
-    _opening = TextEditingController(text: _amountText(c?.openingBalance ?? 0));
     _creditLimit = TextEditingController(
       text: c?.creditLimit == null ? '' : _amountText(c!.creditLimit!),
     );
@@ -60,7 +59,6 @@ class _CustomerFormPageState extends State<CustomerFormPage>
     _name.dispose();
     _phone.dispose();
     _address.dispose();
-    _opening.dispose();
     _creditLimit.dispose();
     _notes.dispose();
     super.dispose();
@@ -109,7 +107,9 @@ class _CustomerFormPageState extends State<CustomerFormPage>
               name: _name.text.trim(),
               phone: _phone.text.trim(),
               address: _address.text.trim(),
-              openingBalance: _parseAmount(_opening.text) ?? 0,
+              // Opening balances were retired in 0049. Keep the compatibility
+              // model field at zero for older stored/exported shapes.
+              openingBalance: 0,
               creditLimit: creditText.isEmpty ? null : _parseAmount(creditText),
               clearCreditLimit: creditText.isEmpty,
               notes: _notes.text.trim(),
@@ -146,12 +146,6 @@ class _CustomerFormPageState extends State<CustomerFormPage>
     return notes.runes.length > _maxNotesLength
         ? 'Keep notes under $_maxNotesLength characters'
         : null;
-  }
-
-  String? _validateOpening(String? value) {
-    final text = value?.trim() ?? '';
-    if (text.isEmpty) return null;
-    return _parseAmount(text) == null ? 'Enter a number' : null;
   }
 
   String? _validateCreditLimit(String? value) {
@@ -220,58 +214,19 @@ class _CustomerFormPageState extends State<CustomerFormPage>
                 multiline: true,
               ),
               _gap(),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AppFormLabel('Opening balance (₹)'),
-                        _field(
-                          key: const ValueKey('customer-form-opening'),
-                          controller: _opening,
-                          hint: '0',
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                            signed: true,
-                          ),
-                          formatters: [
-                            FilteringTextInputFormatter.allow(
-                              RegExp(r'[0-9.,\-]'),
-                            ),
-                          ],
-                          emphasis: true,
-                          validator: _validateOpening,
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(width: dimensions.width(12)),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AppFormLabel('Credit limit (₹)'),
-                        _field(
-                          key: const ValueKey('customer-form-credit-limit'),
-                          controller: _creditLimit,
-                          hint: 'No limit',
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          formatters: [
-                            FilteringTextInputFormatter.allow(
-                              RegExp(r'[0-9.,]'),
-                            ),
-                          ],
-                          emphasis: true,
-                          validator: _validateCreditLimit,
-                        ),
-                      ],
-                    ),
-                  ),
+              AppFormLabel('Credit limit (₹)'),
+              _field(
+                key: const ValueKey('customer-form-credit-limit'),
+                controller: _creditLimit,
+                hint: 'No limit',
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                formatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
                 ],
+                emphasis: true,
+                validator: _validateCreditLimit,
               ),
               _gap(),
               AppFormLabel('Notes (optional)'),

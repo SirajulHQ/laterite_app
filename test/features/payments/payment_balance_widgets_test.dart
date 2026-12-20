@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/core/utils/formatters.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/customers/model/customer.dart';
@@ -25,18 +26,29 @@ void main() {
       Customer(
         id: 'c1',
         name: 'Alpha Traders',
-        openingBalance: 500,
         createdAt: DateTime(2026, 1, 1),
       ),
     );
     await repo.saveCustomer(
-      Customer(
-        id: 'c2',
-        name: 'Beta Movers',
-        openingBalance: 1200,
-        createdAt: DateTime(2026, 1, 1),
-      ),
+      Customer(id: 'c2', name: 'Beta Movers', createdAt: DateTime(2026, 1, 1)),
     );
+    for (final (customerId, total) in [('c1', 500.0), ('c2', 1200.0)]) {
+      await repo.createLoad(
+        customerId: customerId,
+        truckId: 't1',
+        productId: 'p1',
+        driverName: '',
+        driverPhone: '',
+        quantity: 1,
+        unit: 'truckLoad',
+        rate: total,
+        totalAmount: total,
+        paymentStatus: PaymentStatus.credit,
+        paymentMethod: PaymentMethod.cash,
+        paidAmount: 0,
+        loadedAt: DateTime(2026, 1, 1),
+      );
+    }
     return (repo, ds);
   }
 
@@ -141,9 +153,9 @@ void main() {
       await openForm(tester);
       await tester.pumpAndSettle();
 
-      // 500 opening + 3 × 250 billed − (100 + 250) collected at loading.
+      // Existing 500 due + 3 × 250 billed − (100 + 250) collected.
       expect(find.text(loaded(900)), findsOneWidget);
-      expect(find.text('2 unpaid challans'), findsOneWidget);
+      expect(find.text('3 unpaid challans'), findsOneWidget);
     });
 
     testWidgets('a settled customer reads green, with no unpaid challans', (
@@ -267,6 +279,7 @@ void main() {
       await openForm(tester);
       await tester.pumpAndSettle();
 
+      await tester.enterText(amountField(), '');
       await tester.tap(find.text('Save Payment'));
       await tester.pumpAndSettle();
 
@@ -341,7 +354,7 @@ void main() {
       expect(find.text('Cheque'), findsOneWidget);
       expect(find.text(Fmt.date(DateTime.now())), findsOneWidget);
 
-      await tester.enterText(amountField(), '15000');
+      await tester.enterText(amountField(), '150');
       await tester.tap(find.byKey(const ValueKey('payment-mode-bank')));
       await tester.enterText(
         find.byKey(const ValueKey('payment-form-reference')),
@@ -355,7 +368,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final saved = (await ds.readPayments()).single;
-      expect(saved['amount'], 15000);
+      expect(saved['amount'], 150);
       expect(saved['method'], 'bank');
       expect(saved['reference'], 'UPI-648291');
       expect(saved['notes'], 'Part payment');

@@ -194,45 +194,58 @@ void main() {
       },
     );
 
-    test('the repository itself reads no load back: the screens do', () async {
+    test('the local data source re-syncs the linked load once', () async {
       final (repo, ds) = await _localRepo();
       final load = await _creditLoad(repo);
       ds.fetchedLoadIds.clear();
 
       await repo.recordPayment(_payment('pay1', loadId: load.id));
 
-      expect(ds.fetchedLoadIds, isEmpty);
+      expect(ds.fetchedLoadIds, [load.id]);
     });
 
-    test(
-      'a payment settling the load, and one over it, both read as paid',
-      () async {
-        final (repo, _) = await _localRepo();
-        final a = await _creditLoad(repo);
-        final b = await _creditLoad(repo);
+    test('a payment can settle the load; overpayment is refused', () async {
+      final (repo, ds) = await _localRepo();
+      final a = await _creditLoad(repo);
+      final b = await _creditLoad(repo);
 
-        await repo.recordPayment(_payment('pa', loadId: a.id, amount: 1000));
-        await repo.recordPayment(_payment('pb', loadId: b.id, amount: 1500));
+      await repo.recordPayment(_payment('pa', loadId: a.id, amount: 1000));
+      await expectLater(
+        repo.recordPayment(_payment('pb', loadId: b.id, amount: 1500)),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'Payment exceeds the challan due',
+          ),
+        ),
+      );
 
-        expect((await repo.fetchLoad(a.id))!.paymentStatus, PaymentStatus.paid);
-        expect((await repo.fetchLoad(b.id))!.paymentStatus, PaymentStatus.paid);
-      },
-    );
+      expect((await repo.fetchLoad(a.id))!.paymentStatus, PaymentStatus.paid);
+      expect((await repo.fetchLoad(b.id))!.paymentStatus, PaymentStatus.credit);
+      expect((await ds.readPayments()).map((p) => p['id']), ['pa']);
+    });
 
-    test(
-      'a payment not against a load is recorded and notifies once',
-      () async {
-        final (repo, ds) = await _localRepo();
-        await _creditLoad(repo);
-        var notified = 0;
-        repo.addListener(() => notified++);
+    test('a payment without a load is refused and notifies nothing', () async {
+      final (repo, ds) = await _localRepo();
+      await _creditLoad(repo);
+      var notified = 0;
+      repo.addListener(() => notified++);
 
-        await repo.recordPayment(_payment('general'));
+      await expectLater(
+        repo.recordPayment(_payment('general')),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'Choose an unpaid challan',
+          ),
+        ),
+      );
 
-        expect((await ds.readPayments()).map((p) => p['id']), ['general']);
-        expect(notified, 1);
-      },
-    );
+      expect(await ds.readPayments(), isEmpty);
+      expect(notified, 0);
+    });
 
     test('listeners wait for the server to confirm', () async {
       final ds = _Strict();

@@ -78,7 +78,7 @@ void main() {
       await repo.saveLabour(_labour('lab2', salary: 2000));
 
       // createLoad goes through the data source directly (RPC path).
-      await repo.createLoad(
+      final c1FirstLoad = await repo.createLoad(
         customerId: 'c1',
         truckId: 't1',
         productId: 'p1',
@@ -126,6 +126,7 @@ void main() {
         Payment(
           id: 'pay1',
           customerId: 'c1',
+          loadId: c1FirstLoad.id,
           amount: 400,
           method: PaymentMethod.cash,
           paidAt: _now,
@@ -138,11 +139,8 @@ void main() {
       final rawLoads = await ds.readLoads();
       final rawPayments = await ds.readPayments();
       final rawExpenses = await ds.readExpenses();
-      final rawCustomers = await ds.readCustomers();
       final expectedOutstanding =
-          sum(rawCustomers, 'openingBalance') +
-          sum(rawLoads, 'totalAmount') -
-          sum(rawPayments, 'amount');
+          sum(rawLoads, 'totalAmount') - sum(rawPayments, 'amount');
       final expectedExpenses = sum(rawExpenses, 'amount');
       final expectedLoads = rawLoads.length;
       final expectedSales = sum(rawLoads, 'totalAmount');
@@ -197,7 +195,7 @@ void main() {
     });
 
     test(
-      'customer balances from the server match opening + billed - collected',
+      'customer balances from the server match billed - linked collected',
       () async {
         final (repo, _) = await buildFailingRepository(canWrite: true);
         await repo.saveCustomer(_customer('c1', opening: 200));
@@ -226,16 +224,16 @@ void main() {
             .where((r) => r['customer_id'] == 'c2')
             .firstOrNull;
 
-        // Independent expectation: c1 owes 200 opening + 800 billed, c2 only
-        // its 50 opening balance.
+        // Opening balances are normalized to 0: c1 owes its 800 load; c2 has
+        // no load and owes nothing.
         expect(
           (c1Server?['outstanding'] as num?)?.toDouble(),
-          closeTo(1000, 0.5),
+          closeTo(800, 0.5),
           reason: 'c1 outstanding mismatch',
         );
         expect(
           (c2Server?['outstanding'] as num?)?.toDouble(),
-          closeTo(50, 0.5),
+          closeTo(0, 0.5),
           reason: 'c2 outstanding mismatch',
         );
       },
@@ -303,7 +301,7 @@ void main() {
       final (repo, _) = await buildFailingRepository(canWrite: true);
       await repo.saveCustomer(_customer('c1', opening: 100));
 
-      await repo.createLoad(
+      final load = await repo.createLoad(
         customerId: 'c1',
         truckId: 't1',
         productId: 'p1',
@@ -325,6 +323,7 @@ void main() {
         Payment(
           id: 'pay1',
           customerId: 'c1',
+          loadId: load.id,
           amount: 200,
           method: PaymentMethod.cash,
           paidAt: _now,
@@ -335,11 +334,11 @@ void main() {
       final beforeRow = balanceBeforeDelete
           .where((r) => r['customer_id'] == 'c1')
           .firstOrNull;
-      // opening(100) + load(500) - payment(200) = 400
+      // load(500) - linked payment(200) = 300
       expect(
         (beforeRow?['outstanding'] as num?)?.toDouble(),
-        closeTo(400, 0.5),
-        reason: 'balance before delete should be 400',
+        closeTo(300, 0.5),
+        reason: 'balance before delete should be 300',
       );
 
       await repo.deletePayment('pay1');
@@ -348,10 +347,10 @@ void main() {
       final afterRow = balanceAfterDelete
           .where((r) => r['customer_id'] == 'c1')
           .firstOrNull;
-      // payment deleted → opening(100) + load(500) = 600
+      // payment deleted → load(500) is fully due
       expect(
         (afterRow?['outstanding'] as num?)?.toDouble(),
-        closeTo(600, 0.5),
+        closeTo(500, 0.5),
         reason: 'deleted payment must not count toward balance',
       );
     });

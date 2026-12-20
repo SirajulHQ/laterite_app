@@ -12,6 +12,8 @@ import '../../helpers/fake_data_source.dart';
 void main() {
   Future<QuarryRepository> newRepo() => buildTestRepository(canWrite: true);
 
+  final loadByCustomer = Expando<Map<String, String>>();
+
   Future<void> addPayment(
     QuarryRepository repo, {
     required String id,
@@ -20,16 +22,40 @@ void main() {
     required DateTime paidAt,
     PaymentMethod method = PaymentMethod.cash,
     String notes = '',
-  }) => repo.recordPayment(
-    Payment(
-      id: id,
-      customerId: customerId,
-      amount: amount,
-      method: method,
-      paidAt: paidAt,
-      notes: notes,
-    ),
-  );
+  }) async {
+    final seeded = loadByCustomer[repo] ??= <String, String>{};
+    var loadId = seeded[customerId];
+    if (loadId == null) {
+      final load = await repo.createLoad(
+        customerId: customerId,
+        truckId: 'paging-truck',
+        productId: 'paging-product',
+        driverName: '',
+        driverPhone: '',
+        quantity: 1,
+        unit: 'truckLoad',
+        rate: 1000000000,
+        totalAmount: 1000000000,
+        paymentStatus: PaymentStatus.credit,
+        paymentMethod: PaymentMethod.cash,
+        paidAmount: 0,
+        loadedAt: DateTime(2020, 1, 1),
+      );
+      loadId = load.id;
+      seeded[customerId] = loadId;
+    }
+    await repo.recordPayment(
+      Payment(
+        id: id,
+        customerId: customerId,
+        loadId: loadId,
+        amount: amount,
+        method: method,
+        paidAt: paidAt,
+        notes: notes,
+      ),
+    );
+  }
 
   Future<void> addCustomer(QuarryRepository repo, String id, String name) =>
       repo.saveCustomer(

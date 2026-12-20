@@ -502,18 +502,21 @@ void main() {
 
     test('counts customers owing MORE than 0.5, and only those', () async {
       await ds.writeCustomers([
-        customer('exactly-half', 0.5),
-        customer('just-over', 0.51),
+        customer('exactly-half', 0),
+        customer('just-over', 0),
         customer('zero', 0),
-        customer('paid-up', 100),
-        customer('overpaid', 100),
+        customer('paid-up', 0),
         customer('owes-by-load', 0),
       ]);
-      await ds.writePayments([
-        payment('pp1', customerId: 'paid-up', amount: 100),
-        payment('pp2', customerId: 'overpaid', amount: 150),
+      await ds.writeLoads([
+        load('half', customerId: 'exactly-half', total: 0.5),
+        load('over', customerId: 'just-over', total: 0.51),
+        load('paid', customerId: 'paid-up', total: 100),
+        load('l1', customerId: 'owes-by-load', total: 200),
       ]);
-      await ds.writeLoads([load('l1', customerId: 'owes-by-load', total: 200)]);
+      await ds.writePayments([
+        payment('pp1', customerId: 'paid-up', loadId: 'paid', amount: 100),
+      ]);
 
       final totals = await ds.readDashboardTotals();
 

@@ -171,11 +171,31 @@ class LocalDataSource implements QuarryDataSource {
 
   @override
   Future<Map<String, dynamic>> recordPayment(Map<String, dynamic> input) async {
+    final loadId = input['loadId'] as String? ?? '';
+    if (loadId.isEmpty) throw StateError('Choose an unpaid challan');
+
+    final loads = await readLoads();
+    final load = loads.where((l) => l['id'] == loadId).firstOrNull;
+    if (load == null || load['customerId'] != input['customerId']) {
+      throw StateError('That load does not belong to this customer');
+    }
+    final amount = _num(input['amount']);
     final payments = await readPayments();
+    final alreadyPaid = payments
+        .where((p) => p['loadId'] == loadId)
+        .fold(0.0, (sum, p) => sum + _num(p['amount']));
+    final remaining = (_num(load['totalAmount']) - alreadyPaid)
+        .clamp(0, double.infinity)
+        .toDouble();
+    if (amount > remaining + 0.005) {
+      throw StateError('Payment exceeds the challan due');
+    }
+
     // The receipt number is server-assigned (0041); mint it here for dev.
     final created = {...input, 'receiptNumber': await _nextReceiptNumber()};
     payments.add(created);
     await writePayments(payments);
+    await fetchLoad(loadId); // same snapshot synchronization as the server
     return created;
   }
 
@@ -491,14 +511,15 @@ class LocalDataSource implements QuarryDataSource {
 
     double totalOutstanding = 0;
     for (final c in customers) {
-      final opening = _num(c['openingBalance']);
       final billed = loads
           .where((l) => l['customerId'] == c['id'])
           .fold(0.0, (s, l) => s + _num(l['totalAmount']));
-      final collected = payments
-          .where((p) => p['customerId'] == c['id'])
-          .fold(0.0, (s, p) => s + _num(p['amount']));
-      totalOutstanding += opening + billed - collected;
+      final collected = _linkedPaymentsForCustomer(
+        loads,
+        payments,
+        c['id'] as String,
+      ).fold(0.0, (s, p) => s + _num(p['amount']));
+      totalOutstanding += billed - collected;
     }
 
     final totalExpensesVal = expenses.fold(
@@ -520,10 +541,12 @@ class LocalDataSource implements QuarryDataSource {
       final billed = loads
           .where((l) => l['customerId'] == c['id'])
           .fold(0.0, (s, l) => s + _num(l['totalAmount']));
-      final collected = payments
-          .where((p) => p['customerId'] == c['id'])
-          .fold(0.0, (s, p) => s + _num(p['amount']));
-      if (_num(c['openingBalance']) + billed - collected > 0.5) {
+      final collected = _linkedPaymentsForCustomer(
+        loads,
+        payments,
+        c['id'] as String,
+      ).fold(0.0, (s, p) => s + _num(p['amount']));
+      if (billed - collected > 0.5) {
         overdueCustomers++;
       }
     }
@@ -548,14 +571,15 @@ class LocalDataSource implements QuarryDataSource {
       final billed = loads
           .where((l) => l['customerId'] == c['id'])
           .fold(0.0, (s, l) => s + _num(l['totalAmount']));
-      final collected = payments
-          .where((p) => p['customerId'] == c['id'])
-          .fold(0.0, (s, p) => s + _num(p['amount']));
-      final opening = _num(c['openingBalance']);
+      final collected = _linkedPaymentsForCustomer(
+        loads,
+        payments,
+        c['id'] as String,
+      ).fold(0.0, (s, p) => s + _num(p['amount']));
       return {
         'customer_id': c['id'],
         'name': c['name'],
-        'outstanding': opening + billed - collected,
+        'outstanding': billed - collected,
         'total_billed': billed,
         'total_collected': collected,
       };
@@ -1042,7 +1066,7 @@ class LocalDataSource implements QuarryDataSource {
         .where((b) => b['customer_id'] == customerId)
         .firstOrNull;
     if (row == null) return null;
-    return {...row, 'opening_balance': _num(customer['openingBalance'])};
+    return {...row, 'opening_balance': 0.0};
   }
 
   @override
@@ -1285,7 +1309,11 @@ class LocalDataSource implements QuarryDataSource {
           'reference': '',
           'notes': l['notes'] ?? '',
         },
-      for (final p in payments.where((p) => p['customerId'] == customerId))
+      for (final p in _linkedPaymentsForCustomer(
+        allLoads,
+        payments,
+        customerId,
+      ))
         {
           'entryType': 'payment',
           'entryId': p['id'],
@@ -1316,7 +1344,7 @@ class LocalDataSource implements QuarryDataSource {
       return (b['entryId'] as String).compareTo(a['entryId'] as String);
     });
 
-    var balance = _num(customer['openingBalance']);
+    var balance = 0.0;
     for (var i = entries.length - 1; i >= 0; i--) {
       final e = entries[i];
       balance += e['entryType'] == 'load'
@@ -1363,6 +1391,24 @@ class LocalDataSource implements QuarryDataSource {
     }
 
     return rows;
+  }
+
+  /// Payments that settle this customer's live loads. Opening balances and
+  /// unlinked payments were retired in 0049.
+  Iterable<Map<String, dynamic>> _linkedPaymentsForCustomer(
+    List<Map<String, dynamic>> loads,
+    List<Map<String, dynamic>> payments,
+    String customerId,
+  ) {
+    final loadIds = loads
+        .where((l) => l['customerId'] == customerId)
+        .map((l) => l['id'] as String)
+        .toSet();
+    return payments.where(
+      (p) =>
+          p['customerId'] == customerId &&
+          loadIds.contains(p['loadId'] as String? ?? ''),
+    );
   }
 
   List<Map<String, dynamic>> _filteredPayments(

@@ -1,12 +1,13 @@
 import '../../../core/enums/enums.dart';
 
-/// Money received against a customer balance or a specific load/sale.
+/// Money received against one specific load / challan.
 class Payment {
   final String id;
   final String customerId;
 
-  /// Optional – links to a specific [LoadEntry]. Empty string = general
-  /// balance payment against the customer.
+  /// The load this payment settles. New writes require a non-empty id since
+  /// migration 0049. Empty is accepted only when parsing legacy test/history
+  /// data that predates the invariant.
   final String loadId;
 
   /// Immutable receipt number assigned by the server (for example
@@ -14,9 +15,8 @@ class Payment {
   /// receipt numbering.
   final String receiptNumber;
 
-  /// Challan number of the load this payment was recorded against, read from
-  /// the server for display. Empty for a general balance payment. Not part of
-  /// [toJson]: it belongs to the load, so it is never stored on the payment.
+  /// Challan number of the linked load, read from the server for display.
+  /// Empty only for legacy rows or data-source fixtures. Not part of [toJson]: it belongs to the load, so it is never stored on the payment.
   final String loadChallanNumber;
 
   final double amount;

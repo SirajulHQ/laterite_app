@@ -6,6 +6,10 @@ class Customer {
   final String address;
   final String company;
   final String gstNumber;
+
+  /// Compatibility field for rows/exports created before migration 0049.
+  /// Opening balances are retired; new and saved customers always use 0.
+  @Deprecated('Customer debt now comes only from loads')
   final double openingBalance;
 
   /// The most this customer may owe, in rupees. Null means no limit.

@@ -175,6 +175,9 @@ class QuarryRepository extends ChangeNotifier {
   // ── Customers ────────────────────────────────────────────────────────────
   Future<void> saveCustomer(Customer customer) async {
     _requireWrite();
+    // Opening balances were retired in 0049. Normalize old callers and local
+    // stored models before the optimistic write reaches either data source.
+    customer = customer.copyWith(openingBalance: 0);
     final i = _customers.indexWhere((c) => c.id == customer.id);
     final previous = i >= 0 ? _customers[i] : null;
     if (i >= 0) {
@@ -321,12 +324,14 @@ class QuarryRepository extends ChangeNotifier {
   }
 
   // ── Payments ─────────────────────────────────────────────────────────────
-  /// Records money received. The `record_payment` RPC re-syncs the linked
-  /// load's status and paid amount in the same transaction, so nothing is
-  /// recomputed here; screens read the load back when this notifies. A failure
-  /// notifies nothing.
+  /// Records money against one unpaid load. Migration 0049 and the repository
+  /// both require a load id; the server atomically refuses overpayment and
+  /// re-syncs that load's status and paid amount. A failure notifies nothing.
   Future<void> recordPayment(Payment payment) async {
     _requireWrite();
+    if (payment.loadId.trim().isEmpty) {
+      throw StateError('Choose an unpaid challan');
+    }
     await _dataSource.recordPayment(payment.toJson());
     _notify();
   }

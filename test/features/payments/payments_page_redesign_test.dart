@@ -23,20 +23,19 @@ void main() {
   Future<QuarryRepository> seeded() async {
     final repo = await buildTestRepository(canWrite: true);
     await seedMasters(repo);
-    final load = (await seedTruckLoads(repo, count: 1, base: 50000)).single;
+    final load = (await seedTruckLoads(repo, count: 1, base: 100000)).single;
     Future<void> pay(
       String id,
       double amount,
       PaymentMethod method,
       DateTime at, {
-      String loadId = '',
       String reference = '',
       String notes = '',
     }) => repo.recordPayment(
       Payment(
         id: id,
         customerId: 'c1',
-        loadId: loadId,
+        loadId: load.id,
         amount: amount,
         method: method,
         reference: reference,
@@ -44,20 +43,13 @@ void main() {
         paidAt: at,
       ),
     );
-    await pay(
-      'p1',
-      30400,
-      PaymentMethod.bank,
-      day1,
-      loadId: load.id,
-      reference: 'UPI',
-    );
+    await pay('p1', 30400, PaymentMethod.bank, day1, reference: 'UPI');
     await pay(
       'p2',
       10000,
       PaymentMethod.cash,
       day1.subtract(const Duration(hours: 1)),
-      notes: 'Advance',
+      notes: 'Part payment',
     );
     await pay('p3', 25000, PaymentMethod.cheque, day2, reference: 'SBI #4829');
     return repo;
@@ -109,11 +101,11 @@ void main() {
     expect(find.text('Bank'), findsOneWidget);
     expect(find.text('#${load.challanNumber} · UPI'), findsOneWidget);
     expect(find.text('+ ${Fmt.money(30400)}'), findsOneWidget);
-    // No load: the note stands in. A reference wins over a note.
+    // A note follows the linked challan. A reference wins over a note.
     expect(find.text('Cash'), findsOneWidget);
-    expect(find.text('Advance'), findsOneWidget);
+    expect(find.textContaining('Part payment'), findsOneWidget);
     expect(find.text('Cheque'), findsOneWidget);
-    expect(find.text('SBI #4829'), findsOneWidget);
+    expect(find.textContaining('SBI #4829'), findsOneWidget);
   });
 
   testWidgets('a day total stays hidden until its page boundary is complete', (
@@ -121,12 +113,14 @@ void main() {
   ) async {
     final repo = await buildTestRepository(canWrite: true);
     await seedMasters(repo);
+    final load = (await seedTruckLoads(repo, count: 1, base: 100)).single;
     final day = DateTime.utc(2026, 4, 16, 6, 30); // noon IST
     for (var i = 0; i < 21; i++) {
       await repo.recordPayment(
         Payment(
           id: 'boundary-$i',
           customerId: 'c1',
+          loadId: load.id,
           amount: 1,
           method: PaymentMethod.cash,
           paidAt: day.add(Duration(minutes: i)),
@@ -166,18 +160,22 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('payments-filter-search')),
-      'Advance',
+      'Part payment',
     );
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
 
     expect(find.text('1 entry'), findsOneWidget);
-    expect(find.text('“Advance”'), findsOneWidget, reason: 'a removable chip');
+    expect(
+      find.text('“Part payment”'),
+      findsOneWidget,
+      reason: 'a removable chip',
+    );
     expect(find.text('Bank'), findsNothing);
 
     await tester.tap(
       find.descendant(
-        of: find.widgetWithText(InputChip, '“Advance”'),
+        of: find.widgetWithText(InputChip, '“Part payment”'),
         matching: find.byTooltip('Delete'),
       ),
     );
@@ -190,6 +188,7 @@ void main() {
     (tester) async {
       final (repo, ds) = await buildFlakyRepository();
       await seedMasters(repo);
+      final load = (await seedTruckLoads(repo, count: 1, base: 500)).single;
       for (final (id, method) in [
         ('cash-one', PaymentMethod.cash),
         ('bank-one', PaymentMethod.bank),
@@ -198,6 +197,7 @@ void main() {
           Payment(
             id: id,
             customerId: 'c1',
+            loadId: load.id,
             amount: 100,
             method: method,
             paidAt: DateTime.utc(2026, 4, 16, 6, 30),

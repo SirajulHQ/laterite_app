@@ -147,6 +147,7 @@ regardless of the confirmation setting.
 | `0046_truck_status.sql`                    | `trucks.status` (`active` default, or `service`): NOT NULL with a constant default so existing trucks read Active; client-updatable |
 | `0047_expense_truck_link.sql`              | optional `expenses.truck_id`, a same-quarry composite FK and a partial per-truck index; client-updatable                            |
 | `0048_truck_stats_range.sql`               | `truck_stats_range()`: per-truck trips, earnings, quantity (frozen unit or `mixed`) and linked expenses over an IST range           |
+| `0049_load_linked_payments_only.sql`       | clears test opening/unlinked rows; fixes opening at 0; requires, validates and caps every payment against one live customer load    |
 
 ### Edge Functions
 
@@ -228,7 +229,7 @@ app cannot read, edit, or burn numbers directly.
 | Table             | Mirrors         | Notable columns                                                                                                                                                                                                                                                      |
 | ----------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `products`        | `Product`       | `name`, `unit`, `default_rate`, `active`, optional `category` (0044)                                                                                                                                                                                                 |
-| `customers`       | `Customer`      | `name`, `phone`, `address`, `company`, `gst_number`, `opening_balance`, optional `credit_limit`, `notes` (0043)                                                                                                                                                      |
+| `customers`       | `Customer`      | `name`, `phone`, `address`, `company`, `gst_number`, zero-only compatibility `opening_balance` (0049), optional `credit_limit`, `notes` (0043)                                                                                                                       |
 | `trucks`          | `Truck`         | `number`, `owner_name`, `driver_name`, `driver_phone`, `truck_type`, `capacity`, `status` (0046)                                                                                                                                                                     |
 | `labour`          | `Labour`        | `name`, `phone`, `salary`, `ot_hours`, `ot_rate`                                                                                                                                                                                                                     |
 | `salary_payments` | `SalaryPayment` | `labour_id`, `amount`, `paid_at`, `note`                                                                                                                                                                                                                             |
@@ -256,9 +257,10 @@ app cannot read, edit, or burn numbers directly.
   load and entering it again.
 - **A Padhaar total belongs to the server.** For `category = 'padhaar'` with a
   quantity and a rate, `amount = round(quantity * rate, 2)` (§6).
-- **Customer balance stays derived**: `opening_balance + billed − collected`.
-  Only `opening_balance` is stored. It may be negative when the customer is in
-  advance.
+- **Customer debt stays derived and load-only**: billed live loads − their
+  linked live payments. `opening_balance` remains only as a compatibility
+  column fixed at 0; every new payment must name one load and cannot exceed its
+  remaining due (0049).
 - **Units are per product** (`products.unit`), matching `MeasurementUnit` in
   Dart. Not hard-coded into transaction logic.
 - **Challan numbers are never reused.** `unique (quarry_id, challan_number)`
@@ -300,8 +302,8 @@ Postgres columns are `snake_case`; the Dart models are `camelCase`.
 
 | Concern         | Dart                                                                                      | Postgres                                        | Mapper must                                                                                                                                          |
 | --------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Field names     | `openingBalance`                                                                          | `opening_balance`                               | convert both ways                                                                                                                                    |
-| Absent link     | `loadId = ''`, `labourId = ''`                                                            | `null`                                          | translate `''` ⇄ `null`                                                                                                                              |
+| Field names     | compatibility `openingBalance = 0`                                                        | `opening_balance = 0`                           | emit/read zero; debt comes from loads (0049)                                                                                                         |
+| Absent link     | `labourId = ''`; legacy payment reads may still map a missing load to `loadId = ''`       | `null`                                          | translate compatibility reads; new payment writes require `loadId` (0049)                                                                            |
 | Timestamps      | `toIso8601String()` on a local `DateTime` emits no zone                                   | `timestamptz`                                   | send `.toUtc().toIso8601String()`, or the value is read as UTC and drifts by 5h30m                                                                   |
 | Frozen columns  | `LoadEntry.toJson()` includes transaction snapshots, including labour and dispatcher data | not in the UPDATE grant                         | send only the eight editable load columns (`SupabaseRowMapper.loadUpdateRow`), or Postgres refuses the whole update with _permission denied_ (42501) |
 | Labour snapshot | `labourAssignments` is an ordered list of id/name pairs; `dispatcherName` is a string     | `labour_ids`, `labour_names`, `dispatcher_name` | zip the two arrays on reads; send only `p_labour_ids` to `create_load`; never send any of the three on edit                                          |
@@ -820,20 +822,20 @@ soft-deletes it: "no hard deletes" applies to the salary history too.
 
 ### Aggregates
 
-| Object                           | Shape                                                                                        |
-| -------------------------------- | -------------------------------------------------------------------------------------------- |
-| `v_customer_balances`            | `opening_balance + billed − collected` per customer                                          |
-| `v_daily_summary`                | per-day loads, sales, expenses, collections by method, credit outstanding, net profit        |
-| `v_product_daily_breakdown`      | loads / quantity / amount per product per day                                                |
-| `sales_trend(p_days)`            | RPC, zero-filled daily totals, oldest first                                                  |
-| `quarry_dashboard()`             | RPC, one row: outstanding, expenses, labour pay, loads, sales, overdue customers             |
-| `payments_summary(...)`          | RPC, filtered total and count for the Payments screen                                        |
-| `expenses_summary(...)`          | RPC, filtered total and count for the Expenses screen                                        |
-| `loads_summary(...)`             | RPC, filtered Sales History amount, quantity, count and sole `quantity_unit` (null if mixed) |
-| `customer_ledger(...)`           | RPC, one customer's loads and payments merged, ordered, paged, with running balance          |
-| `daily_report_range(from, to)`   | RPC, one zero-filled row per IST day plus an `is_total` row of exact sums; at most 31 days   |
-| `product_report_range(from, to)` | RPC, loads / quantity / amount per product over the same range                               |
-| `v_truck_stats`                  | live load count and sales total per truck (trucks with at least one live load)               |
+| Object                           | Shape                                                                                               |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `v_customer_balances`            | live load totals − live payments linked to those loads; compatibility `opening_balance` is 0 (0049) |
+| `v_daily_summary`                | per-day loads, sales, expenses, collections by method, credit outstanding, net profit               |
+| `v_product_daily_breakdown`      | loads / quantity / amount per product per day                                                       |
+| `sales_trend(p_days)`            | RPC, zero-filled daily totals, oldest first                                                         |
+| `quarry_dashboard()`             | RPC, one row: outstanding, expenses, labour pay, loads, sales, overdue customers                    |
+| `payments_summary(...)`          | RPC, filtered total and count for the Payments screen                                               |
+| `expenses_summary(...)`          | RPC, filtered total and count for the Expenses screen                                               |
+| `loads_summary(...)`             | RPC, filtered Sales History amount, quantity, count and sole `quantity_unit` (null if mixed)        |
+| `customer_ledger(...)`           | RPC, one customer's loads and payments merged, ordered, paged, with running balance                 |
+| `daily_report_range(from, to)`   | RPC, one zero-filled row per IST day plus an `is_total` row of exact sums; at most 31 days          |
+| `product_report_range(from, to)` | RPC, loads / quantity / amount per product over the same range                                      |
+| `v_truck_stats`                  | live load count and sales total per truck (trucks with at least one live load)                      |
 
 ### What the app reads (Step 7)
 

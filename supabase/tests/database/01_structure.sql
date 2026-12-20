@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(92);
+select plan(99);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -588,6 +588,70 @@ select throws_ok(
   '22023',
   'A report can cover at most 31 days',
   'truck_stats_range() refuses more than 31 days'
+);
+
+
+-- ── Load-linked payments only (0049) ────────────────────────────────────────
+select is(
+  (select count(*)::int from pg_constraint
+   where conname in ('customers_opening_balance_zero_ck',
+                     'payments_load_required_ck') and contype = 'c'),
+  2,
+  '0049 installs the zero-opening and load-required checks'
+);
+
+select is(
+  (select count(*)::int from pg_trigger
+   where tgrelid = 'public.payments'::regclass
+     and tgname in ('payments_validate_load',
+                    'payments_sync_insert_or_restore')
+     and tgenabled = 'O'),
+  2,
+  'payment insert/restore validation and synchronization triggers are enabled'
+);
+
+select is(
+  (select count(*)::int from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'private'
+     and p.proname in ('validate_load_payment',
+                       'sync_payment_insert_or_restore')
+     and p.prosecdef and 'search_path=""' = any(p.proconfig)),
+  2,
+  'the two 0049 trigger functions are SECURITY DEFINER with empty search paths'
+);
+
+select is(
+  (select count(*)::int from information_schema.routine_privileges
+   where routine_schema = 'private'
+     and routine_name in ('validate_load_payment',
+                           'sync_payment_insert_or_restore')
+     and grantee in ('anon', 'authenticated')),
+  0,
+  'clients cannot call the private payment trigger functions'
+);
+
+select is(
+  (select count(*)::int from information_schema.parameters
+   where specific_schema = 'public'
+     and specific_name like 'record_payment_%'
+     and parameter_mode = 'IN'),
+  8,
+  'record_payment keeps its eight-argument compatibility signature'
+);
+
+select is(
+  (select data_type from information_schema.columns
+   where table_schema = 'public' and table_name = 'v_customer_balances'
+     and column_name = 'opening_balance'),
+  'numeric',
+  'v_customer_balances keeps the opening_balance compatibility column'
+);
+
+select is(
+  (select count(*)::int from public.payments where load_id is null),
+  0,
+  'the stored payment invariant has no unlinked rows'
 );
 
 

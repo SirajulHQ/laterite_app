@@ -249,6 +249,8 @@ class SupabaseDataSource implements QuarryDataSource {
 
   @override
   Future<Map<String, dynamic>> recordPayment(Map<String, dynamic> input) async {
+    final loadId = input['loadId'] as String? ?? '';
+    if (loadId.isEmpty) throw StateError('Choose an unpaid challan');
     try {
       final result = await _client.rpc(
         'record_payment',

@@ -13,7 +13,8 @@ import '../../helpers/fake_data_source.dart';
 
 /// Tests for customer ledger ordering, paging, and running balance.
 void main() {
-  const opening = 250.0;
+  const opening = 0.0;
+  final latestLoad = Expando<Map<String, String>>();
 
   int expectedOrder(
     ({LedgerEntryType type, String id, DateTime at}) a,
@@ -77,6 +78,7 @@ void main() {
       paidAmount: paid,
       loadedAt: at,
     );
+    (latestLoad[repo] ??= <String, String>{})[customerId] = load.id;
     return load.id;
   }
 
@@ -88,11 +90,15 @@ void main() {
     String loadId = '',
   }) async {
     final id = repo.newId();
+    final target = loadId.isNotEmpty ? loadId : latestLoad[repo]?[customerId];
+    if (target == null) {
+      throw StateError('Test must add a load before its payment');
+    }
     await repo.recordPayment(
       Payment(
         id: id,
         customerId: customerId,
-        loadId: loadId,
+        loadId: target,
         amount: amount,
         method: PaymentMethod.cash,
         paidAt: at,
@@ -301,7 +307,7 @@ void main() {
       expect(view!['outstanding'], got.rows.first.balanceAfter);
       expect(view['total_billed'], 3000);
       expect(view['total_collected'], 300);
-      expect(view['opening_balance'], opening);
+      expect(view['opening_balance'], 0);
     });
 
     test('each row steps the balance by exactly its own amount, across '
@@ -460,8 +466,9 @@ void main() {
     test('an unknown or deleted customer has an empty ledger and no '
         'balance', () async {
       final repo = await newRepo();
+      await addLoad(repo, customerId: 'c2', at: DateTime(2026, 3, 31));
       await addPayment(repo, customerId: 'c2', at: DateTime(2026, 4, 1));
-      expect((await walk(repo, customerId: 'c2')).rows, hasLength(1));
+      expect((await walk(repo, customerId: 'c2')).rows, hasLength(2));
 
       await repo.deleteCustomer('c2');
       expect((await walk(repo, customerId: 'c2')).rows, isEmpty);
@@ -485,7 +492,7 @@ void main() {
       final got = await walk(reader);
       expect(got.rows, hasLength(2));
       expect(got.rows.first.balanceAfter, opening + 700);
-      expect((await reader.fetchCustomerBalance('c1'))!['outstanding'], 950);
+      expect((await reader.fetchCustomerBalance('c1'))!['outstanding'], 700);
 
       await expectLater(
         reader.recordPayment(

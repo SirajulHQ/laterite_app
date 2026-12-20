@@ -17,11 +17,12 @@ import '../model/payment.dart';
 import '../model/payment_target.dart';
 import '../widgets/unpaid_load_picker_sheet.dart';
 
-/// Record a payment received from a customer (optionally against a load),
-/// styled to the Quarry Manager reference.
+/// Record a payment received against one unpaid load/challan, styled to the
+/// Quarry Manager reference.
 ///
 /// The customer is chosen on the form. Opened for a load ([loadId] set), the
-/// customer is that load's and cannot be changed.
+/// customer and target are locked to that load. Since migration 0049 there is
+/// no on-account or advance payment path.
 class PaymentFormPage extends StatefulWidget {
   const PaymentFormPage({
     super.key,
@@ -151,9 +152,10 @@ class _PaymentFormPageState extends State<PaymentFormPage>
     _loadSuggestedTarget();
   }
 
-  /// Chooses a safe default without reading every load: no unpaid load means
-  /// on-account; exactly one means that challan; multiple require an explicit
-  /// choice. A load-linked form always reads and locks its exact load.
+  /// Chooses a safe default without reading every load: exactly one unpaid
+  /// load selects that challan; zero or multiple loads require the form to
+  /// show an empty / explicit-choice state. A load-linked form always reads
+  /// and locks its exact load.
   Future<void> _loadSuggestedTarget() async {
     final customerId = _customerId;
     final seq = ++_targetSeq;
@@ -193,17 +195,18 @@ class _PaymentFormPageState extends State<PaymentFormPage>
         limit: 1,
       );
       if (!mounted || seq != _targetSeq) return;
-      final suggested = switch (rows.length) {
-        0 => const PaymentTarget.onAccount(),
-        1 => PaymentTarget.forLoad(rows.single),
-        _ => null,
-      };
+      final suggested = rows.length == 1
+          ? PaymentTarget.forLoad(rows.single)
+          : null;
       setState(() {
         _target = suggested;
         _targetLoading = false;
+        _targetError = rows.isEmpty
+            ? 'No unpaid challans for this customer'
+            : null;
       });
-      if (suggested?.load != null && _amount.text.trim().isEmpty) {
-        _amount.text = _amountText(suggested!.remaining);
+      if (suggested != null && _amount.text.trim().isEmpty) {
+        _amount.text = _amountText(suggested.remaining);
       }
     } catch (error) {
       if (!mounted || seq != _targetSeq) return;
@@ -223,16 +226,13 @@ class _PaymentFormPageState extends State<PaymentFormPage>
       repository: RepositoryScope.read(context),
       customerId: customerId,
       currentLoadId: _target?.loadId ?? '',
-      currentOnAccount: _target?.isOnAccount == true,
     );
     if (picked == null || !mounted) return;
     setState(() {
       _target = picked;
       _targetError = null;
     });
-    if (!picked.isOnAccount) {
-      _amount.text = _amountText(picked.remaining);
-    }
+    _amount.text = _amountText(picked.remaining);
   }
 
   // ── Save ────────────────────────────────────────────────────────────────
@@ -260,9 +260,7 @@ class _PaymentFormPageState extends State<PaymentFormPage>
     if (basic != null) return basic;
     final target = _target;
     final amount = _parseAmount(value ?? '')!;
-    if (target != null &&
-        !target.isOnAccount &&
-        amount > target.remaining + 0.005) {
+    if (target != null && amount > target.remaining + 0.005) {
       return 'Exceeds challan due ${Fmt.moneyExact(target.remaining)}';
     }
     return null;
@@ -280,7 +278,7 @@ class _PaymentFormPageState extends State<PaymentFormPage>
     if (customerId == null) return;
     final target = _target;
     if (target == null) {
-      setState(() => _targetError = 'Choose a challan or On account');
+      setState(() => _targetError = 'Choose an unpaid challan');
       return;
     }
     setState(() => _submitting = true);
@@ -519,8 +517,8 @@ class _PaymentFormPageState extends State<PaymentFormPage>
     );
   }
 
-  /// "Current Due: ₹23,760 · 2 unpaid challans", red while the customer
-  /// owes, green when they are settled or in advance.
+  /// "Current Due: ₹23,760 · 2 unpaid challans". With load-only debt the
+  /// balance cannot become an advance: it is either owing or clear.
   Widget _dueBanner(BuildContext context) {
     final dimensions = context.dimensions;
     final textSize = dimensions.font(12.5);
@@ -545,7 +543,6 @@ class _PaymentFormPageState extends State<PaymentFormPage>
 
     final outstanding = _outstanding;
     final owing = outstanding != null && outstanding > 0.5;
-    final advance = outstanding != null && outstanding < -0.5;
     final background = outstanding == null
         ? context.colors.surfaceLight
         : (owing ? AppColors.errorContainer : AppColors.successContainer);
@@ -554,8 +551,6 @@ class _PaymentFormPageState extends State<PaymentFormPage>
         : (owing ? AppColors.error : AppColors.success);
     final left = outstanding == null
         ? 'Current Due: —'
-        : advance
-        ? 'Advance: ${Fmt.moneyExact(-outstanding)}'
         : 'Current Due: ${Fmt.moneyExact(owing ? outstanding : 0)}';
     final count = _unpaidChallans;
     final right = count == null
@@ -617,7 +612,6 @@ class _PaymentFormPageState extends State<PaymentFormPage>
     final dimensions = context.dimensions;
     final colors = context.colors;
     final target = _target;
-    final load = target?.load;
 
     final String title;
     final String? subtitle;
@@ -625,13 +619,11 @@ class _PaymentFormPageState extends State<PaymentFormPage>
       title = 'Loading unpaid challans…';
       subtitle = null;
     } else if (target == null) {
-      title = 'Choose challan or On account';
+      title = 'Choose an unpaid challan';
       subtitle = _targetError;
-    } else if (target.isOnAccount) {
-      title = 'On account / Advance';
-      subtitle = 'Does not change any load status';
     } else {
-      final number = load!.challanNumber.startsWith('#')
+      final load = target.load;
+      final number = load.challanNumber.startsWith('#')
           ? load.challanNumber
           : '#${load.challanNumber}';
       title = '$number · Due ${Fmt.moneyExact(target.remaining)}';
@@ -697,9 +689,7 @@ class _PaymentFormPageState extends State<PaymentFormPage>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: target?.isOnAccount == true
-                          ? AppColors.warning
-                          : colors.textSecondary,
+                      color: colors.textSecondary,
                       fontSize: dimensions.font(11.5),
                     ),
                   ),

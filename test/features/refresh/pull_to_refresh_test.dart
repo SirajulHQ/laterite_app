@@ -41,20 +41,46 @@ void main() {
         Customer(id: id, name: name, createdAt: DateTime(2026, 1, 1)),
       );
 
+  final paymentLoad = Expando<Map<String, String>>();
+
   Future<void> addPayment(
     QuarryRepository repo,
     String id,
     String customerId, {
     double amount = 100,
-  }) => repo.recordPayment(
-    Payment(
-      id: id,
-      customerId: customerId,
-      amount: amount,
-      method: PaymentMethod.cash,
-      paidAt: DateTime(2026, 4, 1),
-    ),
-  );
+  }) async {
+    final byCustomer = paymentLoad[repo] ??= <String, String>{};
+    var loadId = byCustomer[customerId];
+    if (loadId == null) {
+      final load = await repo.createLoad(
+        customerId: customerId,
+        truckId: 't1',
+        productId: 'p1',
+        driverName: '',
+        driverPhone: '',
+        quantity: 1,
+        unit: 'truckLoad',
+        rate: amount + 150,
+        totalAmount: amount + 150,
+        paymentStatus: PaymentStatus.credit,
+        paymentMethod: PaymentMethod.cash,
+        paidAmount: 0,
+        loadedAt: DateTime(2026, 3, 31),
+      );
+      loadId = load.id;
+      byCustomer[customerId] = loadId;
+    }
+    await repo.recordPayment(
+      Payment(
+        id: id,
+        customerId: customerId,
+        loadId: loadId,
+        amount: amount,
+        method: PaymentMethod.cash,
+        paidAt: DateTime(2026, 4, 1),
+      ),
+    );
+  }
 
   Future<void> addExpense(
     QuarryRepository repo,
