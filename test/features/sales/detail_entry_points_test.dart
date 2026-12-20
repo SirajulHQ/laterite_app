@@ -75,7 +75,8 @@ void main() {
     final (repo, _) = await seededWithServerLoad();
     await pumpScreen(tester, repo, const TruckDetailPage(truckId: 't1'));
 
-    await tester.tap(find.text('Laterite'));
+    // A Recent Trips row is titled by its customer and challan.
+    await tester.tap(find.textContaining('Alpha Traders'));
     await tester.pumpAndSettle();
 
     expectLoadDetailOpen(tester);

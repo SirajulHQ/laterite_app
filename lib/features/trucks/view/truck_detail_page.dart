@@ -5,25 +5,40 @@ import 'package:flutter/material.dart';
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/coalescer.dart';
 import '../../../core/utils/dimensions.dart';
-import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
-import '../../../core/widgets/app_widgets.dart';
 import '../../../core/widgets/paged_list_controller.dart';
+import '../../../core/widgets/slate_app_bar.dart';
 import '../../auth/model/permissions.dart';
+import '../../expenses/model/expense.dart';
+import '../../expenses/view/expense_detail_page.dart';
 import '../../loading/controller/quarry_repository.dart';
 import '../../loading/controller/repository_scope.dart';
 import '../../loading/model/load_entry.dart';
+import '../../reports/model/report_range.dart';
 import '../../sales/view/load_detail_page.dart';
-import '../model/truck_stats.dart';
+import '../model/truck.dart';
+import '../model/truck_labels.dart';
+import '../model/truck_period_stats.dart';
+import '../widgets/truck_widgets.dart';
 import 'truck_form_page.dart';
 
-/// Truck profile, summary stats, and paginated load history.
+/// One truck, styled to the Quarry Manager reference: its profile, this
+/// month's earnings and expenses, its trips and its vehicle expenses.
+///
+/// * The two stat cards come from one `truck_stats_range` read for the current
+///   IST month, the same read the Trucks list uses.
+/// * Recent Trips is the truck's whole load history, newest first, a few rows
+///   at a time ("Show more trips").
+/// * Vehicle Expenses lists this month's expenses linked to the truck.
 class TruckDetailPage extends StatefulWidget {
-  const TruckDetailPage({super.key, required this.truckId});
+  const TruckDetailPage({super.key, required this.truckId, this.clock});
 
   final String truckId;
+
+  /// Source of "now" for the month. Defaults to [DateTime.now].
+  final DateTime Function()? clock;
 
   @override
   State<TruckDetailPage> createState() => _TruckDetailPageState();
@@ -32,48 +47,73 @@ class TruckDetailPage extends StatefulWidget {
 class _TruckDetailPageState extends State<TruckDetailPage> {
   static const _repoChangeWindow = Duration(seconds: 1);
 
-  late PagedListController<LoadEntry> _controller;
-  final _scrollController = ScrollController();
+  /// Rows the two embedded lists load at a time.
+  static const cardPageSize = 5;
+
+  late PagedListController<LoadEntry> _trips;
+  late PagedListController<Expense> _expenses;
   bool _initialised = false;
 
-  TruckStats? _stats;
+  TruckPeriodStats? _stats;
   bool _statsFailed = false;
   int _statsSeq = 0;
+
+  /// True while a pull-to-refresh reloads the repository, so its notification
+  /// does not schedule a second round of reads.
+  bool _refreshing = false;
 
   QuarryRepository? _repository;
   late final Coalescer _backgroundRefresh = Coalescer(
     window: _repoChangeWindow,
     onFire: _runBackgroundRefresh,
   );
-  int _generationAtLastChange = 0;
+
+  ReportRange get _month => ReportRange.preset(
+    ReportPreset.thisMonth,
+    now: (widget.clock ?? DateTime.now)(),
+  );
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_initialised) {
-      _initialised = true;
-      final repo = RepositoryScope.read(context);
-      _controller = PagedListController<LoadEntry>(
-        idOf: (l) => l.id,
-        fetch: ({required int offset, required int limit}) =>
-            repo.fetchLoadsPage(
-              offset: offset,
-              limit: limit,
-              truckId: widget.truckId,
-            ),
-      );
-      _controller.loadFirst();
-      _loadStats();
-      _repository = repo..addListener(_onRepositoryChanged);
-    }
+    if (_initialised) return;
+    _initialised = true;
+    final repo = RepositoryScope.read(context);
+    _trips = PagedListController<LoadEntry>(
+      idOf: (l) => l.id,
+      pageSize: cardPageSize,
+      fetch: ({required int offset, required int limit}) => repo.fetchLoadsPage(
+        offset: offset,
+        limit: limit,
+        truckId: widget.truckId,
+      ),
+    );
+    _expenses = PagedListController<Expense>(
+      idOf: (e) => e.id,
+      pageSize: cardPageSize,
+      fetch: ({required int offset, required int limit}) {
+        final month = _month;
+        return repo.fetchExpensesPage(
+          offset: offset,
+          limit: limit,
+          truckId: widget.truckId,
+          dateFrom: DateTime(month.from.year, month.from.month, month.from.day),
+          dateTo: DateTime(month.to.year, month.to.month, month.to.day),
+        );
+      },
+    );
+    _trips.loadFirst();
+    _expenses.loadFirst();
+    _loadStats();
+    _repository = repo..addListener(_onRepositoryChanged);
   }
 
   @override
   void dispose() {
     _backgroundRefresh.dispose();
     _repository?.removeListener(_onRepositoryChanged);
-    _controller.dispose();
-    _scrollController.dispose();
+    _trips.dispose();
+    _expenses.dispose();
     super.dispose();
   }
 
@@ -81,47 +121,53 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
     final seq = ++_statsSeq;
     final repo = RepositoryScope.read(context);
     try {
-      final all = await repo.fetchTruckStats();
+      final all = await repo.fetchTruckStatsRange(_month);
       if (!mounted || seq != _statsSeq) return null;
       setState(() {
-        _stats = TruckStats.forTruck(all, widget.truckId);
+        _stats = TruckPeriodStats.forTruck(all, widget.truckId);
         _statsFailed = false;
       });
       return null;
     } catch (error) {
       if (!mounted || seq != _statsSeq) return null;
+      // Keep the figures already on screen; only a screen with none says so.
       if (_stats == null) setState(() => _statsFailed = true);
       return error;
     }
   }
 
   void _onRepositoryChanged() {
-    _generationAtLastChange = _controller.generation;
-    _backgroundRefresh.trigger();
+    if (!_refreshing) _backgroundRefresh.trigger();
   }
 
   void _runBackgroundRefresh() {
     if (!mounted) return;
     _loadStats();
-    if (_controller.generation != _generationAtLastChange) return;
-
-    if (_controller.isLoading) {
-      _backgroundRefresh.trigger();
-      return;
+    for (final c in <PagedListController<Object?>>[_trips, _expenses]) {
+      // A first page still loading will show the current data anyway.
+      if (c.isLoadingFirst) continue;
+      if (c.isLoading) {
+        _backgroundRefresh.trigger();
+        continue;
+      }
+      unawaited(c.refresh(keepLoaded: true).catchError((Object _) {}));
     }
-
-    unawaited(_controller.refresh().catchError((Object _) {}));
   }
 
   Future<void> _refresh() async {
+    _backgroundRefresh.cancel();
+    _refreshing = true;
     try {
       await RepositoryScope.read(context).refresh();
-      await _controller.refresh();
+      await _trips.refresh(keepLoaded: true);
+      await _expenses.refresh(keepLoaded: true);
     } catch (error) {
       if (mounted) {
         ToastificationHelper.showError(context, friendlyErrorMessage(error));
       }
       return;
+    } finally {
+      _refreshing = false;
     }
     final statsError = await _loadStats();
     if (statsError != null && mounted) {
@@ -129,293 +175,70 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
     }
   }
 
-  /// A header number: "…" while it is being read, "—" if it could not be.
-  String _statText(String Function(TruckStats stats) format) {
-    final stats = _stats;
-    if (stats != null) return format(stats);
-    return _statsFailed ? '—' : '…';
-  }
-
-  /// The delete confirmation. The number of loads is the server's count; when
-  /// that is not available the sentence drops it rather than claim zero.
-  String _deleteMessage(String number) {
-    final stats = _stats;
-    if (stats == null) {
-      return 'Delete "$number"? Its loads will show no truck until restored. '
-          '$recentlyDeletedNote';
+  Future<void> _edit(Truck truck) async {
+    final result = await Navigator.push<Object?>(
+      context,
+      MaterialPageRoute(builder: (_) => TruckFormPage(truck: truck)),
+    );
+    // The truck was deleted from its form: this page has nothing left to show.
+    if (result == TruckFormPage.deletedResult && mounted) {
+      Navigator.pop(context);
     }
-    if (stats.loadCount > 0) {
-      return 'Delete "$number"? Its ${stats.loadCount} load(s) will show no '
-          'truck until restored. $recentlyDeletedNote';
-    }
-    return 'Delete "$number"? $recentlyDeletedNote';
   }
 
   @override
   Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
     final repo = RepositoryScope.of(context);
     final canWrite = Permissions.of(context).canWrite;
     final truck = repo.truckById(widget.truckId);
     if (truck == null) {
-      return const Scaffold(body: Center(child: Text('Truck not found')));
+      return Scaffold(
+        backgroundColor: colors.background,
+        appBar: const SlateAppBar(title: 'Truck', titleFontSize: 17),
+        body: const Center(child: Text('Truck not found')),
+      );
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Truck'),
+      backgroundColor: colors.background,
+      appBar: SlateAppBar(
+        title: truck.number,
+        titleFontSize: 17,
+        titleSpacing: 0,
+        toolbarHeight: d.touchHeight(56),
         actions: canWrite
             ? [
                 IconButton(
+                  key: const ValueKey('truck-detail-edit'),
                   tooltip: 'Edit',
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => TruckFormPage(truck: truck),
-                    ),
+                  icon: Icon(
+                    Icons.edit_outlined,
+                    size: d.scale(20),
+                    color: Colors.white,
                   ),
+                  onPressed: () => _edit(truck),
                 ),
-                IconButton(
-                  tooltip: 'Delete',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () async {
-                    final ok = await confirmDialog(
-                      context,
-                      title: 'Delete truck?',
-                      message: _deleteMessage(truck.number),
-                    );
-                    if (!ok || !context.mounted) return;
-                    try {
-                      await RepositoryScope.read(
-                        context,
-                      ).deleteTruck(widget.truckId);
-                      if (context.mounted) Navigator.pop(context);
-                    } catch (error) {
-                      if (context.mounted) {
-                        ToastificationHelper.showError(
-                          context,
-                          friendlyErrorMessage(error),
-                        );
-                      }
-                    }
-                  },
-                ),
+                SizedBox(width: d.width(8)),
               ]
             : null,
       ),
       body: ListenableBuilder(
-        listenable: _controller,
-        builder: (context, _) => _buildBody(context, repo),
-      ),
-    );
-  }
-
-  Widget _buildBody(BuildContext context, QuarryRepository repo) {
-    final c = _controller;
-    final colors = context.colors;
-    final truck = repo.truckById(widget.truckId);
-    if (truck == null) return const SizedBox.shrink();
-
-    // Everything above the load rows scrolls with them.
-    final top = <Widget>[
-      SectionCard(
-        child: Row(
-          children: [
-            Container(
-              width: (Dimensions.radius15 * 3.466667),
-              height: (Dimensions.radius15 * 3.466667),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(
-                  (Dimensions.radius15 * 0.933333),
-                ),
-              ),
-              child: const Icon(Icons.local_shipping, color: AppColors.primary),
-            ),
-            SizedBox(width: (Dimensions.width10 * 1.4)),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    truck.number,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: (Dimensions.font16 * 1.0625),
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                  if (truck.driverName.isNotEmpty)
-                    Text(
-                      'Driver: ${truck.driverName}'
-                      '${truck.driverPhone.isNotEmpty ? ' · ${truck.driverPhone}' : ''}',
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: (Dimensions.font16 * 0.8125),
-                      ),
-                    ),
-                  if (truck.truckType.isNotEmpty || truck.capacity > 0)
-                    Text(
-                      [
-                        if (truck.truckType.isNotEmpty) truck.truckType,
-                        if (truck.capacity > 0) '${Fmt.qty(truck.capacity)} t',
-                      ].join(' · '),
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: (Dimensions.font16 * 0.78125),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-      SizedBox(height: (Dimensions.height10 * 1.2)),
-      Row(
-        children: [
-          Expanded(
-            child: _stat(
-              context,
-              'Total loads',
-              _statText((s) => '${s.loadCount}'),
-            ),
-          ),
-          SizedBox(width: (Dimensions.width10 * 1.2)),
-          Expanded(
-            child: _stat(
-              context,
-              'Sales handled',
-              _statText((s) => Fmt.money(s.totalSales)),
-            ),
-          ),
-        ],
-      ),
-      SizedBox(height: (Dimensions.height10 * 1.6)),
-      Text(
-        'Load history',
-        style: TextStyle(
-          fontWeight: FontWeight.w600,
-          fontSize: (Dimensions.font16 * 0.9375),
-          color: colors.textPrimary,
-        ),
-      ),
-      SizedBox(height: (Dimensions.height10 * 0.8)),
-    ];
-
-    // While there are no rows to show, one state widget stands in for them.
-    Widget? state;
-    if (c.isLoadingFirst) {
-      state = Padding(
-        padding: EdgeInsets.symmetric(vertical: (Dimensions.height10 * 4)),
-        child: const Center(child: CircularProgressIndicator()),
-      );
-    } else if (c.items.isEmpty && c.error != null) {
-      state = EmptyState(
-        icon: Icons.error_outline,
-        title: 'Could not load',
-        message: c.error,
-        action: ElevatedButton(onPressed: c.retry, child: const Text('Retry')),
-      );
-    } else if (c.items.isEmpty) {
-      state = SectionCard(
-        child: Text(
-          'No loads recorded for this truck yet.',
-          style: TextStyle(color: colors.textSecondary),
-        ),
-      );
-    }
-
-    final rowCount = state != null ? 1 : c.items.length + 1;
-
-    return RefreshIndicator(
-      onRefresh: _refresh,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (n) {
-          if (n is ScrollEndNotification &&
-              n.metrics.extentAfter < (Dimensions.height10 * 20)) {
-            c.loadMore();
-          }
-          return false;
-        },
-        child: ListView.builder(
-          controller: _scrollController,
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
-          itemCount: top.length + rowCount,
-          itemBuilder: (_, i) {
-            if (i < top.length) return top[i];
-            if (state != null) return state;
-            final j = i - top.length;
-            if (j < c.items.length) return _loadTile(context, repo, c.items[j]);
-            return _BottomRow(controller: c);
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _loadTile(BuildContext context, QuarryRepository repo, LoadEntry l) {
-    final colors = context.colors;
-    final customer = repo.customerById(l.customerId);
-    return Padding(
-      padding: EdgeInsets.only(bottom: (Dimensions.height10 * 0.8)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => LoadDetailPage(loadId: l.id, initial: l),
-          ),
-        ),
-        child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: (Dimensions.width10 * 1.4),
-            vertical: (Dimensions.height10 * 1.2),
-          ),
-          decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.8)),
-            border: Border.all(color: colors.border),
-          ),
-          child: Row(
+        listenable: Listenable.merge([_trips, _expenses]),
+        builder: (context, _) => RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: d.insets(left: 16, top: 16, right: 16, bottom: 32),
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      l.productName,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: colors.textPrimary,
-                        fontSize: (Dimensions.font16 * 0.84375),
-                      ),
-                    ),
-                    Text(
-                      '${customer?.name ?? ''} · ${Fmt.date(l.loadedAt)}',
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: (Dimensions.font16 * 0.75),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    Fmt.money(l.totalAmount),
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                  PaymentStatusChip(status: l.paymentStatus, dense: true),
-                ],
-              ),
+              _summaryCard(context, truck),
+              SizedBox(height: d.height(16)),
+              _statCards(context),
+              SizedBox(height: d.height(16)),
+              _tripsCard(context, repo),
+              SizedBox(height: d.height(16)),
+              _expensesCard(context),
             ],
           ),
         ),
@@ -423,27 +246,219 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
     );
   }
 
-  Widget _stat(BuildContext context, String label, String value) {
+  // ── Summary ─────────────────────────────────────────────────────────────
+
+  Widget _summaryCard(BuildContext context, Truck truck) {
+    final d = context.dimensions;
     final colors = context.colors;
-    return SectionCard(
-      padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
+    final muted = TextStyle(color: AppColors.textMuted, fontSize: d.font(14));
+    final typeLine = TruckLabels.typeAndCapacityLong(truck);
+
+    return FleetCard(
+      key: const ValueKey('truck-detail-summary'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  truck.number,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: d.font(20),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              SizedBox(width: d.width(8)),
+              TruckStatusPill(status: truck.status),
+            ],
+          ),
+          SizedBox(height: d.height(10)),
+          if (typeLine.isNotEmpty) ...[
+            Text(typeLine, style: muted),
+            SizedBox(height: d.height(6)),
+          ],
+          Text(TruckLabels.people(truck, withPhone: true), style: muted),
+        ],
+      ),
+    );
+  }
+
+  // ── Month stats ─────────────────────────────────────────────────────────
+
+  /// "…" while the month is being read, "—" if it could not be.
+  String _money(double Function(TruckPeriodStats s) pick) {
+    final stats = _stats;
+    if (stats == null) return _statsFailed ? '—' : '…';
+    return Fmt.rupees(pick(stats));
+  }
+
+  Widget _statCards(BuildContext context) {
+    final d = context.dimensions;
+    final stats = _stats;
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _StatCard(
+              key: const ValueKey('truck-month-earnings'),
+              label: 'Month Earnings',
+              value: _money((s) => s.earnings),
+              valueColor: (stats?.earnings ?? 0) > 0 ? AppColors.ok : null,
+              detail: TruckLabels.monthTrips(stats, failed: _statsFailed),
+            ),
+          ),
+          SizedBox(width: d.width(12)),
+          Expanded(
+            child: _StatCard(
+              key: const ValueKey('truck-month-expenses'),
+              label: 'Truck Expenses',
+              value: _money((s) => s.expenseTotal),
+              valueColor: (stats?.expenseTotal ?? 0) > 0
+                  ? AppColors.warn
+                  : null,
+              detail: 'Diesel & service',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Recent trips ────────────────────────────────────────────────────────
+
+  Widget _tripsCard(BuildContext context, QuarryRepository repo) {
+    final c = _trips;
+    return _ListCard(
+      key: const ValueKey('truck-recent-trips'),
+      title: 'Recent Trips',
+      controller: c,
+      emptyText: 'No trips recorded for this truck yet.',
+      failedText: 'Could not load trips',
+      moreKey: const ValueKey('truck-trips-more'),
+      moreLabel: 'Show more trips',
+      rows: [
+        for (final l in c.items)
+          _ValueRow(
+            title: [
+              repo.customerById(l.customerId)?.name ?? 'Customer',
+              TruckLabels.challan(l.challanNumber),
+            ].where((p) => p.isNotEmpty).join(' · '),
+            subtitle: [
+              Fmt.quarryDate(l.loadedAt),
+              TruckLabels.quantity(l.quantity, l.unit),
+            ].where((p) => p.isNotEmpty).join(' · '),
+            amount: Fmt.rupees(l.totalAmount),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => LoadDetailPage(loadId: l.id, initial: l),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ── Vehicle expenses ────────────────────────────────────────────────────
+
+  Widget _expensesCard(BuildContext context) {
+    final c = _expenses;
+    return _ListCard(
+      key: const ValueKey('truck-vehicle-expenses'),
+      title: 'Vehicle Expenses',
+      controller: c,
+      emptyText: 'No expenses this month',
+      failedText: 'Could not load expenses',
+      moreKey: const ValueKey('truck-expenses-more'),
+      moreLabel: 'Show more expenses',
+      rows: [
+        for (final e in c.items)
+          _ValueRow(
+            title: e.title.trim().isNotEmpty
+                ? e.title.trim()
+                : e.category.label,
+            subtitle: [
+              Fmt.quarryDate(e.spentAt),
+              e.notes.trim().split('\n').first.trim(),
+            ].where((p) => p.isNotEmpty).join(' · '),
+            amount: '- ${Fmt.rupees(e.amount)}',
+            amountColor: AppColors.warn,
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ExpenseDetailPage(expenseId: e.id, initial: e),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// A Month Earnings / Truck Expenses card.
+class _StatCard extends StatelessWidget {
+  const _StatCard({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.detail,
+    this.valueColor,
+  });
+
+  final String label;
+  final String value;
+  final String detail;
+
+  /// Green earnings or red expenses; plain text for ₹ 0 and placeholders.
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    return FleetCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: colors.textSecondary,
-              fontSize: (Dimensions.font16 * 0.78125),
+              color: colors.textPrimary,
+              fontSize: d.font(13),
+              fontWeight: FontWeight.w600,
             ),
           ),
-          SizedBox(height: (Dimensions.height10 * 0.4)),
+          SizedBox(height: d.height(4)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: TextStyle(
+                color: valueColor ?? colors.textPrimary,
+                fontSize: d.font(22),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          SizedBox(height: d.height(2)),
           Text(
-            value,
+            detail,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: (Dimensions.font16 * 1.125),
-              color: colors.textPrimary,
+              color: colors.textSecondary,
+              fontSize: d.font(13),
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],
@@ -452,61 +467,195 @@ class _TruckDetailPageState extends State<TruckDetailPage> {
   }
 }
 
-// ── Bottom row ───────────────────────────────────────────────────────────────
+/// A titled card listing [rows] from [controller], with its own loading,
+/// empty, failure and "show more" states.
+class _ListCard extends StatelessWidget {
+  const _ListCard({
+    super.key,
+    required this.title,
+    required this.controller,
+    required this.rows,
+    required this.emptyText,
+    required this.failedText,
+    required this.moreKey,
+    required this.moreLabel,
+  });
 
-class _BottomRow extends StatelessWidget {
-  const _BottomRow({required this.controller});
-
-  final PagedListController<LoadEntry> controller;
+  final String title;
+  final PagedListController<Object?> controller;
+  final List<Widget> rows;
+  final String emptyText;
+  final String failedText;
+  final Key moreKey;
+  final String moreLabel;
 
   @override
   Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
     final c = controller;
-    if (c.isLoading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
-        child: Center(
-          child: SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
+    final muted = TextStyle(color: AppColors.textMuted, fontSize: d.font(14));
+
+    final List<Widget> body;
+    if (c.isLoadingFirst) {
+      body = [
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: d.height(16)),
+          child: const Center(
+            child: SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
           ),
         ),
-      );
-    }
-    if (c.error != null && !c.isLoadingFirst) {
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: (Dimensions.height10)),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              'Could not load more',
-              style: TextStyle(
-                color: context.colors.textSecondary,
-                fontSize: (Dimensions.font16 * 0.8125),
+      ];
+    } else if (c.items.isEmpty && c.error != null) {
+      body = [_retryRow(context, failedText, muted)];
+    } else if (c.items.isEmpty) {
+      body = [
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: d.height(10)),
+          child: Text(emptyText, style: muted),
+        ),
+      ];
+    } else {
+      body = [
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const FleetDivider(),
+          rows[i],
+        ],
+        if (c.isLoading)
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: d.height(10)),
+            child: const Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
             ),
-            SizedBox(width: (Dimensions.width10)),
-            TextButton(onPressed: c.retry, child: const Text('Retry')),
-          ],
-        ),
-      );
-    }
-    if (!c.hasMore) {
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: (Dimensions.height10)),
-        child: Center(
-          child: Text(
-            '— end of list —',
-            style: TextStyle(
-              color: context.colors.textTertiary,
-              fontSize: (Dimensions.font16 * 0.75),
+          )
+        else if (c.error != null)
+          _retryRow(context, 'Could not load more', muted)
+        else if (c.hasMore)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: moreKey,
+              onPressed: c.loadMore,
+              style: TextButton.styleFrom(
+                foregroundColor: colors.textPrimary,
+                padding: EdgeInsets.zero,
+                textStyle: TextStyle(
+                  fontSize: d.font(14),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: Text(moreLabel),
             ),
           ),
-        ),
-      );
+      ];
     }
-    return const SizedBox.shrink();
+
+    return FleetCard(
+      padding: d.insets(left: 16, top: 16, right: 16, bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: d.font(18),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          SizedBox(height: d.height(2)),
+          ...body,
+        ],
+      ),
+    );
+  }
+
+  Widget _retryRow(BuildContext context, String text, TextStyle style) {
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: context.dimensions.height(4)),
+      child: Row(
+        children: [
+          Expanded(child: Text(text, style: style)),
+          TextButton(onPressed: controller.retry, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
+}
+
+/// A row with a bold title, a grey subtitle and a bold amount on the right.
+class _ValueRow extends StatelessWidget {
+  const _ValueRow({
+    required this.title,
+    required this.subtitle,
+    required this.amount,
+    required this.onTap,
+    this.amountColor,
+  });
+
+  final String title;
+  final String subtitle;
+  final String amount;
+  final VoidCallback onTap;
+  final Color? amountColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: d.height(8)),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: d.font(15),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  SizedBox(height: d.height(1)),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: d.font(14),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(width: d.width(12)),
+            Text(
+              amount,
+              style: TextStyle(
+                color: amountColor ?? colors.textPrimary,
+                fontSize: d.font(16),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

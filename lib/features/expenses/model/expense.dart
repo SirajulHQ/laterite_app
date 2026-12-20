@@ -98,6 +98,10 @@ class Expense {
   /// Salary category only: the labour this salary expense was paid to.
   final String labourId;
 
+  /// Optional truck this expense was spent on (migration 0047). Empty when the
+  /// expense is not linked to a truck.
+  final String truckId;
+
   /// Salary category only: overtime hours worked, costed at the labour's OT
   /// rate. The resolved [amount] already includes this OT pay.
   final double otHours;
@@ -121,6 +125,7 @@ class Expense {
     required this.spentAt,
     required this.createdAt,
     this.labourId = '',
+    this.truckId = '',
     this.otHours = 0,
     this.quantity,
     this.rate,
@@ -162,6 +167,7 @@ class Expense {
     String? billImagePath,
     DateTime? spentAt,
     String? labourId,
+    String? truckId,
     double? otHours,
     Object? quantity = _keep,
     Object? rate = _keep,
@@ -178,6 +184,7 @@ class Expense {
       spentAt: spentAt ?? this.spentAt,
       createdAt: createdAt,
       labourId: labourId ?? this.labourId,
+      truckId: truckId ?? this.truckId,
       otHours: otHours ?? this.otHours,
       quantity: identical(quantity, _keep)
           ? this.quantity
@@ -198,6 +205,7 @@ class Expense {
     'spentAt': spentAt.toIso8601String(),
     'createdAt': createdAt.toIso8601String(),
     'labourId': labourId,
+    'truckId': truckId,
     'otHours': otHours,
     'quantity': quantity,
     'rate': rate,
@@ -217,6 +225,7 @@ class Expense {
     createdAt:
         DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
     labourId: json['labourId'] as String? ?? '',
+    truckId: json['truckId'] as String? ?? '',
     otHours: (json['otHours'] as num?)?.toDouble() ?? 0,
     quantity: (json['quantity'] as num?)?.toDouble(),
     rate: (json['rate'] as num?)?.toDouble(),

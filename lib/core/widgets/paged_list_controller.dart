@@ -9,10 +9,18 @@ typedef PagedFetch<T> =
 
 /// State controller for a paginated list screen.
 class PagedListController<T> extends ChangeNotifier {
-  PagedListController({required this.fetch, required this.idOf});
+  PagedListController({
+    required this.fetch,
+    required this.idOf,
+    this.pageSize = kPageSize,
+  }) : assert(pageSize > 0);
 
   final PagedFetch<T> fetch;
   final String Function(T) idOf;
+
+  /// Rows per page. Full-screen lists use [kPageSize]; a short list embedded
+  /// in a card can ask for fewer.
+  final int pageSize;
 
   final List<T> _items = [];
   final Set<String> _ids = {};
@@ -70,17 +78,25 @@ class PagedListController<T> extends ChangeNotifier {
   Future<void> reload() => loadFirst();
 
   /// Fetches page 0 without clearing existing items; rethrows on failure.
-  Future<void> refresh() async {
+  ///
+  /// With [keepLoaded] the read covers every row already shown (at least one
+  /// page), so a short list the user expanded with "Show more" keeps its
+  /// length. Full-screen lists leave it off: re-reading hundreds of scrolled
+  /// rows in one request is what paging avoids.
+  Future<void> refresh({bool keepLoaded = false}) async {
     if (_isLoadingFirst) return;
     final gen = ++_generation;
     _isLoading = true;
     _isRefreshing = true;
+    final limit = keepLoaded && _items.length > pageSize
+        ? _items.length
+        : pageSize;
     try {
-      final raw = await fetch(offset: 0, limit: kPageSize);
+      final raw = await fetch(offset: 0, limit: limit);
       if (_disposed || gen != _generation) return;
 
-      final hasMore = raw.length > kPageSize;
-      final page = hasMore ? raw.sublist(0, kPageSize) : raw;
+      final hasMore = raw.length > limit;
+      final page = hasMore ? raw.sublist(0, limit) : raw;
       _items.clear();
       _ids.clear();
       var added = 0;
@@ -121,11 +137,11 @@ class PagedListController<T> extends ChangeNotifier {
 
   Future<void> _fetchPage(int gen) async {
     try {
-      final raw = await fetch(offset: _offset, limit: kPageSize);
+      final raw = await fetch(offset: _offset, limit: pageSize);
       if (_disposed || gen != _generation) return;
 
-      final hasMore = raw.length > kPageSize;
-      final page = hasMore ? raw.sublist(0, kPageSize) : raw;
+      final hasMore = raw.length > pageSize;
+      final page = hasMore ? raw.sublist(0, pageSize) : raw;
 
       var added = 0;
       for (final item in page) {

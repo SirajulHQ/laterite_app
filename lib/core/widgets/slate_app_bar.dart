@@ -18,6 +18,7 @@ class SlateAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.onTitleTap,
     this.toolbarHeight = 56,
     this.titleSpacing = 4,
+    this.titleFontSize = 18,
   });
 
   final String title;
@@ -30,6 +31,9 @@ class SlateAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback? onTitleTap;
   final double toolbarHeight;
   final double titleSpacing;
+
+  /// Reference title size before responsive scaling. Most screens use 18.
+  final double titleFontSize;
 
   @override
   Size get preferredSize => Size.fromHeight(toolbarHeight);
@@ -44,7 +48,7 @@ class SlateAppBar extends StatelessWidget implements PreferredSizeWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: Colors.white,
-              fontSize: dimensions.font(18),
+              fontSize: dimensions.font(titleFontSize),
               fontWeight: FontWeight.w700,
             ),
           )
@@ -58,7 +62,7 @@ class SlateAppBar extends StatelessWidget implements PreferredSizeWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: dimensions.font(18),
+                  fontSize: dimensions.font(titleFontSize),
                   fontWeight: FontWeight.w700,
                 ),
               ),

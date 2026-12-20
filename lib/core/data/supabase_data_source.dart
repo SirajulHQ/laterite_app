@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../features/reports/model/daily_report.dart';
 import '../../features/reports/model/product_report.dart';
 import '../../features/reports/model/report_range.dart';
+import '../../features/trucks/model/truck_period_stats.dart';
 import '../../features/trucks/model/truck_stats.dart';
 import '../utils/error_helper.dart';
 import 'quarry_data_source.dart';
@@ -707,11 +708,15 @@ class SupabaseDataSource implements QuarryDataSource {
     DateTime? dateFrom,
     DateTime? dateTo,
     String? searchQuery,
+    String? truckId,
   }) async {
     var builder = _client.from('expenses').select();
 
     if (category != null) {
       builder = builder.eq('category', category);
+    }
+    if (truckId != null) {
+      builder = builder.eq('truck_id', truckId);
     }
     final from = SupabaseRowMapper.dayStartUtcIso(dateFrom);
     final toExclusive = SupabaseRowMapper.dayEndExclusiveUtcIso(dateTo);
@@ -819,6 +824,25 @@ class SupabaseDataSource implements QuarryDataSource {
           ),
         )
         .toList();
+  }
+
+  @override
+  Future<List<TruckPeriodStats>> readTruckStatsRange(ReportRange range) async {
+    try {
+      final result = await _client.rpc(
+        'truck_stats_range',
+        params: range.toRpcArgs(),
+      );
+      return (result as List)
+          .map(
+            (row) =>
+                TruckPeriodStats.fromRow(Map<String, dynamic>.from(row as Map)),
+          )
+          .toList();
+    } on PostgrestException catch (e) {
+      // A bad range comes back as 22023 with the server's own message.
+      _throwRpcError(e);
+    }
   }
 
   @override

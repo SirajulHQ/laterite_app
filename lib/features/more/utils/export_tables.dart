@@ -80,6 +80,7 @@ const List<String> kExpensesCsvHeaders = [
   'ot_hours',
   'quantity',
   'rate',
+  'truck_id',
 ];
 
 List<Object?> expenseCsvCells(Expense e) => [
@@ -95,6 +96,7 @@ List<Object?> expenseCsvCells(Expense e) => [
   e.otHours,
   e.quantity ?? '',
   e.rate ?? '',
+  e.truckId,
 ];
 
 /// One CSV file the export writes.

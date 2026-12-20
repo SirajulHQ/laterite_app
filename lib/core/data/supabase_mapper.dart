@@ -144,6 +144,7 @@ class SupabaseRowMapper {
     'driverPhone': _nullToEmpty(row['driver_phone']),
     'truckType': _nullToEmpty(row['truck_type']),
     'capacity': row['capacity'],
+    'status': row['status'],
     'createdAt': _localIso(row['created_at']),
   };
 
@@ -159,6 +160,7 @@ class SupabaseRowMapper {
     'driver_phone': json['driverPhone'],
     'truck_type': json['truckType'],
     'capacity': json['capacity'],
+    'status': json['status'] ?? 'active',
   };
 
   // ── labour (real columns only — payments are a separate table) ─────────
@@ -355,6 +357,7 @@ class SupabaseRowMapper {
     'spentAt': _localIso(row['spent_at']),
     'createdAt': _localIso(row['created_at']),
     'labourId': _nullToEmpty(row['labour_id']),
+    'truckId': _nullToEmpty(row['truck_id']),
     'otHours': row['ot_hours'],
     'quantity': row['quantity'],
     'rate': row['rate'],
@@ -375,6 +378,7 @@ class SupabaseRowMapper {
     'bill_image_path': json['billImagePath'],
     'spent_at': _utcIso(json['spentAt']),
     'labour_id': _emptyToNull(json['labourId']),
+    'truck_id': _emptyToNull(json['truckId']),
     'ot_hours': json['otHours'],
     'quantity': json['quantity'],
     'rate': json['rate'],

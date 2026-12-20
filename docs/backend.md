@@ -144,6 +144,9 @@ regardless of the confirmation setting.
 | `0043_customer_credit_limit_and_notes.sql` | optional non-negative `customers.credit_limit` (null = no limit, not enforced) and `customers.notes`, both client-updatable         |
 | `0044_product_category.sql`                | checked `products.category`; DB-nullable for old clients/rows, while the redesigned form requires a category on save                |
 | `0045_product_report_quantity_unit.sql`    | product reports return the frozen unit actually sold, or `mixed`, so unlike quantities are never given one false unit label         |
+| `0046_truck_status.sql`                    | `trucks.status` (`active` default, or `service`): NOT NULL with a constant default so existing trucks read Active; client-updatable |
+| `0047_expense_truck_link.sql`              | optional `expenses.truck_id`, a same-quarry composite FK and a partial per-truck index; client-updatable                            |
+| `0048_truck_stats_range.sql`               | `truck_stats_range()`: per-truck trips, earnings, quantity (frozen unit or `mixed`) and linked expenses over an IST range           |
 
 ### Edge Functions
 
@@ -226,7 +229,7 @@ app cannot read, edit, or burn numbers directly.
 | ----------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `products`        | `Product`       | `name`, `unit`, `default_rate`, `active`, optional `category` (0044)                                                                                                                                                                                                 |
 | `customers`       | `Customer`      | `name`, `phone`, `address`, `company`, `gst_number`, `opening_balance`, optional `credit_limit`, `notes` (0043)                                                                                                                                                      |
-| `trucks`          | `Truck`         | `number`, `owner_name`, `driver_name`, `driver_phone`, `truck_type`, `capacity`                                                                                                                                                                                      |
+| `trucks`          | `Truck`         | `number`, `owner_name`, `driver_name`, `driver_phone`, `truck_type`, `capacity`, `status` (0046)                                                                                                                                                                     |
 | `labour`          | `Labour`        | `name`, `phone`, `salary`, `ot_hours`, `ot_rate`                                                                                                                                                                                                                     |
 | `salary_payments` | `SalaryPayment` | `labour_id`, `amount`, `paid_at`, `note`                                                                                                                                                                                                                             |
 | `loads`           | `LoadEntry`     | `customer_id`, `truck_id`, `product_id`, `driver_name`, `driver_phone`, `quantity`, `unit`, `rate`, `total_amount`, payment snapshot, `notes`, `loaded_at`, `challan_number`, frozen `product_name`, ordered `labour_ids` / `labour_names`, frozen `dispatcher_name` |
@@ -555,10 +558,10 @@ for the row back (`Prefer: return=representation`, no single-object `Accept`).
 Expense inserts are plain inserts with `quarry_id`. All of it runs as the user,
 so RLS and the column grants from `0006`/`0018` apply.
 
-| Table      | App writes                            | Columns an UPDATE may set (grant)                                                                                    | Never settable by the app                                                                                                           |
-| ---------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `loads`    | `create_load`; update by id           | `customer_id, truck_id, driver_name, driver_phone, quantity, total_amount, notes, loaded_at` (0031)                  | identity, product/price/unit, payment snapshot, `labour_ids`, `labour_names`, `dispatcher_name`, and soft-delete fields (0031/0039) |
-| `expenses` | insert with `quarry_id`; update by id | `category, title, amount, hours, hourly_rate, notes, bill_image_path, spent_at, labour_id, ot_hours, quantity, rate` | `id`, `quarry_id`, `created_at`, `deleted_at`, `deleted_by`                                                                         |
+| Table      | App writes                            | Columns an UPDATE may set (grant)                                                                                                                                         | Never settable by the app                                                                                                           |
+| ---------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `loads`    | `create_load`; update by id           | `customer_id, truck_id, driver_name, driver_phone, quantity, total_amount, notes, loaded_at` (0031)                                                                       | identity, product/price/unit, payment snapshot, `labour_ids`, `labour_names`, `dispatcher_name`, and soft-delete fields (0031/0039) |
+| `expenses` | insert with `quarry_id`; update by id | `category, title, amount, hours, hourly_rate, notes, bill_image_path, spent_at, labour_id, ot_hours, quantity, rate, truck_id` (`truck_id`: 0047, same-quarry truck only) | `id`, `quarry_id`, `created_at`, `deleted_at`, `deleted_by`                                                                         |
 
 How the app reads the answers:
 

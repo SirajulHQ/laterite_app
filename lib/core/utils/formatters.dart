@@ -94,6 +94,23 @@ class Fmt {
     return paise == 0 ? money(value) : moneyPaise(value);
   }
 
+  static final NumberFormat _groupedWhole = NumberFormat('#,##,##0', 'en_IN');
+  static final NumberFormat _groupedPaise = NumberFormat(
+    '#,##,##0.00',
+    'en_IN',
+  );
+
+  /// ₹ 2,14,500 — Indian grouping with a space after the symbol, paise only
+  /// when present (₹ 912.50). A negative value reads "-₹ 3,200".
+  static String rupees(num value) {
+    final magnitude = value.abs();
+    final paise = (magnitude * 100).round() % 100;
+    final digits = paise == 0
+        ? _groupedWhole.format(magnitude.round())
+        : _groupedPaise.format(magnitude);
+    return '${value < 0 ? '-' : ''}₹ $digits';
+  }
+
   /// ₹1.9L — compact for tight KPI cards.
   static String moneyCompact(num value) => _compact.format(value);
 

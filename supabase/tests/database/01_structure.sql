@@ -23,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(81);
+select plan(92);
 
 
 -- ── RLS is on, everywhere ───────────────────────────────────────────────────
@@ -172,7 +172,10 @@ select set_eq(
     'soft_delete_payment',
     'soft_delete_product',
     'soft_delete_salary_payment',
-    'soft_delete_truck'
+    'soft_delete_truck',
+    -- 0048: per-truck trips, earnings and linked expenses over a range.
+    -- Deliberately listed here so adding it was a decision, not an oversight.
+    'truck_stats_range'
   ],
   'every function in public is on the known allow-list'
 );
@@ -501,6 +504,93 @@ select is(
 );
 
 
+-- ── Truck status (0046) ─────────────────────────────────────────────────────
+select is(
+  (select is_nullable || ' ' || column_default from information_schema.columns
+   where table_schema = 'public' and table_name = 'trucks'
+     and column_name = 'status'),
+  'NO ''active''::text',
+  'trucks.status is NOT NULL with default active, so existing trucks are Active'
+);
+
+select is(
+  (select pg_get_constraintdef(oid) from pg_constraint
+   where conname = 'trucks_status_ck' and contype = 'c'),
+  'CHECK ((status = ANY (ARRAY[''active''::text, ''service''::text])))',
+  'trucks accept only the two TruckStatus names'
+);
+
+select is(
+  (select count(*)::int from information_schema.column_privileges
+   where table_schema = 'public' and table_name = 'trucks'
+     and grantee = 'authenticated' and privilege_type = 'UPDATE'
+     and column_name = 'status'),
+  1,
+  'authenticated can update trucks.status'
+);
+
+
+-- ── Expense truck link (0047) ───────────────────────────────────────────────
+select is(
+  (select is_nullable from information_schema.columns
+   where table_schema = 'public' and table_name = 'expenses'
+     and column_name = 'truck_id'),
+  'YES',
+  'expenses.truck_id is nullable, so existing expenses need no truck'
+);
+
+select is(
+  (select pg_get_constraintdef(oid) from pg_constraint
+   where conname = 'expenses_truck_fk' and contype = 'f'),
+  'FOREIGN KEY (quarry_id, truck_id) REFERENCES trucks(quarry_id, id) ON DELETE RESTRICT',
+  'an expense can only name a truck of its own quarry'
+);
+
+select is(
+  (select count(*)::int from information_schema.column_privileges
+   where table_schema = 'public' and table_name = 'expenses'
+     and grantee = 'authenticated' and privilege_type = 'UPDATE'
+     and column_name = 'truck_id'),
+  1,
+  'authenticated can update expenses.truck_id'
+);
+
+
+-- ── truck_stats_range() (0048) ──────────────────────────────────────────────
+select is(
+  (select count(*)::int from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'truck_stats_range'
+     and not p.prosecdef and p.provolatile = 's'
+     and 'search_path=""' = any(p.proconfig)),
+  1,
+  'truck_stats_range() is STABLE, SECURITY INVOKER, with an empty search_path'
+);
+
+select is(
+  (select pg_get_function_result(p.oid) from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'truck_stats_range'),
+  'TABLE(truck_id uuid, trip_count bigint, earnings numeric, quantity numeric, quantity_unit text, expense_total numeric)',
+  'truck_stats_range() returns exactly the six columns the app reads'
+);
+
+select is(
+  (select count(*)::int from information_schema.routine_privileges
+   where routine_schema = 'public' and routine_name = 'truck_stats_range'
+     and grantee = 'anon'),
+  0,
+  'anon cannot call truck_stats_range()'
+);
+
+select throws_ok(
+  $$select * from public.truck_stats_range('2026-03-01', '2026-04-01')$$,
+  '22023',
+  'A report can cover at most 31 days',
+  'truck_stats_range() refuses more than 31 days'
+);
+
+
 -- ── Audit trigger on all eight domain tables ────────────────────────────────
 select is(
   (select count(*)::int from pg_trigger t
@@ -719,14 +809,25 @@ select is(
 );
 
 -- The paging order is (spent_at desc, id desc); without the id tiebreaker in
--- the index two rows sharing a spent_at could swap between pages.
+-- the index two rows sharing a spent_at could swap between pages. Pinned by
+-- name and definition, like the payments indexes, because 0047 adds a second
+-- (per-truck) index that also ends in spent_at desc, id desc.
 select is(
-  (select count(*)::int from pg_indexes
+  (select indexdef from pg_indexes
    where schemaname = 'public'
      and tablename = 'expenses'
-     and indexdef like '%spent_at DESC%id DESC%'),
-  1,
+     and indexname = 'idx_expenses_spent_at_id'),
+  'CREATE INDEX idx_expenses_spent_at_id ON public.expenses USING btree (quarry_id, spent_at DESC, id DESC) WHERE (deleted_at IS NULL)',
   'expenses is indexed on (quarry_id, spent_at desc, id desc) for stable paging'
+);
+
+select is(
+  (select indexdef from pg_indexes
+   where schemaname = 'public'
+     and tablename = 'expenses'
+     and indexname = 'expenses_truck_spent_idx'),
+  'CREATE INDEX expenses_truck_spent_idx ON public.expenses USING btree (quarry_id, truck_id, spent_at DESC, id DESC) WHERE ((deleted_at IS NULL) AND (truck_id IS NOT NULL))',
+  'a truck''s live linked expenses page in the same stable order (0047)'
 );
 
 -- Same catalog-level check as for payments: pg_indexes renders the opclass

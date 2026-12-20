@@ -9,39 +9,21 @@ import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/labour/model/labour.dart';
 import 'package:laterite_app/features/labour/view/labour_page.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/trucks/view/trucks_page.dart';
 
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
-import '../../helpers/load_seed.dart';
 
-/// Step 5 as a whole: the master lists that share one search-and-chips bar
-/// (Trucks, Labour) use one "no matches" state, filter only what is already on
-/// the phone, and behave the same way around Clear and pull-to-refresh. Each
-/// screen's own rules are tested next to it; this file checks that they stay
-/// alike.
+/// Step 5 as a whole: the master list that still shares the search-and-chips
+/// bar (Labour) uses the shared "no matches" state, filters only what is
+/// already on the phone, and behaves the same way around Clear and
+/// pull-to-refresh. The screen's own rules are tested next to it.
 ///
-/// The Customers and Products screens were redesigned to the Quarry Manager
-/// reference with their own search pill, so they no longer use the shared bar
-/// and are covered by customers_page_filters_test.dart and
-/// products_page_test.dart.
+/// The Customers, Products and Trucks screens were redesigned to the Quarry
+/// Manager reference with their own search pill, so they no longer use the
+/// shared bar and are covered by customers_page_filters_test.dart,
+/// products_page_test.dart and trucks_page_filters_test.dart.
 void main() {
   final specs = <_Spec>[
-    _Spec(
-      title: 'Trucks',
-      page: () => const TrucksPage(),
-      seed: (repo) async {
-        await seedMasters(repo);
-        await seedTruckLoads(repo, truckId: 't1', count: 2);
-      },
-      chip: 'With loads',
-      query: 'kl01',
-      keep: 'KL-01-AA-1111',
-      drop: 'KL-02-BB-2222',
-      noMatch: "No trucks match 'zzz'",
-      add: 'Add Truck',
-      emptyTitle: 'No trucks yet',
-    ),
     _Spec(
       title: 'Labour',
       page: () => const LabourPage(),

@@ -207,6 +207,7 @@ String _trucksCsv(QuarryRepository repo) => toCsv(
     'driver_phone',
     'truck_type',
     'capacity',
+    'status',
     'created_at',
   ],
   [
@@ -219,6 +220,7 @@ String _trucksCsv(QuarryRepository repo) => toCsv(
         t.driverPhone,
         t.truckType,
         t.capacity,
+        t.status.name,
         t.createdAt.toIso8601String(),
       ],
   ],

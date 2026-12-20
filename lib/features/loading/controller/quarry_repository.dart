@@ -18,6 +18,7 @@ import '../../reports/model/daily_report.dart';
 import '../../reports/model/product_report.dart';
 import '../../reports/model/report_range.dart';
 import '../../trucks/model/truck.dart';
+import '../../trucks/model/truck_period_stats.dart';
 import '../../trucks/model/truck_stats.dart';
 
 /// Central state repository for quarry operations and data source calls.
@@ -767,6 +768,7 @@ class QuarryRepository extends ChangeNotifier {
     DateTime? dateFrom,
     DateTime? dateTo,
     String? searchQuery,
+    String? truckId,
   }) async {
     final rows = await _dataSource.readExpensesPage(
       offset: offset,
@@ -775,6 +777,7 @@ class QuarryRepository extends ChangeNotifier {
       dateFrom: dateFrom,
       dateTo: dateTo,
       searchQuery: searchQuery,
+      truckId: truckId,
     );
     return rows.map((r) => Expense.fromJson(r)).toList();
   }
@@ -814,6 +817,15 @@ class QuarryRepository extends ChangeNotifier {
       _dataSource.readCustomerBalance(customerId);
 
   Future<List<TruckStats>> fetchTruckStats() => _dataSource.readTruckStats();
+
+  /// Per-truck trips, earnings and linked expenses over [range]. The Trucks
+  /// list and the truck detail both pass the current IST month, so the trip
+  /// counts they show agree.
+  Future<List<TruckPeriodStats>> fetchTruckStatsRange(ReportRange range) {
+    final message = range.validate();
+    if (message != null) return Future.error(StateError(message));
+    return _dataSource.readTruckStatsRange(range);
+  }
 
   Future<LoadEntry?> fetchLoad(String id) async {
     final row = await _dataSource.fetchLoad(id);

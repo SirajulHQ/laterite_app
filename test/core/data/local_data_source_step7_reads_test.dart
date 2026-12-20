@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laterite_app/core/data/local_data_source.dart';
 import 'package:laterite_app/core/data/local_store.dart';
 import 'package:laterite_app/core/data/quarry_data_source.dart';
+import 'package:laterite_app/features/reports/model/report_range.dart';
+import 'package:laterite_app/features/trucks/model/truck_period_stats.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -247,6 +249,83 @@ void main() {
 
     test('no loads at all is an empty list', () async {
       expect(await ds.readTruckStats(), isEmpty);
+    });
+  });
+
+  // ── truck_stats_range (0048) and the truck expenses filter (0047) ───────
+
+  group('readTruckStatsRange', () {
+    final april = ReportRange.custom(
+      DateTime(2026, 4, 1),
+      DateTime(2026, 4, 30),
+    );
+
+    test('per truck: trips, earnings, quantity, unit and linked expenses in '
+        'the IST range only', () async {
+      await ds.writeLoads([
+        load('a', truckId: 't1', total: 100, quantity: 2, unit: 'tonnes'),
+        load('b', truckId: 't1', total: 250.5, quantity: 3.5, unit: 'tonnes'),
+        load('c', truckId: 't2', total: 900, unit: 'truckLoad'),
+        load('d', truckId: 't2', total: 50, unit: 'tonnes'),
+        // 23:59 on 31 March in IST, outside April.
+        load('e', truckId: 't1', total: 7777, at: '2026-03-31T23:59:00+05:30'),
+      ]);
+      await ds.writeExpenses([
+        {...expense('x1'), 'truckId': 't1', 'amount': 400},
+        {...expense('x2'), 'truckId': 't3', 'amount': 60},
+        {...expense('x3'), 'truckId': '', 'amount': 999},
+        {
+          ...expense('x4', at: '2026-05-01T00:00:00'),
+          'truckId': 't1',
+          'amount': 888,
+        },
+      ]);
+
+      final stats = await ds.readTruckStatsRange(april);
+
+      expect(stats.map((s) => s.truckId), ['t1', 't2', 't3']);
+      final t1 = TruckPeriodStats.forTruck(stats, 't1');
+      expect(t1.tripCount, 2);
+      expect(t1.earnings, 350.5);
+      expect(t1.quantity, 5.5);
+      expect(t1.quantityUnit, 'tonnes');
+      expect(t1.expenseTotal, 400);
+      final t2 = TruckPeriodStats.forTruck(stats, 't2');
+      expect(t2.quantityUnit, 'mixed');
+      expect(t2.expenseTotal, 0);
+      final t3 = TruckPeriodStats.forTruck(stats, 't3');
+      expect(t3.tripCount, 0, reason: 'expenses only');
+      expect(t3.quantityUnit, isNull);
+      expect(t3.expenseTotal, 60);
+    });
+
+    test('a range over 31 days is refused, as on the server', () async {
+      await expectLater(
+        ds.readTruckStatsRange(
+          ReportRange.custom(DateTime(2026, 3, 1), DateTime(2026, 4, 30)),
+        ),
+        throwsA(isA<StateError>()),
+      );
+    });
+
+    test('readExpensesPage narrows to one truck', () async {
+      await ds.writeExpenses([
+        {...expense('x1'), 'truckId': 't1'},
+        {...expense('x2'), 'truckId': 't2'},
+        expense('x3'),
+      ]);
+
+      final rows = await ds.readExpensesPage(
+        offset: 0,
+        limit: 10,
+        truckId: 't1',
+      );
+      expect(rows.map((r) => r['id']), ['x1']);
+      expect(
+        await ds.readExpensesPage(offset: 0, limit: 10),
+        hasLength(3),
+        reason: 'no truck filter is every expense',
+      );
     });
   });
 

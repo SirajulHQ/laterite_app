@@ -311,18 +311,19 @@ void main() {
       final (repo, ds) = await buildFlakyRepository();
       await repo.saveTruck(truck());
       await pumpScreen(tester, repo, const TruckDetailPage(truckId: 't1'));
-      expect(find.text('KL-01-AA-1111'), findsOneWidget);
+      // The plate is both the header title and the summary heading.
+      expect(find.text('KL-01-AA-1111'), findsNWidgets(2));
 
       ds.failMasterReads = true;
       await pull(tester);
       expect(find.text('simulated reload outage'), findsOneWidget);
-      expect(find.text('KL-01-AA-1111'), findsOneWidget);
+      expect(find.text('KL-01-AA-1111'), findsNWidgets(2));
       await flushToast(tester);
 
       ds.failMasterReads = false;
       await ds.writeTrucks([truck('KL-99-ZZ-9999').toJson()]);
       await pull(tester);
-      expect(find.text('KL-99-ZZ-9999'), findsOneWidget);
+      expect(find.text('KL-99-ZZ-9999'), findsNWidgets(2));
       expect(find.text('KL-01-AA-1111'), findsNothing);
     });
 

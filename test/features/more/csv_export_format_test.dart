@@ -84,7 +84,7 @@ void main() {
       expect(
         out['expenses']!.split('\n').first,
         'id,category,title,amount,hours,hourly_rate,notes,spent_at,labour_id,'
-        'ot_hours,quantity,rate',
+        'ot_hours,quantity,rate,truck_id',
       );
     });
 
@@ -111,7 +111,7 @@ void main() {
         out['expenses'],
         contains(
           'exp-3,salary,Ramesh Kumar,12300.0,0.0,120.0,"April, incl. OT",'
-          '2026-04-03T18:00:00.000,lab1,2.5,,\n',
+          '2026-04-03T18:00:00.000,lab1,2.5,,,\n',
         ),
       );
       // The Padhaar row carries quantity and rate.
@@ -119,15 +119,16 @@ void main() {
         out['expenses'],
         contains(
           'exp-2,padhaar,Laterite blocks,1000.0,0.0,0.0,,'
-          '2026-04-02T11:00:00.000,,0.0,5.0,200.0\n',
+          '2026-04-02T11:00:00.000,,0.0,5.0,200.0,\n',
         ),
       );
-      // A fuel row with null quantity and rate: two empty trailing cells.
+      // A fuel row with null quantity and rate (two empty cells), linked to
+      // truck t1.
       expect(
         out['expenses'],
         contains(
           'exp-1,fuel,"Diesel, ""premium""",750.5,0.0,0.0,"line one\nline two",'
-          '2026-04-01T08:00:00.000,,0.0,,\n',
+          '2026-04-01T08:00:00.000,,0.0,,,t1\n',
         ),
       );
       // A load whose challan number needs quoting.

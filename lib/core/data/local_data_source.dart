@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 import '../../features/reports/model/daily_report.dart';
 import '../../features/reports/model/product_report.dart';
 import '../../features/reports/model/report_range.dart';
+import '../../features/trucks/model/truck_period_stats.dart';
 import '../../features/trucks/model/truck_stats.dart';
 import '../utils/quarry_time.dart';
 import 'local_store.dart';
@@ -956,6 +957,7 @@ class LocalDataSource implements QuarryDataSource {
     DateTime? dateFrom,
     DateTime? dateTo,
     String? searchQuery,
+    String? truckId,
   }) async {
     final rows = _filteredExpenses(
       await readExpenses(),
@@ -964,6 +966,9 @@ class LocalDataSource implements QuarryDataSource {
       dateTo: dateTo,
       searchQuery: searchQuery,
     );
+    if (truckId != null) {
+      rows.removeWhere((e) => (e['truckId'] as String? ?? '') != truckId);
+    }
 
     // Sort: spentAt desc, id desc.
     rows.sort((a, b) {
@@ -1057,6 +1062,52 @@ class LocalDataSource implements QuarryDataSource {
             0.0,
             (sum, l) => sum + _num(l['totalAmount']),
           ),
+        ),
+    ];
+  }
+
+  @override
+  Future<List<TruckPeriodStats>> readTruckStatsRange(ReportRange range) async {
+    final message = range.validate();
+    if (message != null) throw StateError(message);
+    final from = _dayKey(range.from);
+    final to = _dayKey(range.to);
+    bool inRange(String? key) =>
+        key != null && key.compareTo(from) >= 0 && key.compareTo(to) <= 0;
+
+    final trips = <String, int>{};
+    final earnings = <String, double>{};
+    final quantity = <String, double>{};
+    final units = <String, Set<String>>{};
+    for (final l in await readLoads()) {
+      final truckId = l['truckId'] as String? ?? '';
+      if (truckId.isEmpty || !inRange(_istDayKey(l['loadedAt']))) continue;
+      trips[truckId] = (trips[truckId] ?? 0) + 1;
+      earnings[truckId] = (earnings[truckId] ?? 0) + _num(l['totalAmount']);
+      quantity[truckId] = (quantity[truckId] ?? 0) + _num(l['quantity']);
+      final unit = l['unit'] as String? ?? '';
+      if (unit.isNotEmpty) units.putIfAbsent(truckId, () => {}).add(unit);
+    }
+
+    final spent = <String, double>{};
+    for (final e in await readExpenses()) {
+      final truckId = e['truckId'] as String? ?? '';
+      if (truckId.isEmpty || !inRange(_istDayKey(e['spentAt']))) continue;
+      spent[truckId] = (spent[truckId] ?? 0) + _num(e['amount']);
+    }
+
+    final ids = {...trips.keys, ...spent.keys}.toList()..sort();
+    return [
+      for (final id in ids)
+        TruckPeriodStats(
+          truckId: id,
+          tripCount: trips[id] ?? 0,
+          earnings: earnings[id] ?? 0,
+          quantity: quantity[id] ?? 0,
+          quantityUnit: !trips.containsKey(id)
+              ? null
+              : ((units[id]?.length ?? 0) == 1 ? units[id]!.single : 'mixed'),
+          expenseTotal: spent[id] ?? 0,
         ),
     ];
   }

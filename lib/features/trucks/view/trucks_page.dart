@@ -5,20 +5,33 @@ import '../../../core/utils/coalescer.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
+import '../../../core/widgets/app_search_field.dart';
 import '../../../core/widgets/app_widgets.dart';
-import '../../../core/widgets/list_filter_bar.dart';
-import '../model/truck.dart';
-import '../model/truck_stats.dart';
+import '../../../core/widgets/slate_app_bar.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_repository.dart';
 import '../../loading/controller/repository_scope.dart';
-import 'truck_detail_page.dart';
+import '../../reports/model/report_range.dart';
+import '../model/truck.dart';
 import '../model/truck_filters.dart';
+import '../model/truck_labels.dart';
+import '../model/truck_period_stats.dart';
+import '../widgets/truck_widgets.dart';
+import 'truck_detail_page.dart';
 import 'truck_form_page.dart';
 
-/// Reusable truck & driver records, with search and a load filter.
+/// Trucks & Fleet, styled to the Quarry Manager reference: the fleet count in
+/// the header, a search pill, and one card per truck with its status, people,
+/// type, capacity and this month's trips.
+///
+/// The trip count comes from one bounded `truck_stats_range` read for the
+/// current IST month, the same read the truck detail uses, so the two always
+/// agree.
 class TrucksPage extends StatefulWidget {
-  const TrucksPage({super.key});
+  const TrucksPage({super.key, this.clock});
+
+  /// Source of "now" for the month's stats. Defaults to [DateTime.now].
+  final DateTime Function()? clock;
 
   @override
   State<TrucksPage> createState() => _TrucksPageState();
@@ -29,11 +42,16 @@ class _TrucksPageState extends State<TrucksPage> {
 
   final _search = TextEditingController();
   String _query = '';
-  TruckFilter _filter = TruckFilter.all;
 
-  List<TruckStats>? _stats;
+  /// This month's per-truck stats. Null until the first read answers; once
+  /// loaded it is only replaced by a newer read.
+  List<TruckPeriodStats>? _stats;
   bool _statsFailed = false;
   int _statsSeq = 0;
+
+  /// True while a pull-to-refresh reloads the repository. Its notification
+  /// must not schedule a second stats read: the pull reads them itself.
+  bool _refreshing = false;
 
   QuarryRepository? _repository;
   late final Coalescer _reloadOnChange = Coalescer(
@@ -52,7 +70,9 @@ class _TrucksPageState extends State<TrucksPage> {
     }
   }
 
-  void _onRepositoryChanged() => _reloadOnChange.trigger();
+  void _onRepositoryChanged() {
+    if (!_refreshing) _reloadOnChange.trigger();
+  }
 
   void _reloadQuietly() {
     if (!mounted) return;
@@ -67,11 +87,16 @@ class _TrucksPageState extends State<TrucksPage> {
     super.dispose();
   }
 
+  ReportRange get _month => ReportRange.preset(
+    ReportPreset.thisMonth,
+    now: (widget.clock ?? DateTime.now)(),
+  );
+
   Future<Object?> _loadStats() async {
     final seq = ++_statsSeq;
     final repo = RepositoryScope.read(context);
     try {
-      final stats = await repo.fetchTruckStats();
+      final stats = await repo.fetchTruckStatsRange(_month);
       if (!mounted || seq != _statsSeq) return null;
       setState(() {
         _stats = stats;
@@ -80,19 +105,25 @@ class _TrucksPageState extends State<TrucksPage> {
       return null;
     } catch (error) {
       if (!mounted || seq != _statsSeq) return null;
+      // Keep the counts already on screen; only a screen with none says so.
       if (_stats == null) setState(() => _statsFailed = true);
       return error;
     }
   }
 
   Future<void> _refresh() async {
+    final repo = RepositoryScope.read(context);
+    _reloadOnChange.cancel();
+    _refreshing = true;
     try {
-      await RepositoryScope.read(context).refresh();
+      await repo.refresh();
     } catch (error) {
       if (mounted) {
         ToastificationHelper.showError(context, friendlyErrorMessage(error));
       }
       return;
+    } finally {
+      _refreshing = false;
     }
     final statsError = await _loadStats();
     if (statsError != null && mounted) {
@@ -100,79 +131,78 @@ class _TrucksPageState extends State<TrucksPage> {
     }
   }
 
-  String _countLabel(String truckId) {
-    final stats = _stats;
-    if (stats != null) {
-      return '${TruckStats.forTruck(stats, truckId).loadCount} loads';
-    }
-    return _statsFailed ? '— loads' : '… loads';
+  void _clearSearch() {
+    _search.clear();
+    setState(() => _query = '');
   }
 
-  void _clearFilters() {
-    _search.clear();
-    setState(() {
-      _query = '';
-      _filter = TruckFilter.all;
-    });
-  }
+  void _openForm() => Navigator.push(
+    context,
+    MaterialPageRoute(builder: (_) => const TruckFormPage()),
+  );
 
   @override
   Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
     final repo = RepositoryScope.of(context);
     final canWrite = Permissions.of(context).canWrite;
     final all = repo.trucks;
-    final stats = _stats;
     final trucks = TruckFilters.apply(
       trucks: all,
-      stats: stats,
+      stats: null,
       query: _query,
-      filter: _filter,
+      filter: TruckFilter.all,
     );
 
-    final statsTip = _statsFailed ? 'Stats unavailable' : 'Stats loading';
-
     return Scaffold(
-      appBar: AppBar(title: const Text('Trucks & Drivers')),
+      backgroundColor: colors.background,
+      appBar: SlateAppBar(
+        title: 'Trucks & Fleet',
+        titleFontSize: 17,
+        titleSpacing: 0,
+        toolbarHeight: d.touchHeight(56),
+        actions: [
+          Center(
+            child: Padding(
+              padding: EdgeInsets.only(right: d.width(16)),
+              child: Text(
+                TruckLabels.fleetCount(all.length),
+                key: const ValueKey('trucks-count'),
+                style: TextStyle(
+                  color: AppColors.onPrimaryMuted,
+                  fontSize: d.font(12.5),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
       floatingActionButton: (!canWrite || all.isEmpty)
           ? null
-          : FloatingActionButton.extended(
+          : FloatingActionButton(
               heroTag: 'fab_add_truck',
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const TruckFormPage()),
+              tooltip: 'Add truck',
+              elevation: 3,
+              backgroundColor: AppColors.accent,
+              foregroundColor: AppColors.onAccent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(d.scale(16)),
               ),
-              icon: const Icon(Icons.add),
-              label: const Text('Truck'),
+              onPressed: _openForm,
+              child: Icon(Icons.add_rounded, size: d.scale(28)),
             ),
       body: Column(
         children: [
           if (all.isNotEmpty)
-            ListFilterBar<TruckFilter>(
-              searchHint: 'Search number, driver, phone or owner',
-              query: _query,
-              searchController: _search,
-              onSearchChanged: (v) => setState(() => _query = v),
-              options: [
-                const FilterOption(value: TruckFilter.all, label: 'All'),
-                FilterOption(
-                  value: TruckFilter.withLoads,
-                  label: 'With loads',
-                  enabled: stats != null,
-                  disabledTooltip: statsTip,
-                ),
-                FilterOption(
-                  value: TruckFilter.noLoads,
-                  label: 'No loads',
-                  enabled: stats != null,
-                  disabledTooltip: statsTip,
-                ),
-              ],
-              selected: _filter,
-              allValue: TruckFilter.all,
-              onSelected: (v) => setState(() => _filter = v),
-              onClear: _clearFilters,
-              shownCount: trucks.length,
-              totalCount: all.length,
+            Padding(
+              padding: d.insets(left: 16, top: 16, right: 16),
+              child: AppSearchField(
+                controller: _search,
+                hint: 'Search KL plate, driver, owner...',
+                onChanged: (v) => setState(() => _query = v),
+              ),
             ),
           Expanded(
             child: RefreshIndicator(
@@ -189,12 +219,7 @@ class _TrucksPageState extends State<TrucksPage> {
                               : null,
                           action: canWrite
                               ? ElevatedButton.icon(
-                                  onPressed: () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => const TruckFormPage(),
-                                    ),
-                                  ),
+                                  onPressed: _openForm,
                                   icon: const Icon(Icons.add),
                                   label: const Text('Add Truck'),
                                 )
@@ -209,27 +234,37 @@ class _TrucksPageState extends State<TrucksPage> {
                         NoMatchesState(
                           message: TruckFilters.noMatchesMessage(
                             _query,
-                            _filter,
+                            TruckFilter.all,
                           ),
-                          onClear: _clearFilters,
+                          onClear: _clearSearch,
                         ),
                       ],
                     )
                   : ListView.separated(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: EdgeInsets.fromLTRB(
-                        (Dimensions.width10 * 1.6),
-                        (Dimensions.height10 * 0.4),
-                        (Dimensions.width10 * 1.6),
-                        (Dimensions.height10 * 9.6),
+                      padding: d.insets(
+                        left: 16,
+                        top: 18,
+                        right: 16,
+                        bottom: 96,
                       ),
                       itemCount: trucks.length,
                       separatorBuilder: (_, _) =>
-                          SizedBox(height: Dimensions.height10),
-                      itemBuilder: (context, i) => _TruckTile(
-                        truck: trucks[i],
-                        loadCountLabel: _countLabel(trucks[i].id),
-                      ),
+                          SizedBox(height: d.height(12)),
+                      itemBuilder: (context, i) {
+                        final truck = trucks[i];
+                        final stats = _stats;
+                        return _TruckCard(
+                          key: ValueKey('truck-card-${truck.id}'),
+                          truck: truck,
+                          tripsLabel: TruckLabels.trips(
+                            stats == null
+                                ? null
+                                : TruckPeriodStats.forTruck(stats, truck.id),
+                            failed: _statsFailed,
+                          ),
+                        );
+                      },
                     ),
             ),
           ),
@@ -239,76 +274,78 @@ class _TrucksPageState extends State<TrucksPage> {
   }
 }
 
-class _TruckTile extends StatelessWidget {
-  const _TruckTile({required this.truck, required this.loadCountLabel});
+class _TruckCard extends StatelessWidget {
+  const _TruckCard({super.key, required this.truck, required this.tripsLabel});
 
   final Truck truck;
 
-  /// "12 loads", "… loads" while loading, or "— loads" if unavailable.
-  final String loadCountLabel;
+  /// "14 trips", "… trips" while loading, or "— trips" if unavailable.
+  final String tripsLabel;
 
   @override
   Widget build(BuildContext context) {
+    final d = context.dimensions;
     final colors = context.colors;
-    return InkWell(
-      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+    final muted = TextStyle(color: AppColors.textMuted, fontSize: d.font(14));
+
+    return FleetCard(
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => TruckDetailPage(truckId: truck.id)),
       ),
-      child: SectionCard(
-        padding: EdgeInsets.symmetric(
-          horizontal: (Dimensions.width10 * 1.4),
-          vertical: (Dimensions.height10 * 1.2),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: (Dimensions.radius15 * 2.933333),
-              height: (Dimensions.radius15 * 2.933333),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(
-                  (Dimensions.radius15 * 0.8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  truck.number,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: d.font(17),
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-              child: const Icon(Icons.local_shipping, color: AppColors.primary),
-            ),
-            SizedBox(width: (Dimensions.width10 * 1.2)),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    truck.number,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                  SizedBox(height: (Dimensions.height10 * 0.2)),
-                  Text(
-                    truck.driverName.isNotEmpty
-                        ? truck.driverName
-                        : 'No driver assigned',
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: (Dimensions.font16 * 0.78125),
-                    ),
-                  ),
-                ],
+              SizedBox(width: d.width(8)),
+              TruckStatusPill(status: truck.status),
+            ],
+          ),
+          SizedBox(height: d.height(4)),
+          Text(
+            TruckLabels.people(truck),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: muted,
+          ),
+          SizedBox(height: d.height(10)),
+          const FleetDivider(),
+          SizedBox(height: d.height(10)),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  TruckLabels.typeAndCapacity(truck),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
+                ),
               ),
-            ),
-            Text(
-              loadCountLabel,
-              style: TextStyle(
-                color: colors.textTertiary,
-                fontSize: (Dimensions.font16 * 0.78125),
+              SizedBox(width: d.width(8)),
+              Text(
+                tripsLabel,
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: d.font(14),
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ),
     );
   }

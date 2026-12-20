@@ -10,6 +10,7 @@ import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/features/expenses/model/expense.dart';
 import 'package:laterite_app/features/loading/model/load_entry.dart';
 import 'package:laterite_app/features/payments/model/payment.dart';
+import 'package:laterite_app/features/reports/model/report_range.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -277,6 +278,110 @@ void main() {
       await expectLater(
         ds.readTruckStats(),
         throwsA(isA<PostgrestException>()),
+      );
+    });
+  });
+
+  // ── truck_stats_range (0048) and the truck expenses filter (0047) ─────────
+
+  group('readTruckStatsRange', () {
+    final april = ReportRange.custom(
+      DateTime(2026, 4, 1),
+      DateTime(2026, 4, 15),
+    );
+
+    test(
+      'posts the IST dates to truck_stats_range and parses the rows',
+      () async {
+        final ds = sourceAnswering(
+          (_) => json([
+            {
+              'truck_id': 'truck-1',
+              'trip_count': 14,
+              'earnings': '214500.00',
+              'quantity': 348,
+              'quantity_unit': 'tonnes',
+              'expense_total': 42800,
+            },
+            {
+              'truck_id': 'truck-2',
+              'trip_count': 0,
+              'earnings': 0,
+              'quantity': 0,
+              'quantity_unit': null,
+              'expense_total': '120.50',
+            },
+          ]),
+        );
+
+        final stats = await ds.readTruckStatsRange(april);
+
+        final req = requests.single;
+        expect(req.url.path, '/rest/v1/rpc/truck_stats_range');
+        expect(jsonDecode(req.body), {
+          'p_from': '2026-04-01',
+          'p_to': '2026-04-15',
+        });
+        expect(stats, hasLength(2));
+        expect(stats[0].tripCount, 14);
+        expect(stats[0].earnings, 214500);
+        expect(stats[0].quantityUnit, 'tonnes');
+        expect(stats[0].expenseTotal, 42800);
+        expect(stats[1].quantityUnit, isNull);
+        expect(stats[1].expenseTotal, 120.5);
+      },
+    );
+
+    test('a 22023 range error surfaces the server message', () async {
+      final ds = sourceAnswering(
+        (_) => json({
+          'code': '22023',
+          'message': 'A report can cover at most 31 days',
+        }, status: 400),
+      );
+      await expectLater(
+        ds.readTruckStatsRange(april),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('A report can cover at most 31 days'),
+          ),
+        ),
+      );
+    });
+
+    test('readExpensesPage sends truck_id when asked, and only then', () async {
+      final ds = sourceAnswering((_) => json(const []));
+
+      await ds.readExpensesPage(offset: 0, limit: 5, truckId: 'truck-1');
+      expect(requests.single.url.queryParameters['truck_id'], 'eq.truck-1');
+
+      await ds.readExpensesPage(offset: 0, limit: 5);
+      expect(
+        requests.last.url.queryParameters.containsKey('truck_id'),
+        isFalse,
+      );
+    });
+
+    test('the mapper reads and writes expenses.truck_id and trucks.status', () {
+      expect(
+        SupabaseRowMapper.expenseUpdateRow({'truckId': 'truck-1'})['truck_id'],
+        'truck-1',
+      );
+      expect(
+        SupabaseRowMapper.expenseUpdateRow({'truckId': ''})['truck_id'],
+        isNull,
+        reason: 'no truck is stored as null',
+      );
+      expect(
+        SupabaseRowMapper.expenseFromRow({'truck_id': null})['truckId'],
+        '',
+      );
+      expect(
+        SupabaseRowMapper.truckUpdateRow({'status': null})['status'],
+        'active',
+        reason: 'an old in-memory truck saves as active',
       );
     });
   });

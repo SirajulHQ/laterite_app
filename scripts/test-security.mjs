@@ -9117,10 +9117,9 @@ async function testCustomerCreditLimitAndNotes() {
   }
 
   async function stored(id) {
-    const res = await rest(
-      `/customers?id=eq.${id}&select=credit_limit,notes`,
-      { token: aToken },
-    );
+    const res = await rest(`/customers?id=eq.${id}&select=credit_limit,notes`, {
+      token: aToken,
+    });
     eq(res.status, 200, `customer read failed: ${res.raw}`);
     const row = res.body?.[0];
     return {
@@ -9143,30 +9142,40 @@ async function testCustomerCreditLimitAndNotes() {
     );
   });
 
-  await t("a customer saved without them has no limit and empty notes", async () => {
-    const id = randomUUID();
-    const res = await insert({
-      id,
-      quarry_id: QA,
-      name: `${TAG} 0043 Old build`,
-      opening_balance: 0,
-    });
-    assert(res.status < 300, `insert failed: ${res.status} ${res.raw}`);
-    eq(await stored(id), { credit_limit: null, notes: "" }, "the defaults");
-  });
+  await t(
+    "a customer saved without them has no limit and empty notes",
+    async () => {
+      const id = randomUUID();
+      const res = await insert({
+        id,
+        quarry_id: QA,
+        name: `${TAG} 0043 Old build`,
+        opening_balance: 0,
+      });
+      assert(res.status < 300, `insert failed: ${res.status} ${res.raw}`);
+      eq(await stored(id), { credit_limit: null, notes: "" }, "the defaults");
+    },
+  );
 
-  await t("an edit can set, change and clear the limit and the notes", async () => {
-    const body = insertBody("Edited");
-    assert((await insert(body)).status < 300, "seed insert");
+  await t(
+    "an edit can set, change and clear the limit and the notes",
+    async () => {
+      const body = insertBody("Edited");
+      assert((await insert(body)).status < 300, "seed insert");
 
-    let res = await patch(body.id, { credit_limit: 80000, notes: "Net 15" });
-    eq(res.status, 200, `set failed: ${res.raw}`);
-    eq(await stored(body.id), { credit_limit: 80000, notes: "Net 15" }, "set");
+      let res = await patch(body.id, { credit_limit: 80000, notes: "Net 15" });
+      eq(res.status, 200, `set failed: ${res.raw}`);
+      eq(
+        await stored(body.id),
+        { credit_limit: 80000, notes: "Net 15" },
+        "set",
+      );
 
-    res = await patch(body.id, { credit_limit: null, notes: "" });
-    eq(res.status, 200, `clear failed: ${res.raw}`);
-    eq(await stored(body.id), { credit_limit: null, notes: "" }, "cleared");
-  });
+      res = await patch(body.id, { credit_limit: null, notes: "" });
+      eq(res.status, 200, `clear failed: ${res.raw}`);
+      eq(await stored(body.id), { credit_limit: null, notes: "" }, "cleared");
+    },
+  );
 
   await t("a zero limit is allowed; a negative one is refused", async () => {
     const body = insertBody("Limits");
@@ -9223,6 +9232,202 @@ async function testCustomerCreditLimitAndNotes() {
       res.status >= 400 || (Array.isArray(body) && body.length === 0),
       `anon read must fail or be empty: ${res.status} ${raw}`,
     );
+  });
+}
+
+// ── 30. Truck status, expense truck link, truck_stats_range (0046-0048) ────
+// The truck form and the expense form send these through the same row shapes
+// as SupabaseRowMapper; the Trucks screens call truck_stats_range.
+
+async function testTruckStatusExpenseLinkAndStats() {
+  group("0046-0048: truck status, expense truck link and truck stats, through the API");
+
+  const QA = fx.quarries.a.id;
+  const A = fx.data.a;
+  const B = fx.data.b;
+  const aToken = fx.tokens.aSuper;
+  const readerToken = fx.tokens.aReader;
+  const bToken = fx.tokens.bSuper;
+
+  async function post(table, body, token = aToken) {
+    return rest(`/${table}`, {
+      token,
+      method: "POST",
+      prefer: "return=representation",
+      body,
+    });
+  }
+
+  async function patch(table, id, body, token = aToken) {
+    return rest(`/${table}?id=eq.${id}`, {
+      token,
+      method: "PATCH",
+      prefer: "return=representation",
+      body,
+    });
+  }
+
+  async function newTruck(label, extra = {}) {
+    const body = {
+      id: randomUUID(),
+      quarry_id: QA,
+      number: `${TAG}-${label}`.slice(0, 32),
+      ...extra,
+    };
+    const res = await post("trucks", body);
+    assert(res.status < 300, `truck insert failed: ${res.status} ${res.raw}`);
+    return body.id;
+  }
+
+  const storedTruck = async (id) =>
+    (await sql(`/trucks?id=eq.${id}&select=status,number`))[0] ?? null;
+
+  await t("a truck saved by an older build is active; a new build can save service", async () => {
+    const old = await newTruck("OLD");
+    eq((await storedTruck(old)).status, "active", "the default");
+    const svc = await newTruck("SVC", { status: "service" });
+    eq((await storedTruck(svc)).status, "service", "stored");
+  });
+
+  await t("an unknown status is refused; a reader and quarry B cannot change it", async () => {
+    const id = await newTruck("GUARD");
+    const bad = await patch("trucks", id, { status: "parked" });
+    assert(bad.status >= 400, `unknown status should fail: ${bad.raw}`);
+    eq(bad.body?.code, "23514", "a check violation");
+
+    eq((await patch("trucks", id, { status: "service" }, readerToken)).body ?? [], [], "reader matched no row");
+    eq((await patch("trucks", id, { status: "service" }, bToken)).body ?? [], [], "quarry B matched no row");
+    eq((await storedTruck(id)).status, "active", "intact");
+
+    eq((await patch("trucks", id, { status: "service" })).status, 200, "superuser can");
+    eq((await storedTruck(id)).status, "service", "changed");
+  });
+
+  await t("an expense can name its own quarry's truck, never another quarry's", async () => {
+    const own = await post("expenses", {
+      id: randomUUID(),
+      quarry_id: QA,
+      category: "fuel",
+      title: `${TAG} diesel`,
+      amount: 100,
+      truck_id: A.truck.id,
+    });
+    assert(own.status < 300, `own truck insert failed: ${own.raw}`);
+    const id = own.body[0].id;
+
+    const foreign = await post("expenses", {
+      id: randomUUID(),
+      quarry_id: QA,
+      category: "fuel",
+      title: `${TAG} foreign`,
+      amount: 1,
+      truck_id: B.truck.id,
+    });
+    assert(foreign.status >= 400, `foreign truck must fail: ${foreign.raw}`);
+    eq(foreign.body?.code, "23503", "a foreign key violation");
+
+    const moved = await patch("expenses", id, { truck_id: B.truck.id });
+    assert(moved.status >= 400, `moving onto B's truck must fail: ${moved.raw}`);
+
+    eq((await patch("expenses", id, { truck_id: null })).status, 200, "unlinking works");
+    const [row] = await sql(`/expenses?id=eq.${id}&select=truck_id`);
+    eq(row.truck_id, null, "unlinked");
+  });
+
+  // Far-future IST month so only this group's rows are in range.
+  const FROM = "2041-05-01";
+  const TO = "2041-05-31";
+  const stats = (token, from = FROM, to = TO) =>
+    rest("/rpc/truck_stats_range", {
+      token,
+      method: "POST",
+      body: { p_from: from, p_to: to },
+    });
+
+  await t("truck_stats_range counts this truck's trips, earnings and expenses", async () => {
+    const truckId = await newTruck("STATS");
+    for (const [qty, total, at] of [
+      [10, 1000, "2041-05-01T00:00:00+05:30"],
+      [5, 500, "2041-05-31T23:59:59+05:30"],
+      [1, 7777, "2041-04-30T23:59:59+05:30"],
+    ]) {
+      const res = await rpc(
+        "create_load",
+        {
+          p_id: randomUUID(),
+          p_customer_id: A.customer.id,
+          p_truck_id: truckId,
+          p_product_id: A.product.id,
+          p_quantity: qty,
+          p_rate: total / qty,
+          p_total_amount: total,
+          p_payment_status: "credit",
+          p_payment_method: "cash",
+          p_paid_amount: 0,
+          p_unit: "truckLoad",
+          p_driver_name: "",
+          p_driver_phone: "",
+          p_notes: "",
+          p_loaded_at: at,
+        },
+        aToken,
+      );
+      assert(res.status < 300, `create_load failed: ${res.status} ${res.raw}`);
+    }
+    const exp = await post("expenses", {
+      id: randomUUID(),
+      quarry_id: QA,
+      category: "spare",
+      title: `${TAG} tyre`,
+      amount: 320,
+      spent_at: "2041-05-10T10:00:00+05:30",
+      truck_id: truckId,
+    });
+    assert(exp.status < 300, `expense insert failed: ${exp.raw}`);
+
+    const res = await stats(aToken);
+    eq(res.status, 200, `got ${res.status} ${res.raw}`);
+    const row = (res.body ?? []).find((r) => r.truck_id === truckId);
+    assert(row, "the truck has a row");
+    eq(Number(row.trip_count), 2, "two trips inside the IST month");
+    close(row.earnings, 1500, "earnings");
+    close(row.quantity, 15, "quantity");
+    eq(row.quantity_unit, "truckLoad", "the one frozen unit");
+    close(row.expense_total, 320, "linked expenses");
+
+    const reader = await stats(readerToken);
+    eq(reader.status, 200, `reader got ${reader.status} ${reader.raw}`);
+    assert(
+      (reader.body ?? []).some((r) => r.truck_id === truckId),
+      "a reader sees the same row",
+    );
+
+    const b = await stats(bToken);
+    eq(b.status, 200, `B got ${b.status} ${b.raw}`);
+    assert(
+      !(b.body ?? []).some((r) => r.truck_id === truckId),
+      "quarry B never sees A's truck",
+    );
+  });
+
+  await t("an admin gets no rows; more than 31 days is refused", async () => {
+    const admin = await stats(fx.tokens.admin);
+    eq(admin.status, 200, `admin got ${admin.status} ${admin.raw}`);
+    eq(admin.body, [], "no quarry, no rows");
+
+    const wide = await stats(aToken, "2041-01-01", "2041-03-01");
+    eq(wide.status, 400, `got ${wide.status} ${wide.raw}`);
+    eq(wide.body?.code, "22023", "SQLSTATE 22023");
+  });
+
+  await t("genuine anon cannot call truck_stats_range()", async () => {
+    const res = await fetch(`${URL_BASE}/rest/v1/rpc/truck_stats_range`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_from: FROM, p_to: TO }),
+    });
+    await res.text();
+    assert(res.status >= 400, `anon must be refused, got ${res.status}`);
   });
 }
 
@@ -10519,6 +10724,7 @@ async function main() {
   await testDailyReportRange();
   await testLabourDispatcherGstinSummaryAndPaymentHistory();
   await testCustomerCreditLimitAndNotes();
+  await testTruckStatusExpenseLinkAndStats();
 
   console.log(`\n1..${counter}`);
   console.log(`# passed ${passed}  failed ${failed}  skipped ${skipped}`);

@@ -5,9 +5,13 @@ import '../utils/dimensions.dart';
 
 /// Standard label above a field on the redesigned business forms.
 class AppFormLabel extends StatelessWidget {
-  const AppFormLabel(this.text, {super.key});
+  const AppFormLabel(this.text, {super.key, this.lineHeight});
 
   final String text;
+
+  /// Optional line height; null keeps the theme's. A screen whose reference
+  /// sits labels tighter to their inputs (Trucks) passes a smaller value.
+  final double? lineHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -20,6 +24,7 @@ class AppFormLabel extends StatelessWidget {
           fontSize: dimensions.font(12.5),
           fontWeight: FontWeight.w700,
           color: context.colors.textPrimary,
+          height: lineHeight,
         ),
       ),
     );
@@ -30,26 +35,35 @@ class AppFormLabel extends StatelessWidget {
 ///
 /// Field behavior such as validation, formatters, capitalization and line
 /// count deliberately stays with each feature.
+///
+/// [radius], [outline] and [hintColor] default to the original form look. A
+/// screen whose reference uses rounder, darker inputs (Trucks) passes them.
 InputDecoration appFormInputDecoration(
   BuildContext context, {
   String? hint,
   Widget? suffix,
+  double radius = 10,
+  Color? outline,
+  Color? hintColor,
+  double hintSize = 14.5,
+  FontWeight hintWeight = FontWeight.w400,
 }) {
   final dimensions = context.dimensions;
   final colors = context.colors;
+  final normal = outline ?? colors.textTertiary;
 
   OutlineInputBorder border(Color color, [double width = 1]) =>
       OutlineInputBorder(
-        borderRadius: BorderRadius.circular(dimensions.scale(10)),
+        borderRadius: BorderRadius.circular(dimensions.scale(radius)),
         borderSide: BorderSide(color: color, width: width),
       );
 
   return InputDecoration(
     hintText: hint,
     hintStyle: TextStyle(
-      color: colors.textTertiary,
-      fontSize: dimensions.font(14.5),
-      fontWeight: FontWeight.w400,
+      color: hintColor ?? colors.textTertiary,
+      fontSize: dimensions.font(hintSize),
+      fontWeight: hintWeight,
     ),
     filled: true,
     fillColor: colors.card,
@@ -59,8 +73,8 @@ InputDecoration appFormInputDecoration(
       vertical: dimensions.height(14),
     ),
     suffixIcon: suffix,
-    border: border(colors.textTertiary),
-    enabledBorder: border(colors.textTertiary),
+    border: border(normal),
+    enabledBorder: border(normal),
     disabledBorder: border(colors.border),
     focusedBorder: border(AppColors.primary, 1.5),
     errorBorder: border(AppColors.error),
@@ -92,7 +106,9 @@ class AppFormSaveAction extends StatelessWidget {
         style: TextButton.styleFrom(
           foregroundColor: AppColors.accent,
           disabledForegroundColor: AppColors.accent.withValues(alpha: 0.5),
-          textStyle: TextStyle(
+          // Built on the theme's label style so the app font is kept: a bare
+          // TextStyle here would replace it with the platform default.
+          textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
             fontSize: dimensions.font(15),
             fontWeight: FontWeight.w700,
           ),
@@ -111,12 +127,16 @@ class AppFormSubmitBar extends StatelessWidget {
     required this.submitting,
     required this.onPressed,
     required this.label,
+    this.radius = 10,
   });
 
   final Key? buttonKey;
   final bool submitting;
   final VoidCallback onPressed;
   final String label;
+
+  /// Button corner radius before scaling. The original forms use 10.
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
@@ -139,9 +159,11 @@ class AppFormSubmitBar extends StatelessWidget {
               foregroundColor: AppColors.onAccent,
               elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(dimensions.scale(10)),
+                borderRadius: BorderRadius.circular(dimensions.scale(radius)),
               ),
-              textStyle: TextStyle(
+              // Built on the theme's label style so the app font is kept: a
+              // bare TextStyle would replace it with the platform default.
+              textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
                 fontSize: dimensions.font(14.5),
                 fontWeight: FontWeight.w700,
               ),

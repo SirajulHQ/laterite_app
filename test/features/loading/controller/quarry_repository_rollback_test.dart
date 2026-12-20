@@ -13,6 +13,7 @@ import 'package:laterite_app/features/reports/model/daily_report.dart';
 import 'package:laterite_app/features/reports/model/product_report.dart';
 import 'package:laterite_app/features/reports/model/report_range.dart';
 import 'package:laterite_app/features/trucks/model/truck.dart';
+import 'package:laterite_app/features/trucks/model/truck_period_stats.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 
 import '../../../helpers/failing_data_source.dart';
@@ -819,6 +820,7 @@ class FailingReadDataSource implements QuarryDataSource {
     DateTime? dateFrom,
     DateTime? dateTo,
     String? searchQuery,
+    String? truckId,
   }) => _inner.readExpensesPage(
     offset: offset,
     limit: limit,
@@ -826,6 +828,7 @@ class FailingReadDataSource implements QuarryDataSource {
     dateFrom: dateFrom,
     dateTo: dateTo,
     searchQuery: searchQuery,
+    truckId: truckId,
   );
 
   @override
@@ -851,6 +854,10 @@ class FailingReadDataSource implements QuarryDataSource {
 
   @override
   Future<List<TruckStats>> readTruckStats() => _inner.readTruckStats();
+
+  @override
+  Future<List<TruckPeriodStats>> readTruckStatsRange(ReportRange range) =>
+      _inner.readTruckStatsRange(range);
 
   @override
   Future<Map<String, dynamic>?> readExpense(String id) =>

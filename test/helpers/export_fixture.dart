@@ -120,6 +120,7 @@ final fixtureExpenses = <Expense>[
     title: 'Diesel, "premium"',
     amount: 750.5,
     notes: 'line one\nline two',
+    truckId: 't1',
     spentAt: DateTime(2026, 4, 1, 8),
     createdAt: DateTime(2026, 4, 1, 8),
   ),
@@ -208,6 +209,8 @@ const oldExpensesHeaders = [
   'ot_hours',
   'quantity',
   'rate',
+  // Added with 0047; appended so every earlier column keeps its place.
+  'truck_id',
 ];
 
 String oldExpensesCsv(List<Expense> expenses) => toCsv(oldExpensesHeaders, [
@@ -225,6 +228,7 @@ String oldExpensesCsv(List<Expense> expenses) => toCsv(oldExpensesHeaders, [
       e.otHours,
       e.quantity ?? '',
       e.rate ?? '',
+      e.truckId,
     ],
 ]);
 

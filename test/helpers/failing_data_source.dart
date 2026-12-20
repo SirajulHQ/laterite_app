@@ -3,6 +3,7 @@ import 'package:laterite_app/features/loading/controller/quarry_repository.dart'
 import 'package:laterite_app/features/reports/model/daily_report.dart';
 import 'package:laterite_app/features/reports/model/product_report.dart';
 import 'package:laterite_app/features/reports/model/report_range.dart';
+import 'package:laterite_app/features/trucks/model/truck_period_stats.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 
 /// A [QuarryDataSource] stub whose writes throw [StateError] when [shouldFail] is true.
@@ -673,6 +674,7 @@ class FailingDataSource implements QuarryDataSource {
     DateTime? dateFrom,
     DateTime? dateTo,
     String? searchQuery,
+    String? truckId,
   }) async {
     final rows = _filterExpenses(
       category: category,
@@ -680,6 +682,9 @@ class FailingDataSource implements QuarryDataSource {
       dateTo: dateTo,
       searchQuery: searchQuery,
     );
+    if (truckId != null) {
+      rows.removeWhere((e) => (e['truckId'] as String? ?? '') != truckId);
+    }
     rows.sort((a, b) {
       final ta = a['spentAt'] as String? ?? '';
       final tb = b['spentAt'] as String? ?? '';
@@ -815,6 +820,10 @@ class FailingDataSource implements QuarryDataSource {
   }
 
   // ── Batch F step 7 reads (always succeed, like the other reads) ───────────
+
+  @override
+  Future<List<TruckPeriodStats>> readTruckStatsRange(ReportRange range) async =>
+      const [];
 
   @override
   Future<List<TruckStats>> readTruckStats() async {

@@ -87,13 +87,19 @@ void main() {
       expectFrozen();
     });
 
+    // The redesigned Recent Trips row is titled by customer and challan, as in
+    // the reference, and shows no product name; it must still list the load
+    // and never show the renamed product.
     testWidgets('truck detail tile', (tester) async {
-      final (repo, _) = await seededWithLoad();
+      final (repo, load) = await seededWithLoad();
       await renameProduct(repo);
 
       await pumpScreen(tester, repo, const TruckDetailPage(truckId: 't1'));
 
-      expect(find.text(frozen), findsOneWidget);
+      expect(
+        find.text('Alpha Traders · #${load.challanNumber}'),
+        findsOneWidget,
+      );
       expectFrozen();
     });
 
@@ -212,12 +218,16 @@ void main() {
     });
 
     testWidgets('truck detail tile', (tester) async {
-      final (repo, _) = await seededWithLoad();
+      final (repo, load) = await seededWithLoad();
       await deleteProduct(repo);
 
       await pumpScreen(tester, repo, const TruckDetailPage(truckId: 't1'));
 
-      expect(find.text(frozen), findsOneWidget);
+      // The load is still listed after its product is deleted.
+      expect(
+        find.text('Alpha Traders · #${load.challanNumber}'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('customer ledger row keeps its name (no generic "Load")', (

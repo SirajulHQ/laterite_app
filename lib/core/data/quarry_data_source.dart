@@ -1,6 +1,7 @@
 import '../../features/reports/model/daily_report.dart';
 import '../../features/reports/model/product_report.dart';
 import '../../features/reports/model/report_range.dart';
+import '../../features/trucks/model/truck_period_stats.dart';
 import '../../features/trucks/model/truck_stats.dart';
 import 'export_chunk.dart';
 
@@ -156,6 +157,7 @@ abstract class QuarryDataSource {
     List<String>? searchCustomerIds,
   });
 
+  /// [truckId] narrows to expenses linked to that truck (migration 0047).
   Future<List<Map<String, dynamic>>> readExpensesPage({
     required int offset,
     required int limit,
@@ -163,6 +165,7 @@ abstract class QuarryDataSource {
     DateTime? dateFrom,
     DateTime? dateTo,
     String? searchQuery,
+    String? truckId,
   });
 
   Future<Map<String, dynamic>> readExpensesSummary({
@@ -184,6 +187,11 @@ abstract class QuarryDataSource {
   Future<Map<String, dynamic>?> readCustomerBalance(String customerId);
 
   Future<List<TruckStats>> readTruckStats();
+
+  /// Per-truck trips, earnings and linked expenses over [range] (IST days, at
+  /// most 31), from `truck_stats_range` (migration 0048). A truck with nothing
+  /// in the range has no row.
+  Future<List<TruckPeriodStats>> readTruckStatsRange(ReportRange range);
 
   Future<Map<String, dynamic>?> readExpense(String id);
 

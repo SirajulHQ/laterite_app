@@ -152,6 +152,13 @@ class ExpenseDetailPage extends StatelessWidget {
               child: Column(
                 children: [
                   DetailRow(label: 'Category', value: expense.category.label),
+                  if (expense.truckId.isNotEmpty)
+                    DetailRow(
+                      label: 'Truck',
+                      value:
+                          repo.truckById(expense.truckId)?.number ??
+                          'Removed truck',
+                    ),
                   if (expense.category.hourlyRated) ...[
                     DetailRow(
                       label: 'Hours',

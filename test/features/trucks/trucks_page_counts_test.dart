@@ -11,9 +11,14 @@ import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 import '../../helpers/load_seed.dart';
 
-/// The Trucks list takes each truck's load count from the server's per-truck
-/// stats (`v_truck_stats`), not from filtering the repository's loads.
+/// The Trucks list takes each truck's trip count from the server's per-truck
+/// stats for the current IST month (`truck_stats_range`, 0048), not from
+/// filtering the repository's loads.
+///
+/// "Now" is 15 April 2026; the seeded loads are on 1 April.
 void main() {
+  DateTime clock() => DateTime(2026, 4, 15, 12);
+
   Future<(QuarryRepository, FlakyReadDataSource)> seeded() async {
     final (repo, ds) = await buildFlakyRepository();
     await seedMasters(repo);
@@ -27,7 +32,7 @@ void main() {
       wrapWithScopes(
         repository: repo,
         role: AppRole.superuser,
-        child: const TrucksPage(),
+        child: TrucksPage(clock: clock),
       ),
     );
   }
@@ -37,32 +42,68 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Finder card(String number) =>
+      find.ancestor(of: find.text(number), matching: find.byType(InkWell));
+
   group('counts', () {
-    testWidgets('come from the stats; a truck with no row shows 0', (
+    testWidgets('come from the month stats; a truck with no row shows 0', (
       tester,
     ) async {
       final (repo, ds) = await seeded();
       await pumpTrucks(tester, repo);
       await tester.pumpAndSettle();
 
-      expect(find.text('3 loads'), findsOneWidget);
-      expect(find.text('0 loads'), findsOneWidget);
-      expect(ds.truckStatsCalls, 1, reason: 'one read for the whole screen');
+      expect(find.text('3 trips'), findsOneWidget);
+      expect(find.text('0 trips'), findsOneWidget);
+      expect(ds.truckRangeCalls, 1, reason: 'one read for the whole screen');
+      expect(ds.truckStatsCalls, 0, reason: 'the all-time view is not read');
 
-      // Each count is on ITS truck's tile.
-      Finder tile(String number) =>
-          find.ancestor(of: find.text(number), matching: find.byType(InkWell));
       expect(
         find.descendant(
-          of: tile('KL-01-AA-1111'),
-          matching: find.text('3 loads'),
+          of: card('KL-01-AA-1111'),
+          matching: find.text('3 trips'),
         ),
         findsOneWidget,
       );
       expect(
         find.descendant(
-          of: tile('KL-02-BB-2222'),
-          matching: find.text('0 loads'),
+          of: card('KL-02-BB-2222'),
+          matching: find.text('0 trips'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('only count this IST month', (tester) async {
+      final (repo, _) = await seeded();
+      // March and May loads for t2 are outside April.
+      await seedTruckLoads(
+        repo,
+        truckId: 't2',
+        count: 2,
+        start: DateTime(2026, 3, 31, 12),
+      );
+      await seedTruckLoads(
+        repo,
+        truckId: 't2',
+        count: 1,
+        start: DateTime(2026, 5, 1, 9),
+      );
+      // "This month" runs to today (15 April): a load on the 14th counts.
+      await seedTruckLoads(
+        repo,
+        truckId: 't2',
+        count: 1,
+        start: DateTime(2026, 4, 14, 9),
+      );
+
+      await pumpTrucks(tester, repo);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: card('KL-02-BB-2222'),
+          matching: find.text('1 trip'),
         ),
         findsOneWidget,
       );
@@ -91,8 +132,8 @@ void main() {
           'notes': '',
           'loadedAt': DateTime(
             2026,
-            5,
-            1,
+            4,
+            10,
           ).add(Duration(hours: i)).toIso8601String(),
         });
       }
@@ -100,8 +141,8 @@ void main() {
       await pumpTrucks(tester, repo);
       await tester.pumpAndSettle();
 
-      expect(find.text('2 loads'), findsOneWidget);
-      expect(find.text('3 loads'), findsOneWidget);
+      expect(find.text('2 trips'), findsOneWidget);
+      expect(find.text('3 trips'), findsOneWidget);
     });
 
     testWidgets('show a placeholder until the stats arrive', (tester) async {
@@ -110,16 +151,16 @@ void main() {
       await pumpTrucks(tester, repo);
       await tester.pump();
 
-      expect(find.text('… loads'), findsNWidgets(2));
-      expect(find.text('0 loads'), findsNothing, reason: 'no premature zero');
-      expect(find.text('— loads'), findsNothing);
+      expect(find.text('… trips'), findsNWidgets(2));
+      expect(find.text('0 trips'), findsNothing, reason: 'no premature zero');
+      expect(find.text('— trips'), findsNothing);
       // The trucks themselves are listed straight away.
       expect(find.text('KL-01-AA-1111'), findsOneWidget);
 
       ds.statsGate!.complete();
       await tester.pumpAndSettle();
-      expect(find.text('… loads'), findsNothing);
-      expect(find.text('3 loads'), findsOneWidget);
+      expect(find.text('… trips'), findsNothing);
+      expect(find.text('3 trips'), findsOneWidget);
     });
 
     testWidgets('show a dash, never a 0, when the stats cannot be read', (
@@ -130,9 +171,9 @@ void main() {
       await pumpTrucks(tester, repo);
       await tester.pumpAndSettle();
 
-      expect(find.text('— loads'), findsNWidgets(2));
-      expect(find.text('0 loads'), findsNothing);
-      expect(find.text('3 loads'), findsNothing);
+      expect(find.text('— trips'), findsNWidgets(2));
+      expect(find.text('0 trips'), findsNothing);
+      expect(find.text('3 trips'), findsNothing);
       expect(find.text('KL-01-AA-1111'), findsOneWidget, reason: 'list intact');
       expect(
         find.text('simulated stats outage'),
@@ -146,14 +187,14 @@ void main() {
       ds.failStatsReads = true;
       await pumpTrucks(tester, repo);
       await tester.pumpAndSettle();
-      expect(find.text('— loads'), findsNWidgets(2));
+      expect(find.text('— trips'), findsNWidgets(2));
 
       ds.failStatsReads = false;
       await pull(tester);
 
-      expect(find.text('— loads'), findsNothing);
-      expect(find.text('3 loads'), findsOneWidget);
-      expect(find.text('0 loads'), findsOneWidget);
+      expect(find.text('— trips'), findsNothing);
+      expect(find.text('3 trips'), findsOneWidget);
+      expect(find.text('0 trips'), findsOneWidget);
     });
   });
 
@@ -164,39 +205,39 @@ void main() {
       final (repo, ds) = await seeded();
       await pumpTrucks(tester, repo);
       await tester.pumpAndSettle();
-      expect(find.text('3 loads'), findsOneWidget);
-      final reads = ds.truckStatsCalls;
+      expect(find.text('3 trips'), findsOneWidget);
+      final reads = ds.truckRangeCalls;
 
       await seedTruckLoads(repo, truckId: 't2', count: 4, base: 5000);
 
       // Inside the window nothing has been re-read yet...
       await tester.pump(const Duration(milliseconds: 500));
-      expect(ds.truckStatsCalls, reads);
+      expect(ds.truckRangeCalls, reads);
       // ...after it, one read, and the new counts.
       await tester.pump(const Duration(milliseconds: 700));
       await tester.pumpAndSettle();
-      expect(ds.truckStatsCalls, reads + 1);
-      expect(find.text('4 loads'), findsOneWidget);
-      expect(find.text('3 loads'), findsOneWidget);
+      expect(ds.truckRangeCalls, reads + 1);
+      expect(find.text('4 trips'), findsOneWidget);
+      expect(find.text('3 trips'), findsOneWidget);
     });
 
     testWidgets('a burst of notifications causes ONE read', (tester) async {
       final (repo, ds) = await seeded();
       await pumpTrucks(tester, repo);
       await tester.pumpAndSettle();
-      final reads = ds.truckStatsCalls;
+      final reads = ds.truckRangeCalls;
 
       for (var i = 0; i < 5; i++) {
         await repo.refresh();
       }
       await tester.pump(const Duration(milliseconds: 500));
-      expect(ds.truckStatsCalls, reads, reason: 'still inside the window');
+      expect(ds.truckRangeCalls, reads, reason: 'still inside the window');
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pumpAndSettle();
-      expect(ds.truckStatsCalls, reads + 1);
+      expect(ds.truckRangeCalls, reads + 1);
 
       await tester.pump(const Duration(seconds: 5));
-      expect(ds.truckStatsCalls, reads + 1, reason: 'nothing more pending');
+      expect(ds.truckRangeCalls, reads + 1, reason: 'nothing more pending');
     });
 
     testWidgets(
@@ -211,8 +252,8 @@ void main() {
         await tester.pump(const Duration(seconds: 2));
         await tester.pumpAndSettle();
 
-        expect(find.text('3 loads'), findsOneWidget, reason: 'counts kept');
-        expect(find.text('— loads'), findsNothing);
+        expect(find.text('3 trips'), findsOneWidget, reason: 'counts kept');
+        expect(find.text('— trips'), findsNothing);
         expect(find.text('simulated stats outage'), findsNothing);
       },
     );
@@ -221,13 +262,13 @@ void main() {
       final (repo, ds) = await seeded();
       await pumpTrucks(tester, repo);
       await tester.pumpAndSettle();
-      final reads = ds.truckStatsCalls;
+      final reads = ds.truckRangeCalls;
 
       await repo.refresh(); // opens the window
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 3));
 
-      expect(ds.truckStatsCalls, reads);
+      expect(ds.truckRangeCalls, reads);
       expect(tester.takeException(), isNull);
     });
   });
@@ -244,7 +285,7 @@ void main() {
       await pull(tester);
 
       expect(find.text('simulated stats outage'), findsOneWidget);
-      expect(find.text('3 loads'), findsOneWidget, reason: 'counts kept');
+      expect(find.text('3 trips'), findsOneWidget, reason: 'counts kept');
       expect(find.text('KL-01-AA-1111'), findsOneWidget);
       await tester.pump(const Duration(seconds: 4)); // let the toast leave
     });
@@ -255,7 +296,7 @@ void main() {
       final (repo, ds) = await seeded();
       await pumpTrucks(tester, repo);
       await tester.pumpAndSettle();
-      final reads = ds.truckStatsCalls;
+      final reads = ds.truckRangeCalls;
 
       ds.failMasterReads = true;
       ds.failStatsReads = true;
@@ -263,21 +304,29 @@ void main() {
 
       expect(find.text('simulated reload outage'), findsOneWidget);
       expect(find.text('simulated stats outage'), findsNothing);
-      expect(ds.truckStatsCalls, reads, reason: 'stats not read after that');
-      expect(find.text('3 loads'), findsOneWidget);
+      expect(ds.truckRangeCalls, reads, reason: 'stats not read after that');
+      expect(find.text('3 trips'), findsOneWidget);
       await tester.pump(const Duration(seconds: 4));
     });
 
-    testWidgets('a successful pull re-reads the counts', (tester) async {
+    testWidgets('a successful pull re-reads the counts exactly once', (
+      tester,
+    ) async {
       final (repo, ds) = await seeded();
       await pumpTrucks(tester, repo);
       await tester.pumpAndSettle();
-      final reads = ds.truckStatsCalls;
+      final reads = ds.truckRangeCalls;
 
       await pull(tester);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
 
-      expect(ds.truckStatsCalls, greaterThan(reads));
-      expect(find.text('3 loads'), findsOneWidget);
+      expect(
+        ds.truckRangeCalls,
+        reads + 1,
+        reason: 'the repository notification does not add a second read',
+      );
+      expect(find.text('3 trips'), findsOneWidget);
     });
   });
 
@@ -293,12 +342,12 @@ void main() {
         wrapWithScopes(
           repository: readOnly,
           role: AppRole.user,
-          child: const TrucksPage(),
+          child: TrucksPage(clock: clock),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('3 loads'), findsOneWidget);
+      expect(find.text('3 trips'), findsOneWidget);
       expect(find.byType(FloatingActionButton), findsNothing);
 
       ds.failStatsReads = true;

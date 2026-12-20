@@ -63,6 +63,29 @@ class AppColors {
   static const Color secondaryContainer = Color(0xFFFFDDB4);
   static const Color onSecondaryContainer = Color(0xFF452B00);
 
+  // ── Reference list / form tokens (Trucks redesign) ──────────────────────
+  // Only the values the existing palette has no visual equivalent for.
+  /// Soft 1px outline of reference cards.
+  static const Color cardOutline = Color(0xFFD0D4DA);
+
+  /// Dark 1px outline of reference form inputs (darker than cards).
+  static const Color inputOutline = Color(0xFF3A3F47);
+
+  /// Hairline divider inside reference cards.
+  static const Color cardDivider = Color(0xFFE6E8EC);
+
+  /// Muted secondary text on reference cards.
+  static const Color textMuted = Color(0xFF5F6670);
+
+  /// Input placeholder text.
+  static const Color placeholder = Color(0xFF8A9099);
+
+  /// Background of the "Service" status pill.
+  static const Color serviceContainer = Color(0xFFFDE9DA);
+
+  /// Muted text on the slate header, e.g. "12 vehicles".
+  static const Color onPrimaryMuted = Color(0xFFB4B9C0);
+
   // ── Common status chip colors ─────────────────────────────────────────
   static const Color statusDraft = Color(0xFF9E9E9E);
   static const Color statusCancelled = Color(0xFF94A3B8);

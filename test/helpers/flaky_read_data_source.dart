@@ -9,6 +9,7 @@ import 'package:laterite_app/features/loading/controller/quarry_repository.dart'
 import 'package:laterite_app/features/reports/model/daily_report.dart';
 import 'package:laterite_app/features/reports/model/product_report.dart';
 import 'package:laterite_app/features/reports/model/report_range.dart';
+import 'package:laterite_app/features/trucks/model/truck_period_stats.dart';
 import 'package:laterite_app/features/trucks/model/truck_stats.dart';
 
 /// A [LocalDataSource] test double with controllable read failures and latencies.
@@ -130,6 +131,7 @@ class FlakyReadDataSource extends LocalDataSource {
     DateTime? dateFrom,
     DateTime? dateTo,
     String? searchQuery,
+    String? truckId,
   }) async {
     expensesPageCalls++;
     if (failPagedReads) throw StateError(pageError);
@@ -140,6 +142,7 @@ class FlakyReadDataSource extends LocalDataSource {
       dateFrom: dateFrom,
       dateTo: dateTo,
       searchQuery: searchQuery,
+      truckId: truckId,
     );
   }
 
@@ -309,6 +312,36 @@ class FlakyReadDataSource extends LocalDataSource {
     if (gate != null) await gate.future;
     if (failStatsReads) throw StateError(statsError);
     return super.readTruckStats();
+  }
+
+  /// When set, truck writes wait for it, so a test can hold a form's save.
+  Completer<void>? writeGate;
+
+  /// When true, truck writes throw [truckWriteError], as the server does for
+  /// a plate that is already taken.
+  bool failTruckWrites = false;
+  String truckWriteError = 'simulated truck save failure';
+
+  @override
+  Future<void> writeTrucks(List<Map<String, dynamic>> value) async {
+    final gate = writeGate;
+    if (gate != null) await gate.future;
+    if (failTruckWrites) throw StateError(truckWriteError);
+    return super.writeTrucks(value);
+  }
+
+  /// Month-range truck stats (0048) share the stats knobs above: they fail with
+  /// [failStatsReads] and wait on [statsGate]. Counted on their own.
+  int truckRangeCalls = 0;
+
+  @override
+  Future<List<TruckPeriodStats>> readTruckStatsRange(ReportRange range) async {
+    truckRangeCalls++;
+    if (failStatsReads) throw StateError(statsError);
+    final gate = statsGate;
+    if (gate != null) await gate.future;
+    if (failStatsReads) throw StateError(statsError);
+    return super.readTruckStatsRange(range);
   }
 
   /// When true the customer history count throws [countError].

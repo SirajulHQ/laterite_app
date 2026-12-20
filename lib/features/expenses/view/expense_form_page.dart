@@ -43,6 +43,7 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
   late DateTime _spentAt;
   String _billImagePath = '';
   String _labourId = '';
+  String _truckId = '';
   bool _submitting = false;
 
   bool get _isEdit => widget.expense != null;
@@ -90,6 +91,7 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
       text: (e != null && e.otHours != 0) ? Fmt.qty(e.otHours) : '',
     );
     _labourId = e?.labourId ?? '';
+    _truckId = e?.truckId ?? '';
   }
 
   @override
@@ -242,6 +244,8 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
               billImagePath: _billImagePath,
               spentAt: _spentAt,
               labourId: _isSalary ? _labourId : '',
+              // A salary is paid to labour, never to a vehicle.
+              truckId: _isSalary ? '' : _truckId,
               otHours: _isSalary ? otHours : 0,
               // Stored at the columns' precision, the same values the amount
               // was computed from.
@@ -365,6 +369,46 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
           ),
         ),
       ],
+    );
+  }
+
+  /// Optional truck the expense was spent on (diesel, tyres, service). Hidden
+  /// for salary, which is paid to labour. A truck that was linked but has
+  /// since been deleted stays selectable so an edit does not drop the link.
+  Widget _buildTruckField(BuildContext context) {
+    final trucks = RepositoryScope.of(context).trucks;
+    final linked = _truckId;
+    final known = linked.isEmpty || trucks.any((t) => t.id == linked);
+    if (trucks.isEmpty && known) return const SizedBox.shrink();
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: (Dimensions.height10 * 1.4)),
+      child: DropdownButtonFormField<String>(
+        key: const ValueKey('expense-form-truck'),
+        initialValue: linked,
+        isExpanded: true,
+        decoration: const InputDecoration(
+          labelText: 'Truck (optional)',
+          prefixIcon: Icon(Icons.local_shipping_outlined),
+        ),
+        items: [
+          const DropdownMenuItem(value: '', child: Text('No truck')),
+          if (!known)
+            DropdownMenuItem(value: linked, child: const Text('Removed truck')),
+          for (final t in trucks)
+            DropdownMenuItem(
+              value: t.id,
+              child: Text(
+                t.number,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ],
+        onChanged: _submitting
+            ? null
+            : (v) => setState(() => _truckId = v ?? ''),
+      ),
     );
   }
 
@@ -545,6 +589,8 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
                 ),
               ],
               SizedBox(height: (Dimensions.height10 * 1.4)),
+
+              if (!_isSalary) _buildTruckField(context),
 
               // Date
               InkWell(

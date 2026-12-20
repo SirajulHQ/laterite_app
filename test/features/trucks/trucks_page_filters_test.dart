@@ -1,27 +1,28 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:laterite_app/core/widgets/app_search_field.dart';
 import 'package:laterite_app/core/widgets/app_widgets.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/trucks/model/truck.dart';
+import 'package:laterite_app/features/trucks/view/truck_detail_page.dart';
+import 'package:laterite_app/features/trucks/view/truck_form_page.dart';
 import 'package:laterite_app/features/trucks/view/trucks_page.dart';
 
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 import '../../helpers/load_seed.dart';
 
-/// The Trucks screen: search, the All / With loads / No loads chips, load
-/// counts that may not have arrived, and how the filter behaves around
-/// refreshes and writes.
+/// The Trucks & Fleet list redesigned to the reference: the fleet count in the
+/// header, the search pill (no filter chips), the truck cards, and how the
+/// search behaves around refreshes and writes.
 ///
-/// Fixture, in number order:
-///   KL-01-AA-1111  Ravi, 9847012345, Sunil Transports   3 loads
-///   KL-02-BB-2222  (no driver)                          no loads
-///   kl-03-cc-3333  Anil                                 1 load
-///   KL-04-DD-4444  Mohan, 9000011111                    no loads
+/// Fixture, in number order ("now" is 15 April 2026):
+///   KL-01-AA-1111  Ravi, 9847012345, Sunil Transports, 10-Wheeler 28 t  3 trips
+///   KL-02-BB-2222  (no driver)                                           0 trips
+///   kl-03-cc-3333  Anil, in service                                      1 trip
+///   KL-04-DD-4444  Mohan, 9000011111                                     0 trips
 void main() {
   const all = [
     'KL-01-AA-1111',
@@ -29,8 +30,7 @@ void main() {
     'kl-03-cc-3333',
     'KL-04-DD-4444',
   ];
-  const withLoads = ['KL-01-AA-1111', 'kl-03-cc-3333'];
-  const noLoads = ['KL-02-BB-2222', 'KL-04-DD-4444'];
+  DateTime clock() => DateTime(2026, 4, 15, 12);
 
   Future<(QuarryRepository, FlakyReadDataSource)> seeded() async {
     final built = await buildFlakyRepository();
@@ -43,6 +43,8 @@ void main() {
         driverName: 'Ravi',
         driverPhone: '9847012345',
         ownerName: 'Sunil Transports',
+        truckType: '10-Wheeler',
+        capacity: 28,
         createdAt: DateTime(2026, 1, 1),
       ),
     );
@@ -51,6 +53,7 @@ void main() {
         id: 't3',
         number: 'kl-03-cc-3333',
         driverName: 'Anil',
+        status: TruckStatus.service,
         createdAt: DateTime(2026, 1, 1),
       ),
     );
@@ -68,28 +71,24 @@ void main() {
     return built;
   }
 
-  Future<void> bigScreen(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-  }
-
   Future<void> pumpTrucks(
     WidgetTester tester,
     QuarryRepository repo, {
     AppRole role = AppRole.superuser,
-    bool settle = true,
+    Size size = const Size(800, 1600),
   }) async {
-    await bigScreen(tester);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
-      wrapWithScopes(repository: repo, role: role, child: const TrucksPage()),
+      wrapWithScopes(
+        repository: repo,
+        role: role,
+        child: TrucksPage(clock: clock),
+      ),
     );
-    if (settle) {
-      await tester.pumpAndSettle();
-    } else {
-      await tester.pump();
-    }
+    await tester.pumpAndSettle();
   }
 
   Future<void> pull(WidgetTester tester) async {
@@ -100,19 +99,6 @@ void main() {
   Future<void> flushToast(WidgetTester tester) =>
       tester.pump(const Duration(seconds: 4));
 
-  Finder chip(String label) => find.widgetWithText(FilterChip, label);
-
-  bool chipEnabled(WidgetTester tester, String label) =>
-      tester.widget<FilterChip>(chip(label)).onSelected != null;
-
-  bool chipSelected(WidgetTester tester, String label) =>
-      tester.widget<FilterChip>(chip(label)).selected;
-
-  Future<void> tapChip(WidgetTester tester, String label) async {
-    await tester.tap(chip(label));
-    await tester.pumpAndSettle();
-  }
-
   Future<void> type(WidgetTester tester, String text) async {
     await tester.enterText(find.byType(TextField), text);
     await tester.pumpAndSettle();
@@ -120,6 +106,9 @@ void main() {
 
   String searchText(WidgetTester tester) =>
       tester.widget<TextField>(find.byType(TextField)).controller!.text;
+
+  String headerCount(WidgetTester tester) =>
+      tester.widget<Text>(find.byKey(const ValueKey('trucks-count'))).data!;
 
   /// The truck numbers on screen, top to bottom.
   List<String> shown(WidgetTester tester) {
@@ -136,68 +125,91 @@ void main() {
     return found;
   }
 
-  Finder tileOf(String number) =>
-      find.ancestor(of: find.text(number), matching: find.byType(InkWell));
+  Finder card(String id) => find.byKey(ValueKey('truck-card-$id'));
 
-  Finder inTile(String number, String text) =>
-      find.descendant(of: tileOf(number), matching: find.text(text));
+  Finder inCard(String id, String text) =>
+      find.descendant(of: card(id), matching: find.text(text));
 
-  group('the chips', () {
-    testWidgets('All lists every truck by number, ignoring case', (
-      tester,
-    ) async {
+  group('the list', () {
+    testWidgets('every truck by number, the reference header, the search '
+        'pill and no filter chips', (tester) async {
       final (repo, _) = await seeded();
       await pumpTrucks(tester, repo);
 
+      expect(find.text('Trucks & Fleet'), findsOneWidget);
+      expect(headerCount(tester), '4 vehicles');
+      expect(find.byType(AppSearchField), findsOneWidget);
+      expect(find.text('Search KL plate, driver, owner...'), findsOneWidget);
+      expect(find.byType(FilterChip), findsNothing);
       expect(shown(tester), all);
-      expect(chipSelected(tester, 'All'), isTrue);
-      expect(inTile('KL-01-AA-1111', '3 loads'), findsOneWidget);
-      expect(inTile('KL-02-BB-2222', '0 loads'), findsOneWidget);
     });
 
-    testWidgets('With loads shows only trucks that have carried a load', (
+    testWidgets('a card shows plate, status, people, type and trips', (
       tester,
     ) async {
       final (repo, _) = await seeded();
       await pumpTrucks(tester, repo);
 
-      await tapChip(tester, 'With loads');
-
-      expect(shown(tester), withLoads);
-      expect(chipSelected(tester, 'With loads'), isTrue);
-      expect(find.text('Showing 2 of 4'), findsOneWidget);
+      expect(inCard('t1', 'Active'), findsOneWidget);
+      expect(
+        inCard('t1', 'Driver: Ravi · Owner: Sunil Transports'),
+        findsOneWidget,
+      );
+      expect(inCard('t1', '10-Wheeler · 28 tons'), findsOneWidget);
+      expect(inCard('t1', '3 trips'), findsOneWidget);
+      expect(inCard('t3', 'Service'), findsOneWidget);
+      expect(inCard('t3', '1 trip'), findsOneWidget);
+      expect(inCard('t2', 'No driver or owner set'), findsOneWidget);
     });
 
-    testWidgets('No loads shows trucks with a zero count', (tester) async {
+    testWidgets('tapping a card opens the truck detail', (tester) async {
       final (repo, _) = await seeded();
       await pumpTrucks(tester, repo);
 
-      await tapChip(tester, 'No loads');
+      await tester.tap(find.text('KL-04-DD-4444'));
+      await tester.pumpAndSettle();
 
-      expect(shown(tester), noLoads);
-      expect(chipSelected(tester, 'No loads'), isTrue);
-      expect(find.text('Showing 2 of 4'), findsOneWidget);
+      final detail = tester.widget<TruckDetailPage>(
+        find.byType(TruckDetailPage),
+      );
+      expect(detail.truckId, 't4');
     });
 
-    testWidgets('the search narrows the chip\'s list', (tester) async {
-      final (repo, _) = await seeded();
-      await pumpTrucks(tester, repo);
-
-      await tapChip(tester, 'No loads');
-      await type(tester, 'mohan');
-      expect(shown(tester), ['KL-04-DD-4444']);
-
-      await type(tester, 'ravi');
-      expect(find.byType(NoMatchesState), findsOneWidget);
-      expect(find.text("No trucks without loads match 'ravi'"), findsOneWidget);
-
-      await tapChip(tester, 'With loads');
-      expect(shown(tester), ['KL-01-AA-1111']);
-    });
-
-    testWidgets('a plate typed without dashes or in another case finds it', (
+    testWidgets('the amber add button opens the empty Add Truck form', (
       tester,
     ) async {
+      final (repo, _) = await seeded();
+      await pumpTrucks(tester, repo);
+
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+
+      final form = tester.widget<TruckFormPage>(find.byType(TruckFormPage));
+      expect(form.truck, isNull);
+      expect(find.text('Add Truck'), findsOneWidget);
+    });
+
+    testWidgets('at the 390×844 baseline nothing overflows', (tester) async {
+      final (repo, _) = await seeded();
+      await repo.saveTruck(
+        Truck(
+          id: 't9',
+          number: 'KL-99-ZZZ-9999',
+          driverName: 'A very long driver name that cannot fit',
+          ownerName: 'An even longer owner and company name',
+          truckType: '10-Wheeler Tipper',
+          capacity: 12345.5,
+          createdAt: DateTime(2026, 1, 1),
+        ),
+      );
+      await pumpTrucks(tester, repo, size: const Size(390, 844));
+
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('search', () {
+    testWidgets('ignores dashes, spaces and case in a plate', (tester) async {
       final (repo, _) = await seeded();
       await pumpTrucks(tester, repo);
 
@@ -206,16 +218,19 @@ void main() {
 
       await type(tester, 'KL 03 CC');
       expect(shown(tester), ['kl-03-cc-3333']);
+
+      await type(tester, 'kl-04 dd');
+      expect(shown(tester), ['KL-04-DD-4444']);
     });
 
-    testWidgets('driver, owner and phone are searched', (tester) async {
+    testWidgets('finds driver, owner and phone', (tester) async {
       final (repo, _) = await seeded();
       await pumpTrucks(tester, repo);
 
       await type(tester, 'anil');
       expect(shown(tester), ['kl-03-cc-3333']);
 
-      await type(tester, 'sunil trans');
+      await type(tester, 'SUNIL trans');
       expect(shown(tester), ['KL-01-AA-1111']);
 
       await type(tester, '98470 12345');
@@ -223,6 +238,16 @@ void main() {
 
       await type(tester, '+91 90000-11111');
       expect(shown(tester), ['KL-04-DD-4444']);
+    });
+
+    testWidgets('the header still counts the whole fleet', (tester) async {
+      final (repo, _) = await seeded();
+      await pumpTrucks(tester, repo);
+
+      await type(tester, 'ravi');
+
+      expect(shown(tester), ['KL-01-AA-1111']);
+      expect(headerCount(tester), '4 vehicles');
     });
 
     testWidgets('a query of only punctuation matches nothing', (tester) async {
@@ -236,129 +261,100 @@ void main() {
       expect(shown(tester), isEmpty);
     });
 
-    testWidgets('the count line and Clear appear only while something is '
-        'active', (tester) async {
+    testWidgets('no match shows the empty state; Clear filters brings every '
+        'truck back', (tester) async {
       final (repo, _) = await seeded();
       await pumpTrucks(tester, repo);
-      expect(find.textContaining('Showing'), findsNothing);
 
-      await tapChip(tester, 'With loads');
-      expect(find.text('Showing 2 of 4'), findsOneWidget);
+      await type(tester, 'zzz');
+      expect(find.byType(NoMatchesState), findsOneWidget);
+      expect(find.text("No trucks match 'zzz'"), findsOneWidget);
+      expect(find.text('Add Truck'), findsNothing);
+      expect(find.byType(FloatingActionButton), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('list-filter-clear')));
+      await tester.tap(find.text('Clear filters'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Showing'), findsNothing);
+      expect(searchText(tester), '');
       expect(shown(tester), all);
-      expect(chipSelected(tester, 'All'), isTrue);
+    });
+
+    testWidgets('typing causes no stats read', (tester) async {
+      final (repo, ds) = await seeded();
+      await pumpTrucks(tester, repo);
+      final reads = ds.truckRangeCalls;
+
+      await type(tester, 'ravi');
+      await type(tester, 'kl');
+      await type(tester, '');
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(ds.truckRangeCalls, reads);
     });
   });
 
-  group('stats that have not arrived', () {
-    testWidgets('while loading, the load chips are disabled and tiles say '
-        '"… loads"', (tester) async {
+  group('the search survives', () {
+    testWidgets('a pull-to-refresh', (tester) async {
       final (repo, ds) = await seeded();
-      ds.statsGate = Completer<void>();
-      await pumpTrucks(tester, repo, settle: false);
+      await pumpTrucks(tester, repo);
+      await type(tester, 'dd');
+      final reads = ds.truckRangeCalls;
 
-      expect(chipEnabled(tester, 'All'), isTrue);
-      expect(chipEnabled(tester, 'With loads'), isFalse);
-      expect(chipEnabled(tester, 'No loads'), isFalse);
-      expect(find.text('… loads'), findsNWidgets(4));
-      expect(shown(tester), all, reason: 'the list is already there');
+      await pull(tester);
 
-      await tester.tap(chip('No loads'));
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Stats loading'), findsOneWidget);
-      expect(shown(tester), all, reason: 'a disabled chip does nothing');
-
-      // Search works without stats.
-      await tester.enterText(find.byType(TextField), 'mohan');
-      await tester.pump();
+      expect(ds.truckRangeCalls, reads + 1, reason: 'the pull re-read');
+      expect(searchText(tester), 'dd');
       expect(shown(tester), ['KL-04-DD-4444']);
-      await tester.enterText(find.byType(TextField), '');
-      await tester.pump();
-
-      ds.statsGate!.complete();
-      await tester.pumpAndSettle();
-
-      expect(chipEnabled(tester, 'With loads'), isTrue);
-      expect(chipEnabled(tester, 'No loads'), isTrue);
-      expect(find.text('… loads'), findsNothing);
-      expect(inTile('KL-01-AA-1111', '3 loads'), findsOneWidget);
     });
 
-    testWidgets('when they cannot be read, the chips stay disabled and tiles '
-        'say "— loads"', (tester) async {
+    testWidgets('a failed pull', (tester) async {
       final (repo, ds) = await seeded();
-      ds.failStatsReads = true;
       await pumpTrucks(tester, repo);
+      await type(tester, 'mohan');
 
-      expect(chipEnabled(tester, 'With loads'), isFalse);
-      expect(chipEnabled(tester, 'No loads'), isFalse);
-      expect(find.text('— loads'), findsNWidgets(4));
-      expect(find.text('… loads'), findsNothing);
-      expect(shown(tester), all);
-      expect(
-        find.text('simulated stats outage'),
-        findsNothing,
-        reason: 'the first read says nothing, as before',
-      );
-
-      await tester.tap(chip('With loads'));
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Stats unavailable'), findsOneWidget);
-      expect(find.text('Stats loading'), findsNothing);
-    });
-
-    testWidgets('a pull recovers from the dash', (tester) async {
-      final (repo, ds) = await seeded();
-      ds.failStatsReads = true;
-      await pumpTrucks(tester, repo);
-      expect(find.text('— loads'), findsNWidgets(4));
-
+      ds.failMasterReads = true;
       await pull(tester);
-      expect(find.text('simulated stats outage'), findsOneWidget);
-      expect(find.text('— loads'), findsNWidgets(4), reason: 'still failing');
+
+      expect(find.text('simulated reload outage'), findsOneWidget);
+      expect(shown(tester), ['KL-04-DD-4444']);
       await flushToast(tester);
-
-      ds.failStatsReads = false;
-      await pull(tester);
-
-      expect(find.text('— loads'), findsNothing);
-      expect(chipEnabled(tester, 'With loads'), isTrue);
-      expect(inTile('KL-01-AA-1111', '3 loads'), findsOneWidget);
     });
 
-    testWidgets('a failed background reload keeps the counts and the '
-        'chips', (tester) async {
-      final (repo, ds) = await seeded();
+    testWidgets('a repository write: a new truck joins and the count grows', (
+      tester,
+    ) async {
+      final (repo, _) = await seeded();
       await pumpTrucks(tester, repo);
-      await tapChip(tester, 'With loads');
+      await type(tester, 'kl-0');
 
-      ds.failStatsReads = true;
-      await repo.refresh();
-      await tester.pump(const Duration(seconds: 2));
+      await repo.saveTruck(
+        Truck(
+          id: 't5',
+          number: 'KL-05-EE-5555',
+          createdAt: DateTime(2026, 1, 2),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 1100));
       await tester.pumpAndSettle();
 
-      expect(chipEnabled(tester, 'With loads'), isTrue);
-      expect(chipSelected(tester, 'With loads'), isTrue);
-      expect(shown(tester), withLoads);
-      expect(find.text('— loads'), findsNothing);
+      expect(searchText(tester), 'kl-0');
+      expect(shown(tester), [...all, 'KL-05-EE-5555']);
+      expect(headerCount(tester), '5 vehicles');
     });
   });
 
   group('empty states', () {
-    testWidgets('no trucks at all is unchanged: the Add button, no search or '
-        'chips', (tester) async {
+    testWidgets('no trucks at all: the Add button, no search, 0 vehicles', (
+      tester,
+    ) async {
       final (repo, _) = await buildFlakyRepository();
       await pumpTrucks(tester, repo);
 
       expect(find.text('No trucks yet'), findsOneWidget);
       expect(find.text('Add Truck'), findsOneWidget);
-      expect(find.byType(NoMatchesState), findsNothing);
       expect(find.byType(TextField), findsNothing);
-      expect(find.byType(FilterChip), findsNothing);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(headerCount(tester), '0 vehicles');
     });
 
     testWidgets('a read-only session sees no Add button when there are no '
@@ -370,55 +366,10 @@ void main() {
       expect(find.text('Add Truck'), findsNothing);
     });
 
-    testWidgets('a search that matches nobody says so, with Clear filters and '
-        'no Add button', (tester) async {
-      final (repo, _) = await seeded();
-      await pumpTrucks(tester, repo);
-
-      await type(tester, 'zzz');
-
-      expect(find.byType(NoMatchesState), findsOneWidget);
-      expect(find.text('No matches'), findsOneWidget);
-      expect(find.text("No trucks match 'zzz'"), findsOneWidget);
-      expect(find.text('Clear filters'), findsOneWidget);
-      expect(find.text('Add Truck'), findsNothing);
-      expect(find.text('No trucks yet'), findsNothing);
-    });
-
-    testWidgets('Clear filters brings every truck back and empties the '
-        'search', (tester) async {
-      final (repo, _) = await seeded();
-      await pumpTrucks(tester, repo);
-      await tapChip(tester, 'With loads');
-      await type(tester, 'zzz');
-      expect(find.text("No trucks with loads match 'zzz'"), findsOneWidget);
-
-      await tester.tap(find.text('Clear filters'));
-      await tester.pumpAndSettle();
-
-      expect(searchText(tester), '');
-      expect(chipSelected(tester, 'All'), isTrue);
-      expect(shown(tester), all);
-      expect(find.byType(NoMatchesState), findsNothing);
-    });
-
-    testWidgets('With loads when no truck has any says so', (tester) async {
-      final (repo, _) = await buildFlakyRepository();
-      await seedMasters(repo);
-      await pumpTrucks(tester, repo);
-
-      await tapChip(tester, 'With loads');
-
-      expect(find.text('No trucks have any loads yet'), findsOneWidget);
-      expect(find.text('Clear filters'), findsOneWidget);
-      expect(find.text('Add Truck'), findsNothing);
-    });
-
     testWidgets('a filtered-empty list can still be pulled', (tester) async {
       final (repo, ds) = await seeded();
       await pumpTrucks(tester, repo);
       await type(tester, 'zzz');
-      expect(find.byType(NoMatchesState), findsOneWidget);
 
       ds.failMasterReads = true;
       await pull(tester);
@@ -426,129 +377,6 @@ void main() {
       expect(find.text('simulated reload outage'), findsOneWidget);
       expect(find.byType(NoMatchesState), findsOneWidget);
       await flushToast(tester);
-    });
-  });
-
-  group('the filter is the page\'s, and survives', () {
-    testWidgets('a pull-to-refresh', (tester) async {
-      final (repo, ds) = await seeded();
-      await pumpTrucks(tester, repo);
-      await tapChip(tester, 'No loads');
-      await type(tester, 'kl');
-      await type(tester, 'dd');
-      final reads = ds.truckStatsCalls;
-
-      await pull(tester);
-
-      expect(
-        ds.truckStatsCalls,
-        greaterThan(reads),
-        reason: 'the pull re-read',
-      );
-      expect(chipSelected(tester, 'No loads'), isTrue);
-      expect(searchText(tester), 'dd');
-      expect(shown(tester), ['KL-04-DD-4444']);
-    });
-
-    testWidgets('a failed pull', (tester) async {
-      final (repo, ds) = await seeded();
-      await pumpTrucks(tester, repo);
-      await tapChip(tester, 'No loads');
-
-      ds.failMasterReads = true;
-      await pull(tester);
-
-      expect(find.text('simulated reload outage'), findsOneWidget);
-      expect(chipSelected(tester, 'No loads'), isTrue);
-      expect(shown(tester), noLoads);
-      await flushToast(tester);
-    });
-
-    testWidgets('a repository write: a new truck joins No loads, a load '
-        'moves one out', (tester) async {
-      final (repo, _) = await seeded();
-      await pumpTrucks(tester, repo);
-      await tapChip(tester, 'No loads');
-
-      // A truck added now has no stats row yet, which counts as no loads.
-      await repo.saveTruck(
-        Truck(
-          id: 't5',
-          number: 'KL-05-EE-5555',
-          createdAt: DateTime(2026, 1, 2),
-        ),
-      );
-      await tester.pump();
-      expect(shown(tester), [...noLoads, 'KL-05-EE-5555']);
-      expect(chipSelected(tester, 'No loads'), isTrue);
-
-      // The server's answer arrives after the window and agrees.
-      await tester.pump(const Duration(milliseconds: 1100));
-      await tester.pumpAndSettle();
-      expect(shown(tester), [...noLoads, 'KL-05-EE-5555']);
-
-      // A load for the second truck: after the reload it is out of No loads.
-      await seedTruckLoads(repo, truckId: 't2', count: 1);
-      await tester.pump(const Duration(milliseconds: 1100));
-      await tester.pumpAndSettle();
-
-      expect(shown(tester), ['KL-04-DD-4444', 'KL-05-EE-5555']);
-      expect(chipSelected(tester, 'No loads'), isTrue);
-    });
-
-    testWidgets('a write keeps the search too', (tester) async {
-      final (repo, _) = await seeded();
-      await pumpTrucks(tester, repo);
-      await type(tester, 'kl-0');
-      await tapChip(tester, 'With loads');
-
-      await seedTruckLoads(repo, truckId: 't4', count: 2);
-      await tester.pump(const Duration(milliseconds: 1100));
-      await tester.pumpAndSettle();
-
-      expect(searchText(tester), 'kl-0');
-      expect(shown(tester), [
-        'KL-01-AA-1111',
-        'kl-03-cc-3333',
-        'KL-04-DD-4444',
-      ]);
-    });
-  });
-
-  group('requests', () {
-    testWidgets('typing and choosing chips cause no stats read', (
-      tester,
-    ) async {
-      final (repo, ds) = await seeded();
-      await pumpTrucks(tester, repo);
-      final reads = ds.truckStatsCalls;
-
-      await type(tester, 'ravi');
-      await tapChip(tester, 'With loads');
-      await tapChip(tester, 'No loads');
-      await type(tester, '');
-      await tapChip(tester, 'All');
-      await tester.pump(const Duration(seconds: 3));
-
-      expect(ds.truckStatsCalls, reads);
-    });
-
-    testWidgets('a burst of notifications causes ONE stats read', (
-      tester,
-    ) async {
-      final (repo, ds) = await seeded();
-      await pumpTrucks(tester, repo);
-      final reads = ds.truckStatsCalls;
-
-      for (var i = 0; i < 5; i++) {
-        await repo.refresh();
-      }
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(ds.truckStatsCalls, reads, reason: 'still inside the window');
-
-      await tester.pump(const Duration(milliseconds: 600));
-      await tester.pumpAndSettle();
-      expect(ds.truckStatsCalls, reads + 1);
     });
   });
 }

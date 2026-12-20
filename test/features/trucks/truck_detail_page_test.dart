@@ -4,20 +4,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/trucks/model/truck.dart';
 import 'package:laterite_app/features/trucks/view/truck_detail_page.dart';
+import 'package:laterite_app/features/trucks/view/truck_form_page.dart';
 
 import '../../helpers/fake_data_source.dart';
 
+/// Write controls on the truck detail: the pencil is the only one. Delete
+/// moved to the bottom of Edit Truck.
 void main() {
+  final truck = Truck(
+    id: 't1',
+    number: 'KL-01-AB-1234',
+    createdAt: DateTime(2025, 1, 1),
+  );
+
   Future<void> seedOneTruck() async {
     final seeder = await buildTestRepository(canWrite: true);
-    await seeder.saveTruck(
-      Truck(id: 't1', number: 'KL-01-AB-1234', createdAt: DateTime(2025, 1, 1)),
-    );
+    await seeder.saveTruck(truck);
   }
 
-  testWidgets('read-only session hides the edit and delete icons', (
-    tester,
-  ) async {
+  testWidgets('read-only session hides the pencil', (tester) async {
     await seedOneTruck();
     final repo = await buildTestRepository(canWrite: false, resetPrefs: false);
 
@@ -34,9 +39,8 @@ void main() {
     expect(find.byIcon(Icons.delete_outline), findsNothing);
   });
 
-  testWidgets('superuser session shows the edit and delete icons', (
-    tester,
-  ) async {
+  testWidgets('superuser session shows the pencil, which opens Edit Truck '
+      'filled in; there is no delete icon on the detail', (tester) async {
     await seedOneTruck();
     final repo = await buildTestRepository(canWrite: true, resetPrefs: false);
 
@@ -50,6 +54,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.edit_outlined));
+    await tester.pumpAndSettle();
+
+    final form = tester.widget<TruckFormPage>(find.byType(TruckFormPage));
+    expect(form.truck?.id, 't1');
+    expect(find.text('Edit Truck'), findsOneWidget);
   });
 }

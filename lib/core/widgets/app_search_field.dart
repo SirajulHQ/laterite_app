@@ -78,10 +78,16 @@ class AppSearchField extends StatelessWidget {
                       ),
                       decoration: InputDecoration(
                         isCollapsed: true,
+                        // The pill is the field; the theme's filled input
+                        // background would draw a grey box inside it.
+                        filled: false,
                         border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
                         hintText: hint,
                         hintStyle: TextStyle(
-                          color: colors.textTertiary,
+                          color: AppColors.placeholder,
                           fontSize: d.font(14),
                         ),
                         contentPadding: EdgeInsets.symmetric(
