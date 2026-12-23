@@ -288,14 +288,19 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
         toolbarHeight: dimensions.height(66, minScale: 0.9),
         titleSpacing: dimensions.width(16),
         actions: [
-          IconButton(
-            tooltip: 'Filter',
-            icon: Badge(
-              isLabelVisible: !_filters.isEmpty,
-              backgroundColor: AppColors.accent,
-              child: Icon(Icons.tune_rounded, size: dimensions.scale(23)),
+          SizedBox.square(
+            dimension: dimensions.touchHeight(48),
+            child: IconButton(
+              tooltip: 'Filter',
+              padding: EdgeInsets.zero,
+              iconSize: dimensions.scale(24),
+              icon: Badge(
+                isLabelVisible: !_filters.isEmpty,
+                backgroundColor: AppColors.accent,
+                child: const Icon(Icons.tune_rounded),
+              ),
+              onPressed: () => _openFilterSheet(context, repo),
             ),
-            onPressed: () => _openFilterSheet(context, repo),
           ),
           SizedBox(width: dimensions.width(6)),
         ],
@@ -348,11 +353,12 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
 
   Widget _quickFilters(BuildContext context) {
     final dimensions = context.dimensions;
+    final chipHeight = dimensions.height(44, minScale: 1, maxScale: 1.05);
     final dateLabel = _filters.dateRange == null
         ? 'All Dates'
         : LoadsDateRanges.compactLabel(_filters.dateRange!);
     return SizedBox(
-      height: dimensions.touchHeight(44),
+      height: chipHeight,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: EdgeInsets.symmetric(horizontal: dimensions.width(16)),
@@ -670,36 +676,42 @@ class _QuickFilterChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final dimensions = context.dimensions;
     final colors = context.colors;
-    return Material(
-      color: selected ? AppColors.primary : colors.card,
-      shape: StadiumBorder(
-        side: BorderSide(color: selected ? AppColors.primary : colors.border),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const StadiumBorder(),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: dimensions.width(14)),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(
-                  icon,
-                  size: dimensions.scale(15),
-                  color: selected ? Colors.white : colors.textPrimary,
+    final height = dimensions.height(44, minScale: 1, maxScale: 1.05);
+    return SizedBox(
+      height: height,
+      child: Material(
+        color: selected ? AppColors.primary : colors.card,
+        shape: StadiumBorder(
+          side: BorderSide(color: selected ? AppColors.primary : colors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const StadiumBorder(),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: dimensions.width(14)),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (icon != null) ...[
+                  Icon(
+                    icon,
+                    size: dimensions.scale(16),
+                    color: selected ? Colors.white : colors.textPrimary,
+                  ),
+                  SizedBox(width: dimensions.width(6)),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: selected ? Colors.white : colors.textPrimary,
+                    fontSize: dimensions.font(12),
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-                SizedBox(width: dimensions.width(6)),
               ],
-              Text(
-                label,
-                style: TextStyle(
-                  color: selected ? Colors.white : colors.textPrimary,
-                  fontSize: dimensions.font(12),
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

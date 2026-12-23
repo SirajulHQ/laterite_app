@@ -45,6 +45,9 @@ class AppSearchField extends StatelessWidget {
           return ValueListenableBuilder<TextEditingValue>(
             valueListenable: controller,
             builder: (context, value, _) => Container(
+              constraints: BoxConstraints(
+                minHeight: d.height(46, minScale: 1, maxScale: 1.05),
+              ),
               decoration: BoxDecoration(
                 color: enabled ? colors.card : colors.surfaceLight,
                 borderRadius: BorderRadius.circular(AppRadii.full),
@@ -72,28 +75,23 @@ class AppSearchField extends StatelessWidget {
                       onChanged: onChanged,
                       onSubmitted: onSubmitted,
                       textInputAction: TextInputAction.search,
+                      textAlignVertical: TextAlignVertical.center,
+                      cursorColor: AppColors.primary,
                       style: TextStyle(
                         fontSize: d.font(14),
                         color: colors.textPrimary,
                       ),
-                      decoration: InputDecoration(
-                        isCollapsed: true,
-                        // The pill is the field; the theme's filled input
-                        // background would draw a grey box inside it.
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        disabledBorder: InputBorder.none,
+                      // A collapsed decoration prevents the app-wide filled
+                      // input theme from painting a second rounded field
+                      // inside this widget's outlined search pill.
+                      decoration: InputDecoration.collapsed(
                         hintText: hint,
                         hintStyle: TextStyle(
                           color: AppColors.placeholder,
                           fontSize: d.font(14),
                         ),
-                        contentPadding: EdgeInsets.symmetric(
-                          vertical: d.height(13),
-                        ),
-                      ),
+                        fillColor: Colors.transparent,
+                      ).copyWith(filled: false),
                     ),
                   ),
                   if (value.text.isNotEmpty && enabled)
