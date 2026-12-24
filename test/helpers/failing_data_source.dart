@@ -200,6 +200,118 @@ class FailingDataSource implements QuarryDataSource {
   }
 
   @override
+  Future<Map<String, dynamic>> saveLabourWorker(
+    Map<String, dynamic> input,
+  ) async {
+    _checkFail();
+    final index = _labour.indexWhere((row) => row['id'] == input['id']);
+    if (index >= 0) {
+      _labour[index] = Map<String, dynamic>.from(input);
+    } else {
+      _labour.add(Map<String, dynamic>.from(input));
+    }
+    return Map<String, dynamic>.from(input);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabourPayrollSummary(
+    String asOf,
+  ) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabourAttendanceMonth({
+    required String labourId,
+    required String month,
+  }) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabourWageLedgerPage({
+    required String labourId,
+    required String asOf,
+    required int offset,
+    required int limit,
+  }) async => const [];
+
+  @override
+  Future<Map<String, dynamic>> countLabourHistory(String labourId) async => {
+    'attendanceCount': 0,
+    'overtimeCount': 0,
+    'advancesCount': 0,
+    'salaryPaymentsCount': 0,
+  };
+
+  @override
+  Future<Map<String, dynamic>?> setLabourAttendance({
+    required String labourId,
+    required String date,
+    required String? status,
+  }) async {
+    _checkFail();
+    if (status == null) return null;
+    return {
+      'id': 'attendance-$labourId-$date',
+      'labourId': labourId,
+      'date': date,
+      'status': status,
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> logLabourOvertime(
+    Map<String, dynamic> input,
+  ) async {
+    _checkFail();
+    return Map<String, dynamic>.from(input);
+  }
+
+  @override
+  Future<Map<String, dynamic>> deleteLabourOvertime(String id) async {
+    _checkFail();
+    return {'id': id, 'labourId': '', 'workDate': '1970-01-01'};
+  }
+
+  @override
+  Future<Map<String, dynamic>> restoreLabourOvertime(String id) async {
+    _checkFail();
+    return {'id': id, 'labourId': '', 'workDate': '1970-01-01'};
+  }
+
+  @override
+  Future<Map<String, dynamic>> recordLabourAdvance(
+    Map<String, dynamic> input,
+  ) async {
+    _checkFail();
+    return Map<String, dynamic>.from(input);
+  }
+
+  @override
+  Future<Map<String, dynamic>> deleteLabourAdvance(String id) async {
+    _checkFail();
+    return {'id': id, 'labourId': '', 'advanceDate': '1970-01-01'};
+  }
+
+  @override
+  Future<Map<String, dynamic>> restoreLabourAdvance(String id) async {
+    _checkFail();
+    return {'id': id, 'labourId': '', 'advanceDate': '1970-01-01'};
+  }
+
+  @override
+  Future<Map<String, dynamic>> payLabourWages(
+    Map<String, dynamic> input,
+  ) async {
+    _checkFail();
+    return Map<String, dynamic>.from(input);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readSalaryPaymentsPage({
+    required String labourId,
+    required int offset,
+    required int limit,
+  }) async => const [];
+
+  @override
   Future<List<Map<String, dynamic>>> recentlyDeleted() async => const [];
 
   @override

@@ -41,8 +41,8 @@ select is(
    from pg_class c
    join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind = 'r'),
-  13,
-  'public holds exactly 13 tables (8 domain + quarries, profiles, two counter tables, audit_log)'
+  16,
+  'public holds exactly 16 tables (8 original domain + 3 payroll event + quarries, profiles, two counter tables, audit_log)'
 );
 
 
@@ -143,21 +143,31 @@ select set_eq(
     -- 0023: filtered total for the Expenses screen. Deliberately listed here
     -- so adding it was a decision, not an oversight.
     'expenses_summary',
+    -- 0050: bounded labour payroll reads and guarded event writes.
+    'labour_attendance_month',
+    'labour_history_counts',
+    'labour_payroll_summary',
+    'labour_wage_ledger',
+    'log_labour_overtime',
     -- 0034/0038: filtered Sales History totals and truthful quantity unit.
     -- This must remain the only function added to this allow-list here.
     'loads_summary',
     -- 0022: filtered total for the Payments screen. Deliberately listed here
     -- so adding it was a decision, not an oversight.
     'payments_summary',
+    'pay_labour_wages',
     -- 0033: the product breakdown over the same range. Deliberately listed here
     -- so adding it was a decision, not an oversight.
     'product_report_range',
     'quarry_dashboard',
     'recently_deleted',
+    'record_labour_advance',
     'record_labour_payment',
     'record_payment',
     'restore_customer',
     'restore_expense',
+    'restore_labour_advance',
+    'restore_labour_overtime',
     'restore_labour',
     'restore_load',
     'restore_payment',
@@ -165,8 +175,12 @@ select set_eq(
     'restore_salary_payment',
     'restore_truck',
     'sales_trend',
+    'save_labour_worker',
+    'set_labour_attendance',
     'soft_delete_customer',
     'soft_delete_expense',
+    'soft_delete_labour_advance',
+    'soft_delete_labour_overtime',
     'soft_delete_labour',
     'soft_delete_load',
     'soft_delete_payment',
@@ -352,16 +366,16 @@ select is(
   (select count(*)::int from pg_proc p
    join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname like 'soft\_delete\_%'),
-  8,
-  'there is a soft_delete_* function for all eight entities'
+  10,
+  'there is a soft_delete_* function for all lifecycle-managed entities'
 );
 
 select is(
   (select count(*)::int from pg_proc p
    join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname like 'restore\_%'),
-  8,
-  'there is a restore_* function for all eight entities'
+  10,
+  'there is a restore_* function for all lifecycle-managed entities'
 );
 
 -- SECURITY DEFINER is the whole reason these exist, and an empty search_path is
@@ -384,8 +398,8 @@ select is(
    where routine_schema = 'public'
      and grantee = 'authenticated'
      and routine_name like 'soft\_delete\_%'),
-  8,
-  'authenticated can call all eight soft_delete_* functions (require_superuser gates them at runtime)'
+  10,
+  'authenticated can call all soft_delete_* functions (require_superuser gates them at runtime)'
 );
 
 
@@ -655,7 +669,7 @@ select is(
 );
 
 
--- ── Audit trigger on all eight domain tables ────────────────────────────────
+-- ── Audit trigger on every domain and payroll event table ───────────────────
 select is(
   (select count(*)::int from pg_trigger t
    join pg_class c on c.oid = t.tgrelid
@@ -663,8 +677,8 @@ select is(
    where n.nspname = 'public'
      and not t.tgisinternal
      and t.tgname like '%\_audit'),
-  8,
-  'all eight domain tables carry the audit trigger'
+  11,
+  'all eight original domain and three payroll event tables carry the audit trigger'
 );
 
 
@@ -692,8 +706,8 @@ select is(
 select is(
   (select count(*)::int from pg_policies
    where schemaname = 'public' and policyname like '%recently\_deleted%'),
-  0,
-  'the OR-ed recently-deleted policy is gone'
+  3,
+  'only the three payroll event tables expose retained rows to superusers; parent restore owns their lifecycle'
 );
 
 -- Reading deleted rows is a deliberate, separately gated call.

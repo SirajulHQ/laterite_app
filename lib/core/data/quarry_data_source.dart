@@ -65,6 +65,58 @@ abstract class QuarryDataSource {
 
   Future<void> deleteLabourPayment(String labourId, String paymentId);
 
+  // ── Labour payroll (migration 0050) ────────────────────────────────────
+
+  /// Saves one reviewed worker through `save_labour_worker` and returns the
+  /// authoritative worker in app/camelCase shape.
+  Future<Map<String, dynamic>> saveLabourWorker(Map<String, dynamic> input);
+
+  Future<List<Map<String, dynamic>>> readLabourPayrollSummary(String asOf);
+
+  Future<List<Map<String, dynamic>>> readLabourAttendanceMonth({
+    required String labourId,
+    required String month,
+  });
+
+  /// Returns at most [limit] + 1 rows for caller-side page detection.
+  Future<List<Map<String, dynamic>>> readLabourWageLedgerPage({
+    required String labourId,
+    required String asOf,
+    required int offset,
+    required int limit,
+  });
+
+  Future<Map<String, dynamic>> countLabourHistory(String labourId);
+
+  /// A null [status] clears the live attendance row. The server answers null
+  /// for a clear whether or not a row existed.
+  Future<Map<String, dynamic>?> setLabourAttendance({
+    required String labourId,
+    required String date,
+    required String? status,
+  });
+
+  Future<Map<String, dynamic>> logLabourOvertime(Map<String, dynamic> input);
+
+  Future<Map<String, dynamic>> deleteLabourOvertime(String id);
+
+  Future<Map<String, dynamic>> restoreLabourOvertime(String id);
+
+  Future<Map<String, dynamic>> recordLabourAdvance(Map<String, dynamic> input);
+
+  Future<Map<String, dynamic>> deleteLabourAdvance(String id);
+
+  Future<Map<String, dynamic>> restoreLabourAdvance(String id);
+
+  Future<Map<String, dynamic>> payLabourWages(Map<String, dynamic> input);
+
+  /// Live salary payments for one worker, newest first, with [limit] + 1 rows.
+  Future<List<Map<String, dynamic>>> readSalaryPaymentsPage({
+    required String labourId,
+    required int offset,
+    required int limit,
+  });
+
   // ── Recently deleted, restore, audit log ───────────────────────────────
 
   Future<List<Map<String, dynamic>>> recentlyDeleted();

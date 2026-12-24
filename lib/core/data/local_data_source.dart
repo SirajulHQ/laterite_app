@@ -21,9 +21,91 @@ class LocalDataSource implements QuarryDataSource {
   static const _kDemoPurged = 'demo_purged_v1';
   static const _kChallanSeq = 'challan_seq';
   static const _kReceiptSeqPrefix = 'receipt_seq_';
+  static const _kPayrollMigrated = 'labour_payroll_v1_migrated';
+  static const _kLabourAttendance = 'labour_attendance_v1';
+  static const _kLabourOvertime = 'labour_overtime_v1';
+  static const _kLabourAdvances = 'labour_advances_v1';
+  static const _kSalaryPayments = 'salary_payments_v1';
 
   @override
-  Future<void> initialize() async {}
+  Future<void> initialize() async {
+    if (!_store.getBool(_kPayrollMigrated)) {
+      await _migrateLegacyPayroll();
+    }
+    // Expense and payment writes are separate local-store operations. Repair
+    // their canonical mirror on every startup, even after the one-time legacy
+    // migration has completed.
+    await _reconcileSalaryExpenseMirrors();
+  }
+
+  Future<void> _migrateLegacyPayroll() async {
+    final labour = _store.readList(QuarryCollection.labour.key);
+    final paymentsById = <String, Map<String, dynamic>>{
+      for (final row in _store.readList(_kSalaryPayments))
+        if ((row['id'] ?? '').toString().isNotEmpty)
+          row['id'].toString(): Map<String, dynamic>.from(row),
+    };
+
+    for (final worker in labour) {
+      final labourId = (worker['id'] ?? '').toString();
+      worker['role'] = (worker['role'] ?? 'Other').toString().trim().isEmpty
+          ? 'Other'
+          : worker['role'];
+      worker['wageType'] = worker['wageType'] ?? 'daily';
+      worker['wageRate'] = _num(worker['wageRate']);
+      worker['legacyOtOpeningHours'] =
+          worker['legacyOtOpeningHours'] ?? _num(worker['otHours']);
+      worker['legacyOtOpeningRate'] =
+          worker['legacyOtOpeningRate'] ?? _num(worker['otRate']);
+
+      for (final raw in (worker['payments'] as List<dynamic>? ?? const [])) {
+        if (raw is! Map) continue;
+        final payment = Map<String, dynamic>.from(raw);
+        final id = (payment['id'] ?? '').toString();
+        if (id.isEmpty || paymentsById.containsKey(id)) continue;
+        paymentsById[id] = {
+          ...payment,
+          'labourId': labourId,
+          'createdAt': payment['createdAt'] ?? payment['paidAt'],
+        };
+      }
+    }
+
+    // Match migration 0050 before writing either collection. PostgreSQL orders
+    // timestamptz values by instant, not by their original offset text.
+    final today = _dayKey(QuarryTime.today());
+    for (final payment in paymentsById.values) {
+      final instant = _storedInstant(payment['paidAt']);
+      if (instant == null) {
+        throw StateError('Salary payment date is invalid');
+      }
+      if (_dayKey(QuarryTime.dayOfInstant(instant)).compareTo(today) > 0) {
+        throw StateError(
+          'Live future-dated salary payments must be corrected before payroll migration',
+        );
+      }
+    }
+
+    for (final worker in labour) {
+      final labourId = (worker['id'] ?? '').toString();
+      final rows =
+          paymentsById.values
+              .where((row) => row['labourId'] == labourId)
+              .toList()
+            ..sort(_salaryPaymentNewestFirst);
+      if (rows.isNotEmpty &&
+          !rows.any((row) => row['settlesThrough'] != null)) {
+        rows.first['settlesThrough'] = _paymentDayKey(rows.first);
+        worker['otHours'] = 0;
+      }
+    }
+
+    final normalizedPayments = paymentsById.values.toList();
+    _embedSalaryPayments(labour, normalizedPayments);
+    await _store.writeList(_kSalaryPayments, normalizedPayments);
+    await _store.writeList(QuarryCollection.labour.key, labour);
+    await _store.setBool(_kPayrollMigrated, true);
+  }
 
   @override
   Future<List<Map<String, dynamic>>> readProducts() async =>
@@ -144,6 +226,7 @@ class LocalDataSource implements QuarryDataSource {
           throw StateError('Labour is not available in this quarry'),
     ];
     created['dispatcherName'] = created['dispatcherName'] ?? '';
+    await _guardPerLoadPayrollDate(labourIds, created['loadedAt']);
     final loads = await readLoads();
     loads.insert(0, created);
     await writeLoads(loads);
@@ -259,61 +342,940 @@ class LocalDataSource implements QuarryDataSource {
     if (index < 0) {
       throw StateError('This load no longer exists');
     }
+    final previous = loads[index];
     // These values are frozen at creation, including the ordered labour names.
     final updated = <String, dynamic>{
-      ...loads[index],
+      ...previous,
       ...row,
-      'challanNumber': loads[index]['challanNumber'],
-      'productName': loads[index]['productName'],
-      'dispatcherName': loads[index]['dispatcherName'] ?? '',
-      'labourAssignments': loads[index]['labourAssignments'] ?? const [],
+      'challanNumber': previous['challanNumber'],
+      'productName': previous['productName'],
+      'dispatcherName': previous['dispatcherName'] ?? '',
+      'labourAssignments': previous['labourAssignments'] ?? const [],
     };
+    if (updated['loadedAt'] != previous['loadedAt']) {
+      final labourIds = _loadLabourIds(previous);
+      await _guardPerLoadPayrollDate(labourIds, previous['loadedAt']);
+      await _guardPerLoadPayrollDate(labourIds, updated['loadedAt']);
+    }
     loads[index] = updated;
     await writeLoads(loads);
     return Map<String, dynamic>.from(updated);
   }
 
-  @override
-  Future<Map<String, dynamic>> recordLabourPayment(
-    Map<String, dynamic> input,
+  // ── Labour payroll (migration 0050) ────────────────────────────────────
+
+  Future<void> _guardPerLoadPayrollDate(
+    Iterable<String> labourIds,
+    dynamic loadedAt,
   ) async {
-    final labourList = await readLabour();
-    final index = labourList.indexWhere((l) => l['id'] == input['labourId']);
-    if (index < 0) {
-      throw StateError('Labour ${input['labourId']} was not found');
+    final loadDay = _istDayKey(loadedAt);
+    if (loadDay == null) return;
+    final workers = await readLabour();
+    final today = _dayKey(QuarryTime.today());
+    for (final labourId in labourIds.toSet()) {
+      final worker = workers.where((row) => row['id'] == labourId).firstOrNull;
+      if (worker == null ||
+          worker['wageType'] != 'per_load' ||
+          worker['wageEffectiveFrom'] == null ||
+          _num(worker['wageRate']) <= 0) {
+        continue;
+      }
+      final periodStart = (await _calculateLabourPayroll(
+        labourId,
+        today,
+      ))['periodStart'].toString();
+      if (loadDay.compareTo(periodStart) < 0) {
+        throw StateError(
+          'Load date is before the current payroll period for assigned labour $labourId',
+        );
+      }
+    }
+  }
+
+  List<Map<String, dynamic>> _attendanceRows() =>
+      _store.readList(_kLabourAttendance);
+  List<Map<String, dynamic>> _overtimeRows() =>
+      _store.readList(_kLabourOvertime);
+  List<Map<String, dynamic>> _advanceRows() =>
+      _store.readList(_kLabourAdvances);
+  List<Map<String, dynamic>> _salaryPaymentRows() =>
+      _store.readList(_kSalaryPayments);
+
+  static int _salaryPaymentNewestFirst(
+    Map<String, dynamic> a,
+    Map<String, dynamic> b,
+  ) {
+    final aInstant = _storedInstant(a['paidAt']);
+    final bInstant = _storedInstant(b['paidAt']);
+    final byInstant = (bInstant ?? DateTime.fromMillisecondsSinceEpoch(0))
+        .compareTo(aInstant ?? DateTime.fromMillisecondsSinceEpoch(0));
+    if (byInstant != 0) return byInstant;
+    return (b['id'] ?? '').toString().compareTo((a['id'] ?? '').toString());
+  }
+
+  Set<String> _loadLabourIds(Map<String, dynamic> load) => {
+    ...((load['labourAssignments'] as List<dynamic>? ?? const [])
+        .whereType<Map>()
+        .map((entry) => (entry['id'] ?? '').toString())
+        .where((id) => id.isNotEmpty)),
+    ...((load['labourIds'] as List<dynamic>? ?? const [])
+        .map((id) => id.toString())
+        .where((id) => id.isNotEmpty)),
+  };
+
+  String _paymentDayKey(Map<String, dynamic> row) =>
+      _istDayKey(row['paidAt']) ??
+      (row['paidAt'] ?? '').toString().split('T').first;
+
+  bool _keyBetween(String key, String from, String through) =>
+      key.compareTo(from) >= 0 && key.compareTo(through) <= 0;
+
+  String _plusDays(String key, int days) =>
+      _dayKey(_parseDay(key).add(Duration(days: days)));
+
+  double _roundMoney(double value) => (value * 100).round() / 100;
+
+  void _embedSalaryPayments(
+    List<Map<String, dynamic>> labour,
+    List<Map<String, dynamic>> payments,
+  ) {
+    for (final worker in labour) {
+      final labourId = (worker['id'] ?? '').toString();
+      worker['payments'] =
+          payments
+              .where((payment) => payment['labourId'] == labourId)
+              .map(Map<String, dynamic>.from)
+              .toList()
+            ..sort(_salaryPaymentNewestFirst);
+    }
+  }
+
+  Future<void> _syncEmbeddedSalaryPayments() async {
+    final labour = await readLabour();
+    _embedSalaryPayments(labour, _salaryPaymentRows());
+    await writeLabour(labour);
+  }
+
+  Future<Map<String, dynamic>> _calculateLabourPayroll(
+    String labourId,
+    String asOf, {
+    String? excludePaymentId,
+    List<Map<String, dynamic>>? paymentRows,
+  }) async {
+    final worker = (await readLabour())
+        .where((row) => row['id'] == labourId)
+        .firstOrNull;
+    if (worker == null) {
+      throw StateError('Labour is not available in this quarry');
     }
 
-    final payments = List<Map<String, dynamic>>.from(
-      (labourList[index]['payments'] as List<dynamic>? ?? const []).map(
-        (e) => Map<String, dynamic>.from(e as Map),
-      ),
-    );
-    final entry = {
-      'id': input['id'],
-      'amount': input['amount'],
-      'paidAt': input['paidAt'],
-      'note': input['note'] ?? '',
+    final payments = (paymentRows ?? _salaryPaymentRows())
+        .where(
+          (row) => row['labourId'] == labourId && row['id'] != excludePaymentId,
+        )
+        .toList();
+    final settlements =
+        payments
+            .map((row) => row['settlesThrough']?.toString())
+            .whereType<String>()
+            .where((date) => date.compareTo(asOf) <= 0)
+            .toList()
+          ..sort();
+    final effective = worker['wageEffectiveFrom']?.toString();
+    final created =
+        _istDayKey(worker['createdAt']) ??
+        (worker['createdAt'] ?? asOf).toString().split('T').first;
+    var periodStart = settlements.isNotEmpty
+        ? _plusDays(settlements.last, 1)
+        : (effective ?? created);
+    if (effective != null && effective.compareTo(periodStart) > 0) {
+      periodStart = effective;
+    }
+
+    final wageRate = _num(worker['wageRate']);
+    final needsReview = effective == null || wageRate <= 0;
+    Map<String, dynamic> result({
+      required double earnedUnits,
+      required double baseEarned,
+      required double overtimeHours,
+      required double overtimePay,
+      required double advances,
+      required double partialPayments,
+      required double pending,
+    }) => {
+      'labourId': labourId,
+      'labourName': worker['name'] ?? '',
+      'labourRole': worker['role'] ?? 'Other',
+      'wageType': worker['wageType'] ?? 'daily',
+      'wageRate': wageRate,
+      'periodStart': periodStart,
+      'periodEnd': asOf,
+      'needsWageReview': needsReview,
+      'earnedUnits': earnedUnits,
+      'baseEarned': baseEarned,
+      'overtimeHours': overtimeHours,
+      'overtimePay': overtimePay,
+      'advancesTotal': advances,
+      'partialPaymentsTotal': partialPayments,
+      'pending': pending,
     };
-    payments.insert(0, entry);
-    labourList[index] = {...labourList[index], 'payments': payments};
-    await writeLabour(labourList);
-    return entry;
+
+    if (needsReview || periodStart.compareTo(asOf) > 0) {
+      return result(
+        earnedUnits: 0,
+        baseEarned: 0,
+        overtimeHours: 0,
+        overtimePay: 0,
+        advances: 0,
+        partialPayments: 0,
+        pending: 0,
+      );
+    }
+
+    double units;
+    if ((worker['wageType'] ?? 'daily') == 'per_load') {
+      units = (await readLoads())
+          .where((load) {
+            final day = _istDayKey(load['loadedAt']);
+            final ids = _loadLabourIds(load);
+            return day != null &&
+                _keyBetween(day, periodStart, asOf) &&
+                ids.contains(labourId);
+          })
+          .length
+          .toDouble();
+    } else {
+      units = _attendanceRows()
+          .where(
+            (row) =>
+                row['labourId'] == labourId &&
+                row['status'] == 'present' &&
+                _keyBetween(row['date'].toString(), periodStart, asOf),
+          )
+          .length
+          .toDouble();
+    }
+
+    final overtime = _overtimeRows().where(
+      (row) =>
+          row['labourId'] == labourId &&
+          _keyBetween(row['workDate'].toString(), periodStart, asOf),
+    );
+    final datedHours = overtime.fold(
+      0.0,
+      (sum, row) => sum + _num(row['hours']),
+    );
+    final datedPay = overtime.fold(
+      0.0,
+      (sum, row) => sum + _num(row['hours']) * _num(row['rate']),
+    );
+    final includeOpening = settlements.isEmpty;
+    final legacyHours = includeOpening
+        ? _num(worker['legacyOtOpeningHours'] ?? worker['otHours'])
+        : 0.0;
+    final legacyPay = includeOpening
+        ? legacyHours * _num(worker['legacyOtOpeningRate'] ?? worker['otRate'])
+        : 0.0;
+    final advances = _advanceRows()
+        .where(
+          (row) =>
+              row['labourId'] == labourId &&
+              _keyBetween(row['advanceDate'].toString(), periodStart, asOf),
+        )
+        .fold(0.0, (sum, row) => sum + _num(row['amount']));
+    final partial = payments
+        .where(
+          (row) =>
+              row['settlesThrough'] == null &&
+              _keyBetween(_paymentDayKey(row), periodStart, asOf),
+        )
+        .fold(0.0, (sum, row) => sum + _num(row['amount']));
+    final base = _roundMoney(units * wageRate);
+    final overtimePay = _roundMoney(legacyPay + datedPay);
+    final pending = _roundMoney(
+      (base + overtimePay - advances - partial).clamp(0, double.infinity),
+    );
+    return result(
+      earnedUnits: units,
+      baseEarned: base,
+      overtimeHours: legacyHours + datedHours,
+      overtimePay: overtimePay,
+      advances: _roundMoney(advances),
+      partialPayments: _roundMoney(partial),
+      pending: pending,
+    );
   }
 
   @override
-  Future<void> deleteLabourPayment(String labourId, String paymentId) async {
-    final labourList = await readLabour();
-    final index = labourList.indexWhere((l) => l['id'] == labourId);
-    if (index < 0) return;
+  Future<Map<String, dynamic>> saveLabourWorker(
+    Map<String, dynamic> input,
+  ) async {
+    final name = (input['name'] ?? '').toString().trim();
+    final phone = (input['phone'] ?? '').toString().trim();
+    final role = (input['role'] ?? '').toString().trim();
+    final wageType = (input['wageType'] ?? '').toString();
+    final wageRate = _num(input['wageRate']);
+    final otRate = _num(input['otRate']);
+    final effective = input['wageEffectiveFrom']?.toString();
+    final today = _dayKey(QuarryTime.today());
+    if (name.isEmpty || name.length > 120) {
+      throw StateError('Labour name must be 1 to 120 characters');
+    }
+    if (phone.length > 120) {
+      throw StateError('Labour phone must be at most 120 characters');
+    }
+    if (role.isEmpty || role.length > 120) {
+      throw StateError('Labour role must be 1 to 120 characters');
+    }
+    if (!otRate.isFinite || otRate < 0 || otRate > 9999999999.99) {
+      throw StateError(
+        'Labour overtime rate must be non-negative and fit numeric(12,2)',
+      );
+    }
 
-    final payments = List<Map<String, dynamic>>.from(
-      (labourList[index]['payments'] as List<dynamic>? ?? const []).map(
-        (e) => Map<String, dynamic>.from(e as Map),
-      ),
+    final rows = await readLabour();
+    final id = (input['id'] ?? '').toString().isEmpty
+        ? _uuid.v4()
+        : input['id'].toString();
+    final index = rows.indexWhere((row) => row['id'] == id);
+    final incomingUnreviewed = effective == null || wageRate <= 0;
+    if (index >= 0) {
+      final existing = rows[index];
+      final existingUnreviewed =
+          existing['wageEffectiveFrom'] == null ||
+          _num(existing['wageRate']) <= 0;
+      if (existingUnreviewed && incomingUnreviewed) {
+        final updated = {
+          ...existing,
+          // Match the direct PostgREST compatibility update: these are the
+          // only granted identity/default columns. Legacy salary is untouched.
+          'name': name,
+          'phone': phone,
+          'role': role,
+          'otRate': otRate,
+        };
+        rows[index] = updated;
+        await writeLabour(rows);
+        return Map<String, dynamic>.from(updated);
+      }
+    } else if (incomingUnreviewed) {
+      throw StateError(
+        'A new worker needs a canonical wage review before saving. '
+        'Legacy salary is not used as a wage rate.',
+      );
+    }
+
+    if (!const {'daily', 'per_load'}.contains(wageType)) {
+      throw StateError('Labour wage type is required');
+    }
+    if (!wageRate.isFinite || wageRate <= 0 || wageRate > 9999999999.99) {
+      throw StateError(
+        'Labour wage rate must be greater than zero and fit numeric(12,2)',
+      );
+    }
+    if (effective == null) {
+      throw StateError('Labour wage effective date is required');
+    }
+
+    if (index < 0) {
+      if (effective != today) {
+        throw StateError(
+          'A new worker wage effective date must be the current IST date',
+        );
+      }
+      final created = {
+        'id': id,
+        'name': name,
+        'phone': phone,
+        'role': role,
+        'wageType': wageType,
+        'wageRate': wageRate,
+        'wageEffectiveFrom': effective,
+        // Canonical worker creation never accepts legacy payroll state.
+        'salary': 0,
+        'otHours': 0,
+        'otRate': otRate,
+        'legacyOtOpeningHours': 0,
+        'legacyOtOpeningRate': otRate,
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+        'payments': <Map<String, dynamic>>[],
+      };
+      rows.add(created);
+      await writeLabour(rows);
+      return Map<String, dynamic>.from(created);
+    }
+
+    final existing = rows[index];
+    final unreviewed =
+        existing['wageEffectiveFrom'] == null ||
+        _num(existing['wageRate']) <= 0;
+    if (unreviewed && effective != today) {
+      throw StateError(
+        'A worker first wage review must use the current IST date',
+      );
+    }
+    final wageChanged =
+        existing['wageType'] != wageType ||
+        _num(existing['wageRate']) != wageRate ||
+        existing['wageEffectiveFrom'] != effective;
+    if (!unreviewed && wageChanged) {
+      final calculation = await _calculateLabourPayroll(id, today);
+      final start = calculation['periodStart'].toString();
+      if (effective.compareTo(start) < 0 || effective.compareTo(today) > 0) {
+        throw StateError(
+          'Wage effective date must be within the current open payroll period',
+        );
+      }
+      final hasActivity =
+          _attendanceRows().any(
+            (row) =>
+                row['labourId'] == id &&
+                _keyBetween(row['date'].toString(), start, today),
+          ) ||
+          _overtimeRows().any(
+            (row) =>
+                row['labourId'] == id &&
+                _keyBetween(row['workDate'].toString(), start, today),
+          ) ||
+          _advanceRows().any(
+            (row) =>
+                row['labourId'] == id &&
+                _keyBetween(row['advanceDate'].toString(), start, today),
+          ) ||
+          _salaryPaymentRows().any(
+            (row) =>
+                row['labourId'] == id &&
+                row['settlesThrough'] == null &&
+                _keyBetween(_paymentDayKey(row), start, today),
+          ) ||
+          (await readLoads()).any((load) {
+            final day = _istDayKey(load['loadedAt']);
+            final assigned = _loadLabourIds(load).contains(id);
+            return assigned && day != null && _keyBetween(day, start, today);
+          });
+      if (hasActivity) {
+        throw StateError(
+          'Wage configuration cannot change after the current open period has payroll activity',
+        );
+      }
+    }
+
+    final updated = {
+      ...existing,
+      'name': name,
+      'phone': phone,
+      'role': role,
+      'wageType': wageType,
+      'wageRate': wageRate,
+      'otRate': otRate,
+      'wageEffectiveFrom': effective,
+    };
+    rows[index] = updated;
+    await writeLabour(rows);
+    return Map<String, dynamic>.from(updated);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabourPayrollSummary(
+    String asOf,
+  ) async {
+    final today = _dayKey(QuarryTime.today());
+    if (asOf.compareTo(today) > 0) {
+      throw StateError('Payroll as-of date cannot be in the future');
+    }
+    final rows = <Map<String, dynamic>>[];
+    for (final worker in await readLabour()) {
+      rows.add(await _calculateLabourPayroll(worker['id'].toString(), asOf));
+    }
+    rows.sort((a, b) {
+      final byName = a['labourName'].toString().toLowerCase().compareTo(
+        b['labourName'].toString().toLowerCase(),
+      );
+      return byName != 0
+          ? byName
+          : a['labourId'].toString().compareTo(b['labourId'].toString());
+    });
+    return rows;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabourAttendanceMonth({
+    required String labourId,
+    required String month,
+  }) async {
+    if (!(await readLabour()).any((row) => row['id'] == labourId)) {
+      throw StateError('Labour is not available in this quarry');
+    }
+    final start = _parseDay(month);
+    final monthStart = DateTime(start.year, start.month);
+    final today = QuarryTime.today();
+    if (monthStart.isAfter(today)) return [];
+    final end = DateTime(start.year, start.month + 1, 0);
+    final through = end.isAfter(today) ? today : end;
+    final byDate = <String, Map<String, dynamic>>{};
+    for (final row in _attendanceRows().where(
+      (row) => row['labourId'] == labourId,
+    )) {
+      final date = row['date'].toString();
+      if (!_keyBetween(date, _dayKey(monthStart), _dayKey(through))) continue;
+      byDate[date] = {
+        'date': date,
+        'attendanceId': row['id'],
+        'status': row['status'],
+        'overtimeId': null,
+        'overtimeHours': 0,
+        'overtimeRate': 0,
+        'overtimeNote': '',
+      };
+    }
+    for (final row in _overtimeRows().where(
+      (row) => row['labourId'] == labourId,
+    )) {
+      final date = row['workDate'].toString();
+      if (!_keyBetween(date, _dayKey(monthStart), _dayKey(through))) continue;
+      byDate.update(
+        date,
+        (day) => {
+          ...day,
+          'overtimeId': row['id'],
+          'overtimeHours': row['hours'],
+          'overtimeRate': row['rate'],
+          'overtimeNote': row['note'] ?? '',
+        },
+        ifAbsent: () => {
+          'date': date,
+          'attendanceId': null,
+          'status': null,
+          'overtimeId': row['id'],
+          'overtimeHours': row['hours'],
+          'overtimeRate': row['rate'],
+          'overtimeNote': row['note'] ?? '',
+        },
+      );
+    }
+    final result = byDate.values.toList()
+      ..sort((a, b) => a['date'].toString().compareTo(b['date'].toString()));
+    return result;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabourWageLedgerPage({
+    required String labourId,
+    required String asOf,
+    required int offset,
+    required int limit,
+  }) async {
+    final today = _dayKey(QuarryTime.today());
+    if (asOf.compareTo(today) > 0) {
+      throw StateError('Payroll as-of date cannot be in the future');
+    }
+    if (limit < 1 || limit > 199 || offset < 0) {
+      throw StateError('Invalid ledger page');
+    }
+    final calculation = await _calculateLabourPayroll(labourId, asOf);
+    final start = calculation['periodStart'].toString();
+    final rows = <Map<String, dynamic>>[
+      {
+        'entryType': 'earned',
+        'entryId': null,
+        'date': asOf,
+        'title': 'Base wages',
+        'subtitle': '${calculation['earnedUnits']} earned units',
+        'amount': calculation['baseEarned'],
+        'sortDate': asOf,
+        'sortAt': QuarryTime.dayStartUtc(_parseDay(asOf)).toIso8601String(),
+        'sortPriority': 30,
+      },
+      {
+        'entryType': 'overtime',
+        'entryId': null,
+        'date': asOf,
+        'title': 'Overtime',
+        'subtitle': '${calculation['overtimeHours']} hours',
+        'amount': calculation['overtimePay'],
+        'sortDate': asOf,
+        'sortAt': QuarryTime.dayStartUtc(_parseDay(asOf)).toIso8601String(),
+        'sortPriority': 20,
+      },
+      for (final row in _advanceRows().where(
+        (row) =>
+            row['labourId'] == labourId &&
+            _keyBetween(row['advanceDate'].toString(), start, asOf),
+      ))
+        {
+          'entryType': 'advance',
+          'entryId': row['id'],
+          'date': row['advanceDate'],
+          'title': 'Advance',
+          'subtitle':
+              '${row['method'].toString().toUpperCase()}${(row['note'] ?? '').toString().isEmpty ? '' : ' · ${row['note']}'}',
+          'amount': -_num(row['amount']),
+          'sortDate': row['advanceDate'],
+          'sortAt': row['createdAt'],
+          'sortPriority': 10,
+        },
+      for (final row in _salaryPaymentRows().where(
+        (row) =>
+            row['labourId'] == labourId &&
+            row['settlesThrough'] == null &&
+            _keyBetween(_paymentDayKey(row), start, asOf),
+      ))
+        {
+          'entryType': 'payment',
+          'entryId': row['id'],
+          'date': _paymentDayKey(row),
+          'title': 'Partial wage payment',
+          'subtitle': row['note'] ?? '',
+          'amount': -_num(row['amount']),
+          'sortDate': _paymentDayKey(row),
+          'sortAt': row['paidAt'],
+          'sortPriority': 0,
+        },
+    ];
+    rows.sort((a, b) {
+      var compared = b['sortDate'].toString().compareTo(
+        a['sortDate'].toString(),
+      );
+      if (compared != 0) return compared;
+      compared = b['sortAt'].toString().compareTo(a['sortAt'].toString());
+      if (compared != 0) return compared;
+      compared = (_num(b['sortPriority']) - _num(a['sortPriority'])).sign
+          .toInt();
+      if (compared != 0) return compared;
+      return b['entryId'].toString().compareTo(a['entryId'].toString());
+    });
+    return rows.skip(offset).take(limit + 1).toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>> countLabourHistory(String labourId) async {
+    if (!(await readLabour()).any((row) => row['id'] == labourId)) {
+      throw StateError('Labour is not available in this quarry');
+    }
+    return {
+      'attendanceCount': _attendanceRows()
+          .where((row) => row['labourId'] == labourId)
+          .length,
+      'overtimeCount': _overtimeRows()
+          .where((row) => row['labourId'] == labourId)
+          .length,
+      'advancesCount': _advanceRows()
+          .where((row) => row['labourId'] == labourId)
+          .length,
+      'salaryPaymentsCount': _salaryPaymentRows()
+          .where((row) => row['labourId'] == labourId)
+          .length,
+    };
+  }
+
+  Future<String> _openPeriodStart(String labourId) async =>
+      (await _calculateLabourPayroll(
+        labourId,
+        _dayKey(QuarryTime.today()),
+      ))['periodStart'].toString();
+
+  void _guardPayrollDate(String date, String start, String label) {
+    final today = _dayKey(QuarryTime.today());
+    if (date.compareTo(today) > 0) {
+      throw StateError('$label cannot be recorded for a future date');
+    }
+    if (date.compareTo(start) < 0) {
+      throw StateError('$label date is before the current payroll period');
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>?> setLabourAttendance({
+    required String labourId,
+    required String date,
+    required String? status,
+  }) async {
+    final start = await _openPeriodStart(labourId);
+    _guardPayrollDate(date, start, 'Attendance');
+    final rows = _attendanceRows();
+    final index = rows.indexWhere(
+      (row) => row['labourId'] == labourId && row['date'] == date,
     );
-    payments.removeWhere((p) => p['id'] == paymentId);
-    labourList[index] = {...labourList[index], 'payments': payments};
-    await writeLabour(labourList);
+    if (status == null) {
+      if (index >= 0) rows.removeAt(index);
+      await _store.writeList(_kLabourAttendance, rows);
+      return null;
+    }
+    if (!const {'present', 'absent', 'off'}.contains(status)) {
+      throw StateError('Attendance status is invalid');
+    }
+    final now = DateTime.now().toUtc().toIso8601String();
+    final row = {
+      'id': index >= 0 ? rows[index]['id'] : _uuid.v4(),
+      'labourId': labourId,
+      'date': date,
+      'status': status,
+      'createdAt': index >= 0 ? rows[index]['createdAt'] : now,
+      'updatedAt': now,
+    };
+    if (index >= 0) {
+      rows[index] = row;
+    } else {
+      rows.add(row);
+    }
+    await _store.writeList(_kLabourAttendance, rows);
+    return row;
+  }
+
+  @override
+  Future<Map<String, dynamic>> logLabourOvertime(
+    Map<String, dynamic> input,
+  ) async {
+    final labourId = input['labourId'].toString();
+    final date = input['workDate'].toString();
+    final hours = _num(input['hours']);
+    final rate = _roundMoney(_num(input['rate']));
+    final start = await _openPeriodStart(labourId);
+    _guardPayrollDate(date, start, 'Overtime');
+    if (!hours.isFinite ||
+        hours < 0.5 ||
+        hours > 16 ||
+        (hours * 2).roundToDouble() != hours * 2) {
+      throw StateError(
+        'Overtime hours must be finite and 0.5 to 16 in 0.5 hour increments',
+      );
+    }
+    if (!rate.isFinite || rate < 0 || rate > 9999999999.99) {
+      throw StateError('Overtime rate must be between zero and 9999999999.99');
+    }
+    final rows = _overtimeRows();
+    final requestedId = (input['id'] ?? '').toString();
+    var index = requestedId.isEmpty
+        ? rows.indexWhere(
+            (row) => row['labourId'] == labourId && row['workDate'] == date,
+          )
+        : rows.indexWhere((row) => row['id'] == requestedId);
+    if (index >= 0 &&
+        (rows[index]['labourId'] != labourId ||
+            rows[index]['workDate'] != date)) {
+      throw StateError('That id already belongs to another overtime entry');
+    }
+    if (requestedId.isNotEmpty &&
+        index < 0 &&
+        rows.any(
+          (row) => row['labourId'] == labourId && row['workDate'] == date,
+        )) {
+      throw StateError('A live overtime entry already exists for that date');
+    }
+    final now = DateTime.now().toUtc().toIso8601String();
+    final row = {
+      'id': index >= 0
+          ? rows[index]['id']
+          : (requestedId.isEmpty ? _uuid.v4() : requestedId),
+      'labourId': labourId,
+      'workDate': date,
+      'hours': hours,
+      'rate': rate,
+      'note': input['note'] ?? '',
+      'createdAt': index >= 0 ? rows[index]['createdAt'] : now,
+      'updatedAt': now,
+    };
+    if (index >= 0) {
+      rows[index] = row;
+    } else {
+      rows.add(row);
+    }
+    await _store.writeList(_kLabourOvertime, rows);
+    return row;
+  }
+
+  @override
+  Future<Map<String, dynamic>> deleteLabourOvertime(String id) async {
+    final rows = _overtimeRows();
+    final index = rows.indexWhere((row) => row['id'] == id);
+    if (index < 0) throw StateError('Overtime entry not found');
+    final row = rows[index];
+    _guardPayrollDate(
+      row['workDate'].toString(),
+      await _openPeriodStart(row['labourId'].toString()),
+      'Overtime',
+    );
+    rows.removeAt(index);
+    await _store.writeList(_kLabourOvertime, rows);
+    return row;
+  }
+
+  @override
+  Future<Map<String, dynamic>> restoreLabourOvertime(String id) =>
+      throw UnsupportedError(
+        'Local payroll deletes are immediate and cannot be restored.',
+      );
+
+  @override
+  Future<Map<String, dynamic>> recordLabourAdvance(
+    Map<String, dynamic> input,
+  ) async {
+    final labourId = input['labourId'].toString();
+    final date = input['advanceDate'].toString();
+    final amount = _roundMoney(_num(input['amount']));
+    final method = input['method']?.toString();
+    final calculation = await _calculateLabourPayroll(
+      labourId,
+      _dayKey(QuarryTime.today()),
+    );
+    _guardPayrollDate(date, calculation['periodStart'].toString(), 'Advance');
+    if (!amount.isFinite || amount <= 0 || amount > 999999999999.99) {
+      throw StateError(
+        'Advance amount must be between 0.01 and 999999999999.99',
+      );
+    }
+    if (method != 'cash' && method != 'upi') {
+      throw StateError('Advance method must be cash or UPI');
+    }
+    if (amount > _num(calculation['pending'])) {
+      throw StateError('Advance exceeds pending wages');
+    }
+    final rows = _advanceRows();
+    final id = (input['id'] ?? '').toString().isEmpty
+        ? _uuid.v4()
+        : input['id'].toString();
+    final existing = rows.where((row) => row['id'] == id).firstOrNull;
+    if (existing != null) {
+      final same =
+          existing['labourId'] == labourId &&
+          existing['advanceDate'] == date &&
+          _num(existing['amount']) == amount &&
+          existing['method'] == method &&
+          existing['note'] == (input['note'] ?? '');
+      if (same) return existing;
+      throw StateError('That id already belongs to another advance');
+    }
+    final row = {
+      'id': id,
+      'labourId': labourId,
+      'advanceDate': date,
+      'amount': amount,
+      'method': method,
+      'note': input['note'] ?? '',
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
+    };
+    rows.add(row);
+    await _store.writeList(_kLabourAdvances, rows);
+    return row;
+  }
+
+  @override
+  Future<Map<String, dynamic>> deleteLabourAdvance(String id) async {
+    final rows = _advanceRows();
+    final index = rows.indexWhere((row) => row['id'] == id);
+    if (index < 0) throw StateError('Advance not found');
+    final row = rows[index];
+    _guardPayrollDate(
+      row['advanceDate'].toString(),
+      await _openPeriodStart(row['labourId'].toString()),
+      'Advance',
+    );
+    rows.removeAt(index);
+    await _store.writeList(_kLabourAdvances, rows);
+    return row;
+  }
+
+  @override
+  Future<Map<String, dynamic>> restoreLabourAdvance(String id) =>
+      throw UnsupportedError(
+        'Local payroll deletes are immediate and cannot be restored.',
+      );
+
+  @override
+  Future<Map<String, dynamic>> payLabourWages(
+    Map<String, dynamic> input,
+  ) async {
+    final labourId = input['labourId'].toString();
+    final amount = _roundMoney(_num(input['amount']));
+    final paidAt = _storedInstant(input['paidAt']) ?? DateTime.now().toUtc();
+    final paidDay = _dayKey(QuarryTime.dayOfInstant(paidAt));
+    final today = _dayKey(QuarryTime.today());
+    final id = (input['id'] ?? '').toString().isEmpty
+        ? _uuid.v4()
+        : input['id'].toString();
+    if (!amount.isFinite || amount <= 0 || amount > 999999999999.99) {
+      throw StateError(
+        'Wage payment amount must be between 0.01 and 999999999999.99',
+      );
+    }
+    final rows = _salaryPaymentRows();
+    if ((await readExpenses()).any((expense) => expense['id'] == id)) {
+      throw StateError('That id already belongs to an expense');
+    }
+    final existing = rows.where((row) => row['id'] == id).firstOrNull;
+    if (existing != null) {
+      final same =
+          existing['labourId'] == labourId &&
+          _num(existing['amount']) == amount &&
+          existing['note'] == (input['note'] ?? '');
+      if (same) return existing;
+      throw StateError('That id already belongs to another wage payment');
+    }
+    final current = await _calculateLabourPayroll(labourId, today);
+    _guardPayrollDate(paidDay, current['periodStart'].toString(), 'Payment');
+    final onDate = await _calculateLabourPayroll(labourId, paidDay);
+    if (amount > _num(current['pending']) || amount > _num(onDate['pending'])) {
+      throw StateError('Wage payment exceeds pending wages');
+    }
+    final full =
+        _num(onDate['pending']) > 0 && amount == _num(onDate['pending']);
+    final row = {
+      'id': id,
+      'labourId': labourId,
+      'amount': amount,
+      'paidAt': paidAt.toUtc().toIso8601String(),
+      'settlesThrough': full ? paidDay : null,
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
+      'note': input['note'] ?? '',
+    };
+    rows.add(row);
+    await _store.writeList(_kSalaryPayments, rows);
+    if (full) {
+      final labour = await readLabour();
+      final index = labour.indexWhere((worker) => worker['id'] == labourId);
+      if (index >= 0) labour[index]['otHours'] = 0;
+      await writeLabour(labour);
+    }
+    await _syncEmbeddedSalaryPayments();
+    return row;
+  }
+
+  @override
+  Future<Map<String, dynamic>> recordLabourPayment(
+    Map<String, dynamic> input,
+  ) => payLabourWages(input);
+
+  @override
+  Future<void> deleteLabourPayment(String labourId, String paymentId) async {
+    if ((await readExpenses()).any((expense) => expense['id'] == paymentId)) {
+      throw StateError('Delete the expense instead');
+    }
+    final rows = _salaryPaymentRows();
+    final index = rows.indexWhere(
+      (row) => row['id'] == paymentId && row['labourId'] == labourId,
+    );
+    if (index < 0) return;
+    rows.removeAt(index);
+    await _store.writeList(_kSalaryPayments, rows);
+    await _syncEmbeddedSalaryPayments();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readSalaryPaymentsPage({
+    required String labourId,
+    required int offset,
+    required int limit,
+  }) async {
+    if (limit < 1 || limit > 199 || offset < 0) {
+      throw StateError('Invalid salary payment page');
+    }
+    final rows =
+        _salaryPaymentRows()
+            .where((row) => row['labourId'] == labourId)
+            .map(Map<String, dynamic>.from)
+            .toList()
+          ..sort(_salaryPaymentNewestFirst);
+    return rows.skip(offset).take(limit + 1).toList();
   }
 
   // ── Recently deleted, restore, audit log ───────────────────────────────
@@ -356,14 +1318,32 @@ class LocalDataSource implements QuarryDataSource {
         final rows = await readLabour();
         rows.removeWhere((e) => e['id'] == id);
         await writeLabour(rows);
+        final attendance = _attendanceRows()
+          ..removeWhere((row) => row['labourId'] == id);
+        final overtime = _overtimeRows()
+          ..removeWhere((row) => row['labourId'] == id);
+        final advances = _advanceRows()
+          ..removeWhere((row) => row['labourId'] == id);
+        final salaryPayments = _salaryPaymentRows()
+          ..removeWhere((row) => row['labourId'] == id);
+        await _store.writeList(_kLabourAttendance, attendance);
+        await _store.writeList(_kLabourOvertime, overtime);
+        await _store.writeList(_kLabourAdvances, advances);
+        await _store.writeList(_kSalaryPayments, salaryPayments);
       case QuarryCollection.expenses:
         final rows = await readExpenses();
+        final payments = _salaryPaymentRows()
+          ..removeWhere((payment) => payment['id'] == id);
         rows.removeWhere((e) => e['id'] == id);
         await writeExpenses(rows);
-        // The server's trigger retires the salary mirror with the expense.
-        await _mirrorSalaryPayment(id, null);
+        await _persistSalaryMirrorState(payments, null);
       case QuarryCollection.loads:
         final loads = await readLoads();
+        final load = loads.where((row) => row['id'] == id).firstOrNull;
+        if (load != null) {
+          final labourIds = _loadLabourIds(load);
+          await _guardPerLoadPayrollDate(labourIds, load['loadedAt']);
+        }
         loads.removeWhere((e) => e['id'] == id);
         await writeLoads(loads);
         final payments = await readPayments();
@@ -1146,13 +2126,17 @@ class LocalDataSource implements QuarryDataSource {
   Future<Map<String, dynamic>> insertExpense(Map<String, dynamic> row) async {
     final expenses = await readExpenses();
     if (expenses.any((e) => e['id'] == row['id'])) {
-      // The server's primary key would reject this too.
       throw StateError('This expense already exists');
     }
     final inserted = Map<String, dynamic>.from(row);
+    final proposedPayments = _salaryPaymentRows()
+      ..removeWhere((payment) => payment['id'] == inserted['id']);
+    final mirror = await _buildSalaryExpenseMirror(inserted, proposedPayments);
+    if (mirror != null) proposedPayments.add(mirror);
+
     expenses.add(inserted);
     await writeExpenses(expenses);
-    await _mirrorSalaryPayment(inserted['id'] as String, inserted);
+    await _persistSalaryMirrorState(proposedPayments, mirror);
     return Map<String, dynamic>.from(inserted);
   }
 
@@ -1163,51 +2147,192 @@ class LocalDataSource implements QuarryDataSource {
     if (index < 0) {
       throw StateError('This expense no longer exists');
     }
-    // createdAt is frozen, as on the server.
     final updated = <String, dynamic>{
       ...row,
       'createdAt': expenses[index]['createdAt'],
     };
+    final proposedPayments = _salaryPaymentRows()
+      ..removeWhere((payment) => payment['id'] == updated['id']);
+    final mirror = await _buildSalaryExpenseMirror(updated, proposedPayments);
+    if (mirror != null) proposedPayments.add(mirror);
+
     expenses[index] = updated;
     await writeExpenses(expenses);
-    await _mirrorSalaryPayment(updated['id'] as String, updated);
+    await _persistSalaryMirrorState(proposedPayments, mirror);
     return Map<String, dynamic>.from(updated);
   }
 
-  /// Local stand-in for the server's `sync_salary_payment` trigger (migration
-  /// 0011): a salary expense with a labour is mirrored into that labour's
-  /// salary history under the same id; any other state retires the mirror.
-  /// [expense] is null when the expense was deleted.
-  Future<void> _mirrorSalaryPayment(
-    String id,
-    Map<String, dynamic>? expense,
-  ) async {
-    final isSalary = expense != null && expense['category'] == 'salary';
-    final labourId = (expense?['labourId'] as String?) ?? '';
-    final otHours = _num(expense?['otHours']);
-    final labour = await readLabour();
-    var changed = false;
-    for (final l in labour) {
-      final payments = ((l['payments'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((p) => Map<String, dynamic>.from(p))
-          .toList();
-      final hadMirror = payments.any((p) => p['id'] == id);
-      final isTarget = isSalary && labourId.isNotEmpty && l['id'] == labourId;
-      if (!hadMirror && !isTarget) continue;
-      payments.removeWhere((p) => p['id'] == id);
-      if (isTarget) {
-        payments.add({
-          'id': id,
-          'amount': expense['amount'],
-          'paidAt': expense['spentAt'],
-          'note': otHours > 0 ? 'Salary expense (incl. OT)' : 'Salary expense',
-        });
-      }
-      l['payments'] = payments;
-      changed = true;
+  Future<Map<String, dynamic>?> _buildSalaryExpenseMirror(
+    Map<String, dynamic> expense,
+    List<Map<String, dynamic>> paymentRows, {
+    bool historicalRepair = false,
+    Map<String, dynamic>? preservedMirror,
+  }) async {
+    final isSalary = expense['category'] == 'salary';
+    final labourId = (expense['labourId'] ?? '').toString();
+    if (!isSalary || labourId.isEmpty) return null;
+    final worker = (await readLabour())
+        .where((item) => item['id'] == labourId)
+        .firstOrNull;
+    if (worker == null) {
+      throw StateError('Labour is not available in this quarry');
     }
-    if (changed) await writeLabour(labour);
+    final reviewed =
+        worker['wageEffectiveFrom'] != null && _num(worker['wageRate']) > 0;
+
+    final amount = _roundMoney(_num(expense['amount']));
+    if (!amount.isFinite || amount <= 0 || amount > 999999999999.99) {
+      throw StateError(
+        'Salary amount must be between 0.01 and 999999999999.99',
+      );
+    }
+    final paidAt = _storedInstant(expense['spentAt']);
+    if (paidAt == null) throw StateError('Salary expense date is invalid');
+    final paidDay = _dayKey(QuarryTime.dayOfInstant(paidAt));
+    final today = _dayKey(QuarryTime.today());
+    if (paidDay.compareTo(today) > 0) {
+      throw StateError('Salary expense cannot be recorded in the future');
+    }
+
+    final id = expense['id'].toString();
+    if (historicalRepair && preservedMirror != null) {
+      // The existing same-id row proves expense ownership. Refresh its source
+      // fields from the expense while retaining migration-time settlement
+      // classification, even after the worker receives a later wage review.
+      final otHours = _num(expense['otHours']);
+      return {
+        'id': id,
+        'labourId': labourId,
+        'amount': amount,
+        'paidAt': paidAt.toUtc().toIso8601String(),
+        'settlesThrough': preservedMirror['settlesThrough'],
+        'createdAt':
+            preservedMirror['createdAt'] ??
+            expense['createdAt'] ??
+            paidAt.toUtc().toIso8601String(),
+        'note': otHours > 0 ? 'Salary expense (incl. OT)' : 'Salary expense',
+        'expenseMirror': true,
+      };
+    }
+    if (!historicalRepair) {
+      final current = await _calculateLabourPayroll(
+        labourId,
+        today,
+        excludePaymentId: id,
+        paymentRows: paymentRows,
+      );
+      if (paidDay.compareTo(current['periodStart'].toString()) < 0) {
+        throw StateError(
+          'Salary expense date is before the current payroll period',
+        );
+      }
+      if (amount > _num(current['pending'])) {
+        throw StateError('Salary expense exceeds current pending wages');
+      }
+    }
+    var full = false;
+    // Historical repair cannot price an unreviewed legacy worker, but a
+    // reviewed worker has canonical facts and can safely recover a missing
+    // mirror's settlement classification.
+    if (!historicalRepair || reviewed) {
+      final onDate = await _calculateLabourPayroll(
+        labourId,
+        paidDay,
+        excludePaymentId: id,
+        paymentRows: paymentRows,
+      );
+      if (amount > _num(onDate['pending'])) {
+        throw StateError('Salary expense exceeds pending wages');
+      }
+      full = _num(onDate['pending']) > 0 && amount == _num(onDate['pending']);
+    }
+    final otHours = _num(expense['otHours']);
+    return {
+      'id': id,
+      'labourId': labourId,
+      'amount': amount,
+      'paidAt': paidAt.toUtc().toIso8601String(),
+      'settlesThrough': full ? paidDay : null,
+      'createdAt': expense['createdAt'] ?? paidAt.toUtc().toIso8601String(),
+      'note': otHours > 0 ? 'Salary expense (incl. OT)' : 'Salary expense',
+      'expenseMirror': true,
+    };
+  }
+
+  Future<void> _persistSalaryMirrorState(
+    List<Map<String, dynamic>> rows,
+    Map<String, dynamic>? mirror,
+  ) async {
+    await _store.writeList(_kSalaryPayments, rows);
+    if (mirror?['settlesThrough'] != null) {
+      final labour = await readLabour();
+      final index = labour.indexWhere(
+        (worker) => worker['id'] == mirror!['labourId'],
+      );
+      if (index >= 0) labour[index]['otHours'] = 0;
+      await writeLabour(labour);
+    }
+    await _syncEmbeddedSalaryPayments();
+  }
+
+  Future<void> _reconcileSalaryExpenseMirrors() async {
+    final expenses = await readExpenses();
+    final expenseIds = expenses.map((row) => row['id'].toString()).toSet();
+    final existingById = <String, Map<String, dynamic>>{
+      for (final row in _salaryPaymentRows())
+        row['id'].toString(): Map<String, dynamic>.from(row),
+    };
+    final rows = existingById.values.map(Map<String, dynamic>.from).toList()
+      ..removeWhere(
+        (row) =>
+            expenseIds.contains(row['id'].toString()) ||
+            row['expenseMirror'] == true,
+      );
+    final salaryExpenses =
+        expenses
+            .where(
+              (row) =>
+                  row['category'] == 'salary' &&
+                  (row['labourId'] ?? '').toString().isNotEmpty,
+            )
+            .map(Map<String, dynamic>.from)
+            .toList()
+          ..sort((a, b) {
+            final byInstant =
+                (_storedInstant(a['spentAt']) ??
+                        DateTime.fromMillisecondsSinceEpoch(0))
+                    .compareTo(
+                      _storedInstant(b['spentAt']) ??
+                          DateTime.fromMillisecondsSinceEpoch(0),
+                    );
+            if (byInstant != 0) return byInstant;
+            return a['id'].toString().compareTo(b['id'].toString());
+          });
+    final fullMirrors = <Map<String, dynamic>>[];
+    for (final expense in salaryExpenses) {
+      final existing = existingById[expense['id'].toString()];
+      final mirror = await _buildSalaryExpenseMirror(
+        expense,
+        rows,
+        historicalRepair: true,
+        preservedMirror: existing,
+      );
+      if (mirror == null) continue;
+      rows.add(mirror);
+      if (mirror['settlesThrough'] != null) fullMirrors.add(mirror);
+    }
+    await _store.writeList(_kSalaryPayments, rows);
+    if (fullMirrors.isNotEmpty) {
+      final labour = await readLabour();
+      final settledIds = fullMirrors
+          .map((row) => row['labourId'].toString())
+          .toSet();
+      for (final worker in labour) {
+        if (settledIds.contains(worker['id'])) worker['otHours'] = 0;
+      }
+      await writeLabour(labour);
+    }
+    await _syncEmbeddedSalaryPayments();
   }
 
   @override

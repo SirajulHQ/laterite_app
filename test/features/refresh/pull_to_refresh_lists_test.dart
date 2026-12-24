@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/core/utils/formatters.dart';
+import 'package:laterite_app/core/utils/quarry_time.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/customers/model/customer.dart';
 import 'package:laterite_app/features/customers/view/customers_page.dart';
@@ -110,7 +111,14 @@ void main() {
       final (repo, ds) = await buildFlakyRepository();
       for (final n in ['Ramesh', 'Suresh']) {
         await repo.saveLabour(
-          Labour(id: n, name: n, salary: 1000, createdAt: DateTime(2026, 1, 1)),
+          Labour(
+            id: n,
+            name: n,
+            salary: 1000,
+            wageRate: 1000,
+            wageEffectiveFrom: QuarryTime.today(),
+            createdAt: DateTime(2026, 1, 1),
+          ),
         );
       }
       await pumpScreen(tester, repo, const LabourPage());
@@ -180,6 +188,8 @@ void main() {
           id: 'l1',
           name: 'Ramesh',
           salary: 1000,
+          wageRate: 1000,
+          wageEffectiveFrom: QuarryTime.today(),
           createdAt: DateTime(2026, 1, 1),
         ),
       );

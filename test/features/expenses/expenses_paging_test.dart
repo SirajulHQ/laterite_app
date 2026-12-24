@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:laterite_app/core/widgets/paged_list_controller.dart';
+import 'package:laterite_app/core/utils/quarry_time.dart';
 import 'package:laterite_app/features/expenses/model/expense.dart';
+import 'package:laterite_app/features/labour/model/attendance_status.dart';
 import 'package:laterite_app/features/labour/model/labour.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 
@@ -528,14 +530,22 @@ void main() {
       'deleting a salary expense also removes its labour salary-history entry',
       () async {
         final repo = await newRepo();
+        final today = QuarryTime.today();
+        final spentAt = QuarryTime.noonUtc(today);
         await repo.saveLabour(
           Labour(
             id: 'lab1',
             name: 'Ramesh',
-            salary: 1000,
+            wageRate: 1000,
+            wageEffectiveFrom: today,
             otRate: 100,
-            createdAt: DateTime(2026, 1, 1),
+            createdAt: spentAt,
           ),
+        );
+        await repo.setLabourAttendance(
+          labourId: 'lab1',
+          date: today,
+          status: AttendanceStatus.present,
         );
         await repo.createExpense(
           expense(
@@ -544,7 +554,7 @@ void main() {
             title: 'Ramesh',
             amount: 1000,
             labourId: 'lab1',
-            spentAt: DateTime(2026, 9, 1),
+            spentAt: spentAt,
           ),
         );
         expect(

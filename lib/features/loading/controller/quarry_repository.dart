@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/data/quarry_data_source.dart';
+import '../../../core/utils/quarry_time.dart';
 import '../../../core/utils/startup_probe.dart';
 import '../../activity_log/model/audit_log_entry.dart';
 import '../../customers/model/customer.dart';
@@ -10,7 +11,16 @@ import '../../../core/enums/enums.dart';
 import '../model/load_entry.dart';
 import '../../auth/model/permissions.dart';
 import '../../expenses/model/expense.dart';
+import '../../labour/model/attendance_day.dart';
+import '../../labour/model/attendance_entry.dart';
+import '../../labour/model/attendance_status.dart';
 import '../../labour/model/labour.dart';
+import '../../labour/model/labour_advance.dart';
+import '../../labour/model/labour_history_counts.dart';
+import '../../labour/model/overtime_entry.dart';
+import '../../labour/model/payroll_parsing.dart';
+import '../../labour/model/payroll_summary.dart';
+import '../../labour/model/wage_ledger_entry.dart';
 import '../../payments/model/payment.dart';
 import '../../products/model/product.dart';
 import '../../recently_deleted/model/deleted_entry.dart';
@@ -130,6 +140,16 @@ class QuarryRepository extends ChangeNotifier {
       (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
     );
     _notify();
+  }
+
+  Future<void> _reloadLabour({bool notify = true}) async {
+    final rows = await _dataSource.readLabour();
+    final replacement = rows.map(Labour.fromJson).toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    _labour
+      ..clear()
+      ..addAll(replacement);
+    if (notify) _notify();
   }
 
   // ── Lookups ─────────────────────────────────────────────────────────────
@@ -353,8 +373,17 @@ class QuarryRepository extends ChangeNotifier {
   Future<void> createExpense(Expense expense) async {
     _requireWrite();
     final row = await _dataSource.insertExpense(expense.toJson());
-    _mirrorSalaryPayment(Expense.fromJson(row));
-    _notify();
+    final created = Expense.fromJson(row);
+    if (created.category != ExpenseCategory.salary) {
+      _notify();
+      return;
+    }
+    try {
+      await _reloadLabour(notify: false);
+    } finally {
+      // The expense is committed even if the authoritative refresh fails.
+      _notify();
+    }
   }
 
   /// Edits an existing expense. Throws `StateError('This expense no longer
@@ -362,63 +391,36 @@ class QuarryRepository extends ChangeNotifier {
   /// live row with this id. Same confirm-then-apply rule as [createExpense].
   Future<void> updateExpense(Expense expense) async {
     _requireWrite();
+    final previous = await fetchExpense(expense.id);
     final row = await _dataSource.updateExpense(expense.toJson());
-    _mirrorSalaryPayment(Expense.fromJson(row));
-    _notify();
+    final updated = Expense.fromJson(row);
+    final affectsSalary =
+        previous?.category == ExpenseCategory.salary ||
+        updated.category == ExpenseCategory.salary;
+    if (!affectsSalary) {
+      _notify();
+      return;
+    }
+    try {
+      await _reloadLabour(notify: false);
+    } finally {
+      _notify();
+    }
   }
 
   Future<void> deleteExpense(String id) async {
     _requireWrite();
+    final previous = await fetchExpense(id);
     await _dataSource.softDelete(QuarryCollection.expenses, id);
-    // Server confirmed; the same synchronous step updates the salary history
-    // and notifies.
-    _removeSalaryPaymentById(id);
-    _notify();
-  }
-
-  /// In-memory twin of the server trigger `sync_salary_payment` (migration
-  /// 0011), which is the source of truth. Labour and its salary history are
-  /// master data kept in memory; the expense itself is not. The mirror shares
-  /// the expense's id. A salary expense with a labour upserts that labour's
-  /// entry (moving it if the labour changed); any other state retires the
-  /// entry. Synchronous on purpose: it runs only after the server has
-  /// answered, from the row the server returned, with no await before the
-  /// caller's `_notify()`.
-  void _mirrorSalaryPayment(Expense expense) {
-    _removeSalaryPaymentById(expense.id);
-
-    final targetIndex =
-        expense.category == ExpenseCategory.salary &&
-            expense.labourId.isNotEmpty
-        ? _labour.indexWhere((l) => l.id == expense.labourId)
-        : -1;
-    if (targetIndex < 0) return;
-
-    final payment = SalaryPayment(
-      id: expense.id,
-      amount: expense.amount,
-      paidAt: expense.spentAt,
-      note: expense.otHours > 0
-          ? 'Salary expense (incl. OT)'
-          : 'Salary expense',
-    );
-    final updated = [payment, ..._labour[targetIndex].payments]
-      ..sort((a, b) => b.paidAt.compareTo(a.paidAt));
-    _labour[targetIndex] = _labour[targetIndex].copyWith(payments: updated);
-  }
-
-  bool _removeSalaryPaymentById(String paymentId) {
-    var removed = false;
-    for (var j = 0; j < _labour.length; j++) {
-      final payments = _labour[j].payments;
-      if (payments.any((p) => p.id == paymentId)) {
-        _labour[j] = _labour[j].copyWith(
-          payments: payments.where((p) => p.id != paymentId).toList(),
-        );
-        removed = true;
-      }
+    if (previous?.category != ExpenseCategory.salary) {
+      _notify();
+      return;
     }
-    return removed;
+    try {
+      await _reloadLabour(notify: false);
+    } finally {
+      _notify();
+    }
   }
 
   // ── Labour ───────────────────────────────────────────────────────────────
@@ -426,32 +428,62 @@ class QuarryRepository extends ChangeNotifier {
 
   Future<void> saveLabour(Labour labour) async {
     _requireWrite();
-    final i = _labour.indexWhere((l) => l.id == labour.id);
+
+    final i = _labour.indexWhere((worker) => worker.id == labour.id);
     final previous = i >= 0 ? _labour[i] : null;
     if (i >= 0) {
       _labour[i] = labour;
     } else {
       _labour.add(labour);
     }
-    _labour.sort(
-      (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-    );
+    _sortLabour();
     try {
-      await _persistLabour();
-    } catch (e) {
-      if (i >= 0) {
-        final j = _labour.indexWhere((l) => l.id == labour.id);
-        if (j >= 0) _labour[j] = previous!;
-      } else {
-        _labour.removeWhere((l) => l.id == labour.id);
-      }
-      _labour.sort(
-        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      final row = await _dataSource.saveLabourWorker({
+        'id': labour.id,
+        'name': labour.name,
+        'phone': labour.phone,
+        'role': labour.role,
+        'wageType': labour.wageType.wireName,
+        'wageRate': labour.wageRate,
+        'wageEffectiveFrom': labour.wageEffectiveFrom == null
+            ? null
+            : PayrollParsing.dateWire(labour.wageEffectiveFrom!),
+        'otRate': labour.otRate,
+      });
+      var authoritative = Labour.fromJson(row);
+      // save_labour_worker returns the worker row, not the temporary embedded
+      // compatibility history still required only by CSV export. Preserve that
+      // mirror until the export moves to a bounded source.
+      authoritative = authoritative.copyWith(
+        payments: previous?.payments ?? labour.payments,
       );
+      final savedIndex = _labour.indexWhere(
+        (worker) => worker.id == authoritative.id,
+      );
+      if (savedIndex >= 0) {
+        _labour[savedIndex] = authoritative;
+      } else {
+        _labour.add(authoritative);
+      }
+      _sortLabour();
+    } catch (_) {
+      if (previous != null) {
+        final rollbackIndex = _labour.indexWhere(
+          (worker) => worker.id == labour.id,
+        );
+        if (rollbackIndex >= 0) _labour[rollbackIndex] = previous;
+      } else {
+        _labour.removeWhere((worker) => worker.id == labour.id);
+      }
+      _sortLabour();
       rethrow;
     }
     _notify();
   }
+
+  void _sortLabour() => _labour.sort(
+    (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+  );
 
   Future<void> deleteLabour(String id) async {
     _requireWrite();
@@ -464,27 +496,7 @@ class QuarryRepository extends ChangeNotifier {
     String labourId,
     SalaryPayment payment,
   ) async {
-    _requireWrite();
-    // The server decides, whether or not the labour is in memory.
-    final createdRow = await _dataSource.recordLabourPayment({
-      'id': payment.id,
-      'labourId': labourId,
-      'amount': payment.amount,
-      'paidAt': payment.paidAt.toIso8601String(),
-      'note': payment.note,
-    });
-    final created = SalaryPayment.fromJson(createdRow);
-
-    // One synchronous block after the server's answer.
-    final i = _labour.indexWhere((l) => l.id == labourId);
-    if (i >= 0) {
-      final updated = [
-        created,
-        ..._labour[i].payments.where((p) => p.id != created.id),
-      ]..sort((a, b) => b.paidAt.compareTo(a.paidAt));
-      _labour[i] = _labour[i].copyWith(payments: updated);
-    }
-    _notify();
+    await payLabourWages(labourId, payment);
   }
 
   /// Deletes a salary payment entered directly against a labour. The server
@@ -493,19 +505,166 @@ class QuarryRepository extends ChangeNotifier {
   Future<void> deleteLabourPayment(String labourId, String paymentId) async {
     _requireWrite();
     await _dataSource.deleteLabourPayment(labourId, paymentId);
-
-    final i = _labour.indexWhere((l) => l.id == labourId);
-    if (i >= 0) {
-      final updated = _labour[i].payments
-          .where((p) => p.id != paymentId)
-          .toList();
-      _labour[i] = _labour[i].copyWith(payments: updated);
+    try {
+      await _reloadLabour(notify: false);
+    } finally {
+      _notify();
     }
-    _notify();
   }
 
-  Future<void> _persistLabour() =>
-      _dataSource.writeLabour(_labour.map((e) => e.toJson()).toList());
+  Future<List<PayrollSummary>> fetchLabourPayrollSummary(DateTime asOf) async {
+    final rows = await _dataSource.readLabourPayrollSummary(
+      PayrollParsing.dateWire(asOf),
+    );
+    return rows.map(PayrollSummary.fromJson).toList();
+  }
+
+  Future<List<AttendanceDay>> fetchLabourAttendanceMonth({
+    required String labourId,
+    required DateTime month,
+  }) async {
+    final rows = await _dataSource.readLabourAttendanceMonth(
+      labourId: labourId,
+      month: PayrollParsing.dateWire(month),
+    );
+    return rows.map(AttendanceDay.fromJson).toList();
+  }
+
+  Future<List<WageLedgerEntry>> fetchLabourWageLedgerPage({
+    required String labourId,
+    required DateTime asOf,
+    required int offset,
+    required int limit,
+  }) async {
+    final today = QuarryTime.today();
+    final asOfDay = DateTime(asOf.year, asOf.month, asOf.day);
+    if (asOfDay.isAfter(today)) {
+      throw StateError('Payroll as-of date cannot be in the future');
+    }
+    if (limit < 1 || limit > 199 || offset < 0) {
+      throw StateError('Invalid ledger page');
+    }
+    final rows = await _dataSource.readLabourWageLedgerPage(
+      labourId: labourId,
+      asOf: PayrollParsing.dateWire(asOf),
+      offset: offset,
+      limit: limit,
+    );
+    return rows.map(WageLedgerEntry.fromJson).toList();
+  }
+
+  Future<LabourHistoryCounts> countLabourHistory(String labourId) async {
+    final row = await _dataSource.countLabourHistory(labourId);
+    return LabourHistoryCounts.fromJson(row);
+  }
+
+  Future<List<SalaryPayment>> fetchSalaryPaymentsPage({
+    required String labourId,
+    required int offset,
+    required int limit,
+  }) async {
+    if (limit < 1 || limit > 199 || offset < 0) {
+      throw StateError('Invalid salary payment page');
+    }
+    final rows = await _dataSource.readSalaryPaymentsPage(
+      labourId: labourId,
+      offset: offset,
+      limit: limit,
+    );
+    return rows.map(SalaryPayment.fromJson).toList();
+  }
+
+  Future<AttendanceEntry?> setLabourAttendance({
+    required String labourId,
+    required DateTime date,
+    required AttendanceStatus? status,
+  }) async {
+    _requireWrite();
+    final row = await _dataSource.setLabourAttendance(
+      labourId: labourId,
+      date: PayrollParsing.dateWire(date),
+      status: status?.name,
+    );
+    _notify();
+    return row == null ? null : AttendanceEntry.fromJson(row);
+  }
+
+  Future<OvertimeEntry> logLabourOvertime(OvertimeEntry entry) async {
+    _requireWrite();
+    final row = await _dataSource.logLabourOvertime({
+      'id': entry.id,
+      'labourId': entry.labourId,
+      'workDate': PayrollParsing.dateWire(entry.workDate),
+      'hours': entry.hours,
+      'rate': entry.rate,
+      'note': entry.note,
+    });
+    _notify();
+    return OvertimeEntry.fromJson(row);
+  }
+
+  Future<OvertimeEntry> deleteLabourOvertime(String id) async {
+    _requireWrite();
+    final row = await _dataSource.deleteLabourOvertime(id);
+    _notify();
+    return OvertimeEntry.fromJson(row);
+  }
+
+  Future<OvertimeEntry> restoreLabourOvertime(String id) async {
+    _requireWrite();
+    final row = await _dataSource.restoreLabourOvertime(id);
+    _notify();
+    return OvertimeEntry.fromJson(row);
+  }
+
+  Future<LabourAdvance> recordLabourAdvance(LabourAdvance advance) async {
+    _requireWrite();
+    final row = await _dataSource.recordLabourAdvance({
+      'id': advance.id,
+      'labourId': advance.labourId,
+      'advanceDate': PayrollParsing.dateWire(advance.advanceDate),
+      'amount': advance.amount,
+      'method': advance.method.name,
+      'note': advance.note,
+    });
+    _notify();
+    return LabourAdvance.fromJson(row);
+  }
+
+  Future<LabourAdvance> deleteLabourAdvance(String id) async {
+    _requireWrite();
+    final row = await _dataSource.deleteLabourAdvance(id);
+    _notify();
+    return LabourAdvance.fromJson(row);
+  }
+
+  Future<LabourAdvance> restoreLabourAdvance(String id) async {
+    _requireWrite();
+    final row = await _dataSource.restoreLabourAdvance(id);
+    _notify();
+    return LabourAdvance.fromJson(row);
+  }
+
+  Future<SalaryPayment> payLabourWages(
+    String labourId,
+    SalaryPayment payment,
+  ) async {
+    _requireWrite();
+    final row = await _dataSource.payLabourWages({
+      'id': payment.id,
+      'labourId': labourId,
+      'amount': payment.amount,
+      'paidAt': payment.paidAt.toIso8601String(),
+      'note': payment.note,
+    });
+    final created = SalaryPayment.fromJson(row);
+    try {
+      await _reloadLabour(notify: false);
+    } finally {
+      _notify();
+    }
+    return created;
+  }
 
   /// Combined salary + overtime payout across all labour.
   double get totalLabourPay => _labour.fold(0.0, (sum, l) => sum + l.totalPay);

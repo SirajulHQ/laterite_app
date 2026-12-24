@@ -7,6 +7,7 @@ import '../../features/reports/model/report_range.dart';
 import '../../features/trucks/model/truck_period_stats.dart';
 import '../../features/trucks/model/truck_stats.dart';
 import '../utils/error_helper.dart';
+import '../utils/quarry_time.dart';
 import 'quarry_data_source.dart';
 import 'supabase_mapper.dart';
 
@@ -88,6 +89,9 @@ class SupabaseDataSource implements QuarryDataSource {
   @override
   Future<List<Map<String, dynamic>>> readLabour() async {
     final labourRows = await _client.from('labour').select();
+    // Temporary compatibility read. Labour UI uses bounded payroll reads; the
+    // CSV export is the only remaining consumer of embedded payment history.
+    // Remove this request only when that export is migrated safely.
     final paymentRows = await _client.from('salary_payments').select();
 
     final cache = _cacheFor(QuarryCollection.labour)..clear();
@@ -185,12 +189,13 @@ class SupabaseDataSource implements QuarryDataSource {
       throw UnsupportedError(_unboundedMessage);
 
   @override
-  Future<void> writeLabour(List<Map<String, dynamic>> value) => _writeChanged(
-    QuarryCollection.labour,
-    value,
-    SupabaseRowMapper.labourInsertRow,
-    SupabaseRowMapper.labourUpdateRow,
-  );
+  Future<void> writeLabour(List<Map<String, dynamic>> value) async {
+    // Compatibility bulk surface only. New app writes are per worker through
+    // save_labour_worker; an empty list remains a harmless legacy purge call.
+    for (final worker in value) {
+      await saveLabourWorker(worker);
+    }
+  }
 
   // ── Scalars ─────────────────────────────────────────────────────────────
 
@@ -219,6 +224,15 @@ class SupabaseDataSource implements QuarryDataSource {
       if (result.isEmpty) {
         throw StateError('The server returned no row for that request.');
       }
+      return Map<String, dynamic>.from(result.first as Map);
+    }
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  Map<String, dynamic>? _asNullableRow(dynamic result) {
+    if (result == null) return null;
+    if (result is List) {
+      if (result.isEmpty || result.first == null) return null;
       return Map<String, dynamic>.from(result.first as Map);
     }
     return Map<String, dynamic>.from(result as Map);
@@ -328,6 +342,273 @@ class SupabaseDataSource implements QuarryDataSource {
         'soft_delete_salary_payment',
         params: {'p_id': paymentId},
       );
+    } on PostgrestException catch (e) {
+      _throwRpcError(e);
+    }
+  }
+
+  Future<dynamic> _labourRpc(
+    String name, [
+    Map<String, dynamic> params = const {},
+  ]) async {
+    try {
+      return await _client.rpc(name, params: params);
+    } on PostgrestException catch (e) {
+      _throwRpcError(e);
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> saveLabourWorker(
+    Map<String, dynamic> input,
+  ) async {
+    final id = (input['id'] ?? '').toString();
+    final wageRate = input['wageRate'];
+    final effective = input['wageEffectiveFrom'];
+    final incomingUnreviewed =
+        wageRate is! num ||
+        !wageRate.isFinite ||
+        wageRate <= 0 ||
+        effective == null ||
+        effective.toString().isEmpty;
+    final cached = _cacheFor(QuarryCollection.labour)[id];
+    final cachedUnreviewed =
+        cached != null &&
+        cached['deleted_at'] == null &&
+        (cached['wage_effective_from'] == null ||
+            cached['wage_rate'] is! num ||
+            (cached['wage_rate'] as num) <= 0);
+
+    if (incomingUnreviewed && cachedUnreviewed) {
+      final name = (input['name'] ?? '').toString().trim();
+      final phone = (input['phone'] ?? '').toString().trim();
+      final role = (input['role'] ?? '').toString().trim();
+      final otRate = input['otRate'];
+      if (name.isEmpty || name.length > 120) {
+        throw StateError('Labour name must be 1 to 120 characters');
+      }
+      if (phone.length > 120) {
+        throw StateError('Labour phone must be at most 120 characters');
+      }
+      if (role.isEmpty || role.length > 120) {
+        throw StateError('Labour role must be 1 to 120 characters');
+      }
+      if (otRate is! num ||
+          !otRate.isFinite ||
+          otRate < 0 ||
+          otRate > 9999999999.99) {
+        throw StateError(
+          'Labour overtime rate must be non-negative and fit numeric(12,2)',
+        );
+      }
+      final updated = await _client
+          .from('labour')
+          .update({
+            'name': name,
+            'phone': phone,
+            'role': role,
+            'ot_rate': otRate,
+          })
+          .eq('id', id)
+          .select()
+          .single();
+      final row = Map<String, dynamic>.from(updated);
+      _cacheFor(QuarryCollection.labour)[id] = row;
+      return SupabaseRowMapper.labourFromRow(row);
+    }
+
+    if (incomingUnreviewed) {
+      throw StateError(
+        cached == null
+            ? 'A new worker needs a canonical wage review before saving. '
+                  'Legacy salary is not used as a wage rate.'
+            : 'This worker needs a canonical wage review before saving. '
+                  'Legacy salary is not used as a wage rate.',
+      );
+    }
+    final result = await _labourRpc(
+      'save_labour_worker',
+      SupabaseRowMapper.saveLabourWorkerRpcArgs(input),
+    );
+    final row = _asRow(result);
+    _cacheFor(QuarryCollection.labour)[row['id'] as String] = row;
+    return SupabaseRowMapper.labourFromRow(row);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabourPayrollSummary(
+    String asOf,
+  ) async {
+    final result = await _labourRpc('labour_payroll_summary', {
+      'p_as_of': asOf,
+    });
+    return (result as List)
+        .map(
+          (row) => SupabaseRowMapper.payrollSummaryFromRow(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabourAttendanceMonth({
+    required String labourId,
+    required String month,
+  }) async {
+    final result = await _labourRpc('labour_attendance_month', {
+      'p_labour_id': labourId,
+      'p_month': month,
+    });
+    return (result as List)
+        .map(
+          (row) => SupabaseRowMapper.attendanceDayFromRow(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabourWageLedgerPage({
+    required String labourId,
+    required String asOf,
+    required int offset,
+    required int limit,
+  }) async {
+    final today = QuarryTime.today();
+    final todayKey =
+        '${today.year.toString().padLeft(4, '0')}-'
+        '${today.month.toString().padLeft(2, '0')}-'
+        '${today.day.toString().padLeft(2, '0')}';
+    if (asOf.compareTo(todayKey) > 0) {
+      throw StateError('Payroll as-of date cannot be in the future');
+    }
+    if (limit < 1 || limit > 199 || offset < 0) {
+      throw StateError('Invalid ledger page');
+    }
+    final result = await _labourRpc('labour_wage_ledger', {
+      'p_labour_id': labourId,
+      'p_as_of': asOf,
+      'p_limit': limit + 1,
+      'p_offset': offset,
+    });
+    return (result as List)
+        .map(
+          (row) => SupabaseRowMapper.wageLedgerEntryFromRow(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>> countLabourHistory(String labourId) async {
+    final result = await _labourRpc('labour_history_counts', {
+      'p_labour_id': labourId,
+    });
+    return SupabaseRowMapper.labourHistoryCountsFromRow(_asRow(result));
+  }
+
+  @override
+  Future<Map<String, dynamic>?> setLabourAttendance({
+    required String labourId,
+    required String date,
+    required String? status,
+  }) async {
+    final result = await _labourRpc('set_labour_attendance', {
+      'p_labour_id': labourId,
+      'p_date': date,
+      'p_status': status,
+    });
+    final row = _asNullableRow(result);
+    return row == null ? null : SupabaseRowMapper.attendanceEntryFromRow(row);
+  }
+
+  @override
+  Future<Map<String, dynamic>> logLabourOvertime(
+    Map<String, dynamic> input,
+  ) async {
+    final result = await _labourRpc(
+      'log_labour_overtime',
+      SupabaseRowMapper.logLabourOvertimeRpcArgs(input),
+    );
+    return SupabaseRowMapper.overtimeEntryFromRow(_asRow(result));
+  }
+
+  @override
+  Future<Map<String, dynamic>> deleteLabourOvertime(String id) async {
+    final result = await _labourRpc('soft_delete_labour_overtime', {
+      'p_id': id,
+    });
+    return SupabaseRowMapper.overtimeEntryFromRow(_asRow(result));
+  }
+
+  @override
+  Future<Map<String, dynamic>> restoreLabourOvertime(String id) async {
+    final result = await _labourRpc('restore_labour_overtime', {'p_id': id});
+    return SupabaseRowMapper.overtimeEntryFromRow(_asRow(result));
+  }
+
+  @override
+  Future<Map<String, dynamic>> recordLabourAdvance(
+    Map<String, dynamic> input,
+  ) async {
+    final result = await _labourRpc(
+      'record_labour_advance',
+      SupabaseRowMapper.recordLabourAdvanceRpcArgs(input),
+    );
+    return SupabaseRowMapper.labourAdvanceFromRow(_asRow(result));
+  }
+
+  @override
+  Future<Map<String, dynamic>> deleteLabourAdvance(String id) async {
+    final result = await _labourRpc('soft_delete_labour_advance', {'p_id': id});
+    return SupabaseRowMapper.labourAdvanceFromRow(_asRow(result));
+  }
+
+  @override
+  Future<Map<String, dynamic>> restoreLabourAdvance(String id) async {
+    final result = await _labourRpc('restore_labour_advance', {'p_id': id});
+    return SupabaseRowMapper.labourAdvanceFromRow(_asRow(result));
+  }
+
+  @override
+  Future<Map<String, dynamic>> payLabourWages(
+    Map<String, dynamic> input,
+  ) async {
+    final result = await _labourRpc(
+      'pay_labour_wages',
+      SupabaseRowMapper.payLabourWagesRpcArgs(input),
+    );
+    return SupabaseRowMapper.salaryPaymentFromRow(_asRow(result));
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readSalaryPaymentsPage({
+    required String labourId,
+    required int offset,
+    required int limit,
+  }) async {
+    if (limit < 1 || limit > 199 || offset < 0) {
+      throw StateError('Invalid salary payment page');
+    }
+    try {
+      final rows = await _client
+          .from('salary_payments')
+          .select()
+          .eq('labour_id', labourId)
+          .isFilter('deleted_at', null)
+          .order('paid_at', ascending: false)
+          .order('id', ascending: false)
+          .range(offset, offset + limit);
+      return (rows as List)
+          .map(
+            (row) => SupabaseRowMapper.salaryPaymentFromRow(
+              Map<String, dynamic>.from(row as Map),
+            ),
+          )
+          .toList();
     } on PostgrestException catch (e) {
       _throwRpcError(e);
     }

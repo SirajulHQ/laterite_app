@@ -30,9 +30,27 @@ insert into public.profiles (id, quarry_id, name, phone, role)
 values ('cccccccc-0000-0000-0000-0000000000a1', 'cccccccc-0000-0000-0000-000000000001',
         'P Super', '9000000201', 'superuser');
 
-insert into public.labour (id, quarry_id, name, salary)
+insert into public.labour (
+  id, quarry_id, name, salary, role, wage_type, wage_rate, wage_effective_from
+)
 values ('cccccccc-0000-0000-0000-0000000000b1', 'cccccccc-0000-0000-0000-000000000001',
-        'P Labour', 1000);
+        'P Labour', 1000, 'Loader', 'daily', 1000,
+        timezone(private.app_timezone(), now())::date - 13);
+
+-- 0050 makes salary mirrors real payroll deductions. Give this legacy mirror
+-- fixture enough reviewed, present-day earnings for both its insert and edit.
+insert into public.labour_attendance (
+  quarry_id, labour_id, attendance_date, status
+)
+select 'cccccccc-0000-0000-0000-000000000001',
+       'cccccccc-0000-0000-0000-0000000000b1',
+       d::date,
+       'present'::public.labour_attendance_status
+from generate_series(
+  timezone(private.app_timezone(), now())::date - 13,
+  timezone(private.app_timezone(), now())::date,
+  interval '1 day'
+) d;
 
 create temp table cnt (k text primary key, n int);
 grant all on cnt to public;

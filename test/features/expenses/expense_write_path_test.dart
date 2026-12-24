@@ -8,11 +8,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:laterite_app/core/data/local_data_source.dart';
 import 'package:laterite_app/core/data/local_store.dart';
 import 'package:laterite_app/core/data/quarry_data_source.dart';
+import 'package:laterite_app/core/utils/quarry_time.dart';
 import 'package:laterite_app/core/utils/error_helper.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/auth/model/permissions.dart';
 import 'package:laterite_app/features/expenses/model/expense.dart';
 import 'package:laterite_app/features/expenses/view/expense_form_page.dart';
+import 'package:laterite_app/features/labour/model/attendance_status.dart';
 import 'package:laterite_app/features/labour/model/labour.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 
@@ -75,7 +77,7 @@ class _Gated extends FailingDataSource {
   }
 }
 
-final _day = DateTime(2026, 4, 1, 9);
+final _day = QuarryTime.noonUtc(QuarryTime.today());
 
 Expense _expense(
   String id, {
@@ -100,8 +102,14 @@ Expense _expense(
   createdAt: _day,
 );
 
-Labour _labour(String id, String name) =>
-    Labour(id: id, name: name, createdAt: _day);
+Labour _labour(String id, String name) => Labour(
+  id: id,
+  name: name,
+  wageRate: 20000,
+  wageEffectiveFrom: _day,
+  otRate: 20,
+  createdAt: _day,
+);
 
 Future<(QuarryRepository, _Recording)> _localRepo({
   bool canWrite = true,
@@ -326,6 +334,16 @@ void main() {
       (repo, ds) = await _localRepo();
       await repo.saveLabour(_labour('lab1', 'Bob'));
       await repo.saveLabour(_labour('lab2', 'Asha'));
+      await repo.setLabourAttendance(
+        labourId: 'lab1',
+        date: QuarryTime.today(),
+        status: AttendanceStatus.present,
+      );
+      await repo.setLabourAttendance(
+        labourId: 'lab2',
+        date: QuarryTime.today(),
+        status: AttendanceStatus.present,
+      );
     });
 
     test('create a salary expense', () async {
@@ -448,6 +466,31 @@ void main() {
       expect(await repo.fetchExpense('s1'), isNull);
     });
 
+    test(
+      'full settlement and delete reload authoritative labour once',
+      () async {
+        var notifications = 0;
+        repo.addListener(() => notifications++);
+
+        await repo.createExpense(
+          _expense(
+            'full',
+            category: ExpenseCategory.salary,
+            labourId: 'lab1',
+            amount: 20000,
+          ),
+        );
+        final settled = repo.labourById('lab1')!;
+        expect(settled.otHours, 0);
+        expect(settled.payments.single.settlesThrough, isNotNull);
+        expect(notifications, 1);
+
+        await repo.deleteExpense('full');
+        expect(repo.labourById('lab1')!.payments, isEmpty);
+        expect(notifications, 2);
+      },
+    );
+
     test('a manual salary payment is left alone throughout', () async {
       await repo.recordLabourPayment(
         'lab1',
@@ -459,7 +502,7 @@ void main() {
           category: ExpenseCategory.salary,
           labourId: 'lab1',
           amount: 12000,
-          spentAt: _day.add(const Duration(days: 1)),
+          spentAt: _day,
         ),
       );
       await repo.deleteExpense('s1');

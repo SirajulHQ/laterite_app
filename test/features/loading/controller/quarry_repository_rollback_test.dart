@@ -689,6 +689,94 @@ class FailingReadDataSource implements QuarryDataSource {
   Future<void> deleteLabourPayment(String labourId, String paymentId) =>
       _inner.deleteLabourPayment(labourId, paymentId);
   @override
+  Future<Map<String, dynamic>> saveLabourWorker(Map<String, dynamic> input) =>
+      _inner.saveLabourWorker(input);
+  @override
+  Future<List<Map<String, dynamic>>> readLabourPayrollSummary(
+    String asOf,
+  ) async {
+    _checkRead();
+    return _inner.readLabourPayrollSummary(asOf);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabourAttendanceMonth({
+    required String labourId,
+    required String month,
+  }) async {
+    _checkRead();
+    return _inner.readLabourAttendanceMonth(labourId: labourId, month: month);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabourWageLedgerPage({
+    required String labourId,
+    required String asOf,
+    required int offset,
+    required int limit,
+  }) async {
+    _checkRead();
+    return _inner.readLabourWageLedgerPage(
+      labourId: labourId,
+      asOf: asOf,
+      offset: offset,
+      limit: limit,
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> countLabourHistory(String labourId) async {
+    _checkRead();
+    return _inner.countLabourHistory(labourId);
+  }
+
+  @override
+  Future<Map<String, dynamic>?> setLabourAttendance({
+    required String labourId,
+    required String date,
+    required String? status,
+  }) => _inner.setLabourAttendance(
+    labourId: labourId,
+    date: date,
+    status: status,
+  );
+  @override
+  Future<Map<String, dynamic>> logLabourOvertime(Map<String, dynamic> input) =>
+      _inner.logLabourOvertime(input);
+  @override
+  Future<Map<String, dynamic>> deleteLabourOvertime(String id) =>
+      _inner.deleteLabourOvertime(id);
+  @override
+  Future<Map<String, dynamic>> restoreLabourOvertime(String id) =>
+      _inner.restoreLabourOvertime(id);
+  @override
+  Future<Map<String, dynamic>> recordLabourAdvance(
+    Map<String, dynamic> input,
+  ) => _inner.recordLabourAdvance(input);
+  @override
+  Future<Map<String, dynamic>> deleteLabourAdvance(String id) =>
+      _inner.deleteLabourAdvance(id);
+  @override
+  Future<Map<String, dynamic>> restoreLabourAdvance(String id) =>
+      _inner.restoreLabourAdvance(id);
+  @override
+  Future<Map<String, dynamic>> payLabourWages(Map<String, dynamic> input) =>
+      _inner.payLabourWages(input);
+  @override
+  Future<List<Map<String, dynamic>>> readSalaryPaymentsPage({
+    required String labourId,
+    required int offset,
+    required int limit,
+  }) async {
+    _checkRead();
+    return _inner.readSalaryPaymentsPage(
+      labourId: labourId,
+      offset: offset,
+      limit: limit,
+    );
+  }
+
+  @override
   Future<List<Map<String, dynamic>>> recentlyDeleted() =>
       _inner.recentlyDeleted();
   @override

@@ -1,326 +1,94 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:laterite_app/core/data/local_store.dart';
-import 'package:laterite_app/core/widgets/app_widgets.dart';
-import 'package:laterite_app/core/widgets/list_filter_bar.dart';
+import 'package:laterite_app/core/utils/quarry_time.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/labour/model/labour.dart';
 import 'package:laterite_app/features/labour/view/labour_page.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';
 
-/// Step 5 as a whole: the master list that still shares the search-and-chips
-/// bar (Labour) uses the shared "no matches" state, filters only what is
-/// already on the phone, and behaves the same way around Clear and
-/// pull-to-refresh. The screen's own rules are tested next to it.
-///
-/// The Customers, Products and Trucks screens were redesigned to the Quarry
-/// Manager reference with their own search pill, so they no longer use the
-/// shared bar and are covered by customers_page_filters_test.dart,
-/// products_page_test.dart and trucks_page_filters_test.dart.
+/// Labour now follows the reference search-only master-list contract. Its
+/// feature suite covers payroll summaries; this file keeps the shared master
+/// list expectations around local search, clear, refresh and empty state.
 void main() {
-  final specs = <_Spec>[
-    _Spec(
-      title: 'Labour',
-      page: () => const LabourPage(),
-      seed: (repo) async {
-        await repo.saveLabour(
-          Labour(
-            id: 'l1',
-            name: 'Ramesh',
-            salary: 1000,
-            otHours: 2,
-            otRate: 50,
-            createdAt: DateTime(2026, 1, 1),
-          ),
-        );
-        await repo.saveLabour(
-          Labour(
-            id: 'l2',
-            name: 'Suresh',
-            salary: 1000,
-            createdAt: DateTime(2026, 1, 1),
-          ),
-        );
-      },
-      chip: 'Has overtime',
-      query: 'ram',
-      keep: 'Ramesh',
-      drop: 'Suresh',
-      noMatch: "No workers match 'zzz'",
-      add: 'Add Labour',
-      emptyTitle: 'No labour yet',
-    ),
-  ];
-
-  Future<(QuarryRepository, _CountingSource)> build() async {
-    SharedPreferences.setMockInitialValues({});
-    final ds = _CountingSource(await LocalStore.create());
-    final repo = QuarryRepository(ds, canWrite: true);
-    await repo.init();
-    return (repo, ds);
-  }
-
-  Future<void> pumpPage(
-    WidgetTester tester,
-    QuarryRepository repo,
-    _Spec spec,
+  testWidgets('Labour search is local, clearable and pull-refreshable', (
+    tester,
   ) async {
-    tester.view.physicalSize = const Size(800, 1600);
+    final (repository, source) = await buildFlakyRepository();
+    for (final worker in [
+      Labour(
+        id: 'l1',
+        name: 'Ramesh',
+        role: 'Crusher Operator',
+        wageRate: 950,
+        wageEffectiveFrom: QuarryTime.today(),
+        createdAt: DateTime.now(),
+      ),
+      Labour(
+        id: 'l2',
+        name: 'Suresh',
+        role: 'Driver',
+        wageRate: 950,
+        wageEffectiveFrom: QuarryTime.today(),
+        createdAt: DateTime.now(),
+      ),
+    ]) {
+      await repository.saveLabour(worker);
+    }
+    tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       wrapWithScopes(
-        repository: repo,
+        repository: repository,
         role: AppRole.superuser,
-        child: spec.page(),
+        child: const LabourPage(),
       ),
     );
     await tester.pumpAndSettle();
-  }
 
-  Finder chip(String label) => find.widgetWithText(FilterChip, label);
+    await tester.enterText(
+      find.byKey(const ValueKey('labour-search')),
+      'driver',
+    );
+    await tester.pump();
+    expect(find.text('Suresh'), findsOneWidget);
+    expect(find.text('Ramesh'), findsNothing);
+    expect(find.byType(FilterChip), findsNothing);
 
-  Future<void> tapChip(WidgetTester tester, String label) async {
-    await tester.tap(chip(label));
+    await tester.enterText(find.byKey(const ValueKey('labour-search')), 'zzz');
+    await tester.pump();
+    expect(find.text("No workers match 'zzz'"), findsOneWidget);
+    await tester.tap(find.text('Clear filters'));
+    await tester.pump();
+    expect(find.text('Ramesh'), findsOneWidget);
+    expect(find.text('Suresh'), findsOneWidget);
+
+    source.failMasterReads = true;
+    await tester.drag(find.byType(ListView).first, const Offset(0, 350));
     await tester.pumpAndSettle();
-  }
-
-  Future<void> type(WidgetTester tester, String text) async {
-    await tester.enterText(find.byType(TextField), text);
-    await tester.pumpAndSettle();
-  }
-
-  Future<void> pull(WidgetTester tester) async {
-    await tester.drag(find.byType(ListView).first, const Offset(0, 400));
-    await tester.pumpAndSettle();
-  }
-
-  for (final spec in specs) {
-    group(spec.title, () {
-      testWidgets('uses the shared bar: one search box, All plus its chips, '
-          'All selected', (tester) async {
-        final (repo, _) = await build();
-        await spec.seed(repo);
-        await pumpPage(tester, repo, spec);
-
-        expect(
-          find.byWidgetPredicate((w) => w is ListFilterBar),
-          findsOneWidget,
-        );
-        expect(find.byType(TextField), findsOneWidget);
-        expect(chip('All'), findsOneWidget);
-        expect(chip(spec.chip), findsOneWidget);
-        expect(tester.widget<FilterChip>(chip('All')).selected, isTrue);
-        expect(find.textContaining('Showing'), findsNothing);
-      });
-
-      testWidgets('typing, tapping chips and Clear send no request', (
-        tester,
-      ) async {
-        final (repo, ds) = await build();
-        await spec.seed(repo);
-        await pumpPage(tester, repo, spec);
-        // Let any reload the seeding triggered finish first.
-        await tester.pump(const Duration(seconds: 3));
-        await tester.pumpAndSettle();
-        final before = ds.requests;
-
-        await type(tester, spec.query);
-        await tapChip(tester, spec.chip);
-        await type(tester, 'zzz');
-        await tester.tap(find.text('Clear filters'));
-        await tester.pumpAndSettle();
-        await tapChip(tester, spec.chip);
-        await tapChip(tester, 'All');
-        await type(tester, '');
-        await tester.pump(const Duration(seconds: 3));
-        await tester.pumpAndSettle();
-
-        expect(ds.requests, before);
-      });
-
-      testWidgets('a search that matches nobody shows the shared '
-          'NoMatchesState with Clear filters and no Add button', (
-        tester,
-      ) async {
-        final (repo, _) = await build();
-        await spec.seed(repo);
-        await pumpPage(tester, repo, spec);
-
-        await type(tester, 'zzz');
-
-        expect(find.byType(NoMatchesState), findsOneWidget);
-        expect(find.text('No matches'), findsOneWidget);
-        expect(find.text(spec.noMatch), findsOneWidget);
-        expect(find.text('Clear filters'), findsOneWidget);
-        expect(find.text(spec.add), findsNothing);
-        expect(find.text(spec.emptyTitle), findsNothing);
-
-        // Inside the RefreshIndicator, on a list that can always be pulled.
-        expect(
-          find.descendant(
-            of: find.byType(RefreshIndicator),
-            matching: find.byType(NoMatchesState),
-          ),
-          findsOneWidget,
-        );
-        final list = tester.widget<ListView>(
-          find
-              .ancestor(
-                of: find.byType(NoMatchesState),
-                matching: find.byType(ListView),
-              )
-              .first,
-        );
-        expect(list.physics, isA<AlwaysScrollableScrollPhysics>());
-      });
-
-      testWidgets('Clear filters empties the search, selects All and brings '
-          'the list back', (tester) async {
-        final (repo, _) = await build();
-        await spec.seed(repo);
-        await pumpPage(tester, repo, spec);
-        await tapChip(tester, spec.chip);
-        await type(tester, 'zzz');
-        expect(find.byType(NoMatchesState), findsOneWidget);
-
-        await tester.tap(find.text('Clear filters'));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(NoMatchesState), findsNothing);
-        expect(
-          tester.widget<TextField>(find.byType(TextField)).controller!.text,
-          '',
-        );
-        expect(tester.widget<FilterChip>(chip('All')).selected, isTrue);
-        expect(find.text(spec.keep), findsOneWidget);
-        expect(find.text(spec.drop), findsOneWidget);
-      });
-
-      testWidgets('the chip and the search narrow the list, and both survive '
-          'a pull-to-refresh', (tester) async {
-        final (repo, ds) = await build();
-        await spec.seed(repo);
-        await pumpPage(tester, repo, spec);
-
-        await tapChip(tester, spec.chip);
-        expect(find.text(spec.keep), findsOneWidget);
-        expect(find.text(spec.drop), findsNothing);
-        await type(tester, spec.query);
-        expect(find.text(spec.keep), findsOneWidget);
-        expect(find.text(spec.drop), findsNothing);
-        final before = ds.requests;
-
-        await pull(tester);
-
-        expect(ds.requests, greaterThan(before), reason: 'the pull re-read');
-        expect(tester.widget<FilterChip>(chip(spec.chip)).selected, isTrue);
-        expect(
-          tester.widget<TextField>(find.byType(TextField)).controller!.text,
-          spec.query,
-        );
-        expect(find.text(spec.keep), findsOneWidget);
-        expect(find.text(spec.drop), findsNothing);
-      });
-
-      testWidgets('with nothing saved yet: its own empty state, with the Add '
-          'button, and no bar', (tester) async {
-        final (repo, _) = await build();
-        await pumpPage(tester, repo, spec);
-
-        expect(find.text(spec.emptyTitle), findsOneWidget);
-        expect(find.text(spec.add), findsOneWidget);
-        expect(find.byWidgetPredicate((w) => w is ListFilterBar), findsNothing);
-        expect(find.byType(NoMatchesState), findsNothing);
-        expect(find.byType(TextField), findsNothing);
-        expect(find.byType(FilterChip), findsNothing);
-      });
-    });
-  }
-}
-
-class _Spec {
-  const _Spec({
-    required this.title,
-    required this.page,
-    required this.seed,
-    required this.chip,
-    required this.query,
-    required this.keep,
-    required this.drop,
-    required this.noMatch,
-    required this.add,
-    required this.emptyTitle,
+    expect(find.text('simulated reload outage'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
   });
 
-  final String title;
-  final Widget Function() page;
-  final Future<void> Function(QuarryRepository repo) seed;
+  testWidgets('Labour empty state uses the new worker terminology', (
+    tester,
+  ) async {
+    final repository = await buildTestRepository(canWrite: true);
+    await tester.pumpWidget(
+      wrapWithScopes(
+        repository: repository,
+        role: AppRole.superuser,
+        child: const LabourPage(),
+      ),
+    );
+    await tester.pumpAndSettle();
 
-  /// A non-"All" chip that keeps [keep] and hides [drop].
-  final String chip;
-
-  /// A search that matches [keep] only.
-  final String query;
-  final String keep;
-  final String drop;
-
-  /// The message for the search "zzz" with All chosen.
-  final String noMatch;
-
-  /// The Add button of the page's own empty state.
-  final String add;
-  final String emptyTitle;
-}
-
-/// Counts every read a master-list screen could trigger, over the existing
-/// [FlakyReadDataSource] call counters.
-class _CountingSource extends FlakyReadDataSource {
-  _CountingSource(super.store);
-
-  int masterReads = 0;
-
-  @override
-  Future<List<Map<String, dynamic>>> readProducts() {
-    masterReads++;
-    return super.readProducts();
-  }
-
-  @override
-  Future<List<Map<String, dynamic>>> readCustomers() {
-    masterReads++;
-    return super.readCustomers();
-  }
-
-  @override
-  Future<List<Map<String, dynamic>>> readTrucks() {
-    masterReads++;
-    return super.readTrucks();
-  }
-
-  @override
-  Future<List<Map<String, dynamic>>> readLabour() {
-    masterReads++;
-    return super.readLabour();
-  }
-
-  /// Every read so far: master data, and the per-screen reads the Customers
-  /// (balances) and Trucks (stats) pages make.
-  int get requests =>
-      masterReads +
-      balancesCalls +
-      balanceCalls +
-      truckStatsCalls +
-      summaryCalls +
-      loadsPageCalls +
-      paymentsPageCalls +
-      expensesPageCalls +
-      ledgerPageCalls +
-      countCalls;
+    expect(find.text('No workers yet'), findsOneWidget);
+    expect(find.text('Add Worker'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+  });
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:laterite_app/core/enums/enums.dart';
+import 'package:laterite_app/core/utils/quarry_time.dart';
 import 'package:laterite_app/features/activity_log/model/audit_log_entry.dart';
 import 'package:laterite_app/features/activity_log/utils/audit_log_sentence.dart';
 import 'package:laterite_app/features/activity_log/view/activity_log_page.dart';
@@ -225,6 +226,8 @@ void main() {
       id: 'l1',
       name: name,
       salary: 1000,
+      wageRate: 1000,
+      wageEffectiveFrom: QuarryTime.today(),
       createdAt: DateTime(2026, 1, 1),
     );
 

@@ -6,6 +6,7 @@ import 'package:laterite_app/core/data/local_data_source.dart';
 import 'package:laterite_app/core/data/local_store.dart';
 import 'package:laterite_app/core/data/supabase_mapper.dart';
 import 'package:laterite_app/core/enums/enums.dart';
+import 'package:laterite_app/core/utils/quarry_time.dart';
 import 'package:laterite_app/features/labour/model/labour.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/loading/model/load_entry.dart';
@@ -37,10 +38,22 @@ void main() {
     await repo.init();
     await seedMasters(repo);
     await repo.saveLabour(
-      Labour(id: 'labour-1', name: 'Asha', createdAt: DateTime(2026, 1, 1)),
+      Labour(
+        id: 'labour-1',
+        name: 'Asha',
+        wageRate: 100,
+        wageEffectiveFrom: QuarryTime.today(),
+        createdAt: DateTime(2026, 1, 1),
+      ),
     );
     await repo.saveLabour(
-      Labour(id: 'labour-2', name: 'Bina', createdAt: DateTime(2026, 1, 1)),
+      Labour(
+        id: 'labour-2',
+        name: 'Bina',
+        wageRate: 100,
+        wageEffectiveFrom: QuarryTime.today(),
+        createdAt: DateTime(2026, 1, 1),
+      ),
     );
     // 2 x 55.50 = 111 (whole-rupee total), part paid by UPI.
     final load = await repo.createLoad(

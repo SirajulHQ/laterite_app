@@ -14,10 +14,9 @@ import 'package:laterite_app/features/loading/controller/quarry_repository.dart'
 
 /// The guard against the eager load coming back (Step 7.8).
 ///
-/// Startup reads the master data only: products, customers, trucks and labour
-/// with its salary payments, which is 5 requests. Loads, payments and expenses
-/// can grow without bound and are never read at startup; screens page them
-/// from the server.
+/// Server startup reads master data only. Local startup additionally reads its
+/// bounded on-device expense list to reconcile salary mirrors before loading
+/// the four masters. Transaction screens still page server data on demand.
 
 /// Records every collection read and write the repository issues.
 class _Audit extends LocalDataSource {
@@ -73,34 +72,37 @@ Future<_Audit> _auditSource() async {
 
 void main() {
   const masters = ['readProducts', 'readCustomers', 'readTrucks', 'readLabour'];
+  const localInitReads = ['readExpenses', 'readLabour', ...masters];
 
   tearDown(() {
     StartupProbe.enabled = false;
   });
 
   group('init() against the data source', () {
-    test('reads the four masters exactly once and nothing else', () async {
-      final ds = await _auditSource();
-      // Local starts with demo data flags unset; settle them so the one-off
-      // legacy purge (a separate, Local-only path) is not part of this audit.
-      await ds.setSeeded(true);
-      await ds.setDemoPurged(true);
+    test(
+      'reconciles local salary expenses then reads each master once',
+      () async {
+        final ds = await _auditSource();
+        // Local starts with demo data flags unset; settle them so the one-off
+        // legacy purge (a separate, Local-only path) is not part of this audit.
+        await ds.setSeeded(true);
+        await ds.setDemoPurged(true);
 
-      await QuarryRepository(ds).init();
+        await QuarryRepository(ds).init();
 
-      expect(ds.calls.toSet(), masters.toSet());
-      expect(ds.calls, hasLength(masters.length), reason: 'once each');
-      for (final bulk in [
-        'readLoads',
-        'readPayments',
-        'readExpenses',
-        'writeLoads',
-        'writePayments',
-        'writeExpenses',
-      ]) {
-        expect(ds.calls, isNot(contains(bulk)), reason: '$bulk at startup');
-      }
-    });
+        expect(ds.calls.toSet(), localInitReads.toSet());
+        expect(ds.calls, hasLength(localInitReads.length), reason: 'once each');
+        for (final bulk in [
+          'readLoads',
+          'readPayments',
+          'writeLoads',
+          'writePayments',
+          'writeExpenses',
+        ]) {
+          expect(ds.calls, isNot(contains(bulk)), reason: '$bulk at startup');
+        }
+      },
+    );
 
     test('a refresh reads the same four and nothing else', () async {
       final ds = await _auditSource();
@@ -116,7 +118,7 @@ void main() {
       expect(ds.calls, hasLength(masters.length));
     });
 
-    for (final failing in masters) {
+    for (final failing in localInitReads.toSet()) {
       test(
         'a failing $failing fails init and leaves nothing half-loaded',
         () async {

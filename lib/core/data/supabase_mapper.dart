@@ -166,22 +166,57 @@ class SupabaseRowMapper {
     'status': json['status'] ?? 'active',
   };
 
-  // ── labour (real columns only — payments are a separate table) ─────────
+  // ── labour payroll (migration 0050) ────────────────────────────────────
+
+  static String? _dateWire(dynamic value) {
+    if (value == null) return null;
+    if (value is DateTime) {
+      return '${value.year.toString().padLeft(4, '0')}-'
+          '${value.month.toString().padLeft(2, '0')}-'
+          '${value.day.toString().padLeft(2, '0')}';
+    }
+    final text = value.toString();
+    if (text.length >= 10) return text.substring(0, 10);
+    return null;
+  }
 
   static Map<String, dynamic> labourFromRow(
-    Map<String, dynamic> row,
-    List<Map<String, dynamic>> payments,
-  ) => {
+    Map<String, dynamic> row, [
+    List<Map<String, dynamic>> payments = const [],
+  ]) => {
     'id': row['id'],
     'name': _str(row['name']),
     'phone': _nullToEmpty(row['phone']),
+    'role': _nullToEmpty(row['role']).trim().isEmpty
+        ? 'Other'
+        : _nullToEmpty(row['role']),
+    'wageType': row['wage_type'] ?? 'daily',
+    'wageRate': row['wage_rate'] ?? 0,
+    'wageEffectiveFrom': _dateWire(row['wage_effective_from']),
+    // Compatibility fields remain until the Phase 3 Labour UI migration.
     'salary': row['salary'],
     'otHours': row['ot_hours'],
     'otRate': row['ot_rate'],
+    'legacyOtOpeningHours': row['legacy_ot_opening_hours'] ?? row['ot_hours'],
+    'legacyOtOpeningRate': row['legacy_ot_opening_rate'] ?? row['ot_rate'],
     'createdAt': _localIso(row['created_at']),
     'payments': payments,
   };
 
+  static Map<String, dynamic> saveLabourWorkerRpcArgs(
+    Map<String, dynamic> json,
+  ) => {
+    'p_id': _emptyToNull(json['id']),
+    'p_name': _str(json['name']),
+    'p_phone': _str(json['phone']),
+    'p_role': _str(json['role']),
+    'p_wage_type': _str(json['wageType']),
+    'p_wage_rate': json['wageRate'],
+    'p_ot_rate': json['otRate'],
+    'p_wage_effective_from': _dateWire(json['wageEffectiveFrom']),
+  };
+
+  // Retained for local/test compatibility. Supabase worker writes use the RPC.
   static Map<String, dynamic> labourInsertRow(
     Map<String, dynamic> json,
     String quarryId,
@@ -190,6 +225,10 @@ class SupabaseRowMapper {
   static Map<String, dynamic> labourUpdateRow(Map<String, dynamic> json) => {
     'name': json['name'],
     'phone': json['phone'],
+    'role': json['role'] ?? 'Other',
+    'wage_type': json['wageType'] ?? 'daily',
+    'wage_rate': json['wageRate'] ?? 0,
+    'wage_effective_from': _dateWire(json['wageEffectiveFrom']),
     'salary': json['salary'],
     'ot_hours': json['otHours'],
     'ot_rate': json['otRate'],
@@ -198,18 +237,134 @@ class SupabaseRowMapper {
   static Map<String, dynamic> salaryPaymentFromRow(Map<String, dynamic> row) =>
       {
         'id': row['id'],
+        'labourId': row['labour_id'] ?? '',
         'amount': row['amount'],
         'paidAt': _localIso(row['paid_at']),
+        'settlesThrough': _dateWire(row['settles_through']),
+        'createdAt': _localIso(row['created_at']),
         'note': _nullToEmpty(row['note']),
       };
 
   static Map<String, dynamic> recordLabourPaymentRpcArgs(
     Map<String, dynamic> json,
+  ) => payLabourWagesRpcArgs(json);
+
+  static Map<String, dynamic> payLabourWagesRpcArgs(
+    Map<String, dynamic> json,
   ) => {
-    'p_id': json['id'],
+    'p_id': _emptyToNull(json['id']),
     'p_labour_id': json['labourId'],
     'p_amount': json['amount'],
     'p_paid_at': _utcIso(json['paidAt']),
+    'p_note': _str(json['note']),
+  };
+
+  static Map<String, dynamic> payrollSummaryFromRow(Map<String, dynamic> row) =>
+      {
+        'labourId': row['labour_id'],
+        'labourName': _str(row['labour_name']),
+        'labourRole': _str(row['labour_role']),
+        'wageType': row['wage_type'],
+        'wageRate': row['wage_rate'],
+        'periodStart': _dateWire(row['period_start']),
+        'periodEnd': _dateWire(row['period_end']),
+        'needsWageReview': row['needs_wage_review'] == true,
+        'earnedUnits': row['earned_units'],
+        'baseEarned': row['base_earned'],
+        'overtimeHours': row['overtime_hours'],
+        'overtimePay': row['overtime_pay'],
+        'advancesTotal': row['advances_total'],
+        'partialPaymentsTotal': row['partial_payments_total'],
+        'pending': row['pending'],
+      };
+
+  static Map<String, dynamic> attendanceDayFromRow(Map<String, dynamic> row) =>
+      {
+        'date': _dateWire(row['attendance_date']),
+        'attendanceId': row['attendance_id'],
+        'status': row['status'],
+        'overtimeId': row['overtime_id'],
+        'overtimeHours': row['overtime_hours'],
+        'overtimeRate': row['overtime_rate'],
+        'overtimeNote': _nullToEmpty(row['overtime_note']),
+      };
+
+  static Map<String, dynamic> attendanceEntryFromRow(
+    Map<String, dynamic> row,
+  ) => {
+    'id': row['id'],
+    'labourId': row['labour_id'],
+    'date': _dateWire(row['attendance_date']),
+    'status': row['status'],
+    'createdAt': _localIso(row['created_at']),
+    'updatedAt': _localIso(row['updated_at']),
+  };
+
+  static Map<String, dynamic> overtimeEntryFromRow(Map<String, dynamic> row) =>
+      {
+        'id': row['id'],
+        'labourId': row['labour_id'],
+        'workDate': _dateWire(row['work_date']),
+        'hours': row['hours'],
+        'rate': row['rate'],
+        'note': _nullToEmpty(row['note']),
+        'createdAt': _localIso(row['created_at']),
+        'updatedAt': _localIso(row['updated_at']),
+      };
+
+  static Map<String, dynamic> labourAdvanceFromRow(Map<String, dynamic> row) =>
+      {
+        'id': row['id'],
+        'labourId': row['labour_id'],
+        'advanceDate': _dateWire(row['advance_date']),
+        'amount': row['amount'],
+        'method': row['method'],
+        'note': _nullToEmpty(row['note']),
+        'createdAt': _localIso(row['created_at']),
+      };
+
+  static Map<String, dynamic> wageLedgerEntryFromRow(
+    Map<String, dynamic> row,
+  ) => {
+    'entryType': row['entry_type'],
+    'entryId': row['entry_id'],
+    'date': _dateWire(row['entry_date']),
+    'title': _str(row['title']),
+    'subtitle': _str(row['subtitle']),
+    'amount': row['amount'],
+    'sortDate': _dateWire(row['sort_date']),
+    'sortAt': _localIso(row['sort_at']),
+    'sortPriority': row['sort_priority'],
+  };
+
+  static Map<String, dynamic> labourHistoryCountsFromRow(
+    Map<String, dynamic> row,
+  ) => {
+    'attendanceCount': row['attendance_count'],
+    'overtimeCount': row['overtime_count'],
+    'advancesCount': row['advances_count'],
+    'salaryPaymentsCount': row['salary_payments_count'],
+  };
+
+  static Map<String, dynamic> logLabourOvertimeRpcArgs(
+    Map<String, dynamic> json,
+  ) => {
+    'p_id': _emptyToNull(json['id']),
+    'p_labour_id': json['labourId'],
+    'p_date': _dateWire(json['workDate']),
+    'p_hours': json['hours'],
+    'p_rate': json['rate'],
+    'p_note': _str(json['note']),
+  };
+
+  static Map<String, dynamic> recordLabourAdvanceRpcArgs(
+    Map<String, dynamic> json,
+  ) => {
+    'p_id': _emptyToNull(json['id']),
+    'p_labour_id': json['labourId'],
+    'p_date': _dateWire(json['advanceDate']),
+    'p_amount': json['amount'],
+    'p_method': json['method'],
     'p_note': _str(json['note']),
   };
 

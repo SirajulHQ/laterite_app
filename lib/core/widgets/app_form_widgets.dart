@@ -128,12 +128,18 @@ class AppFormSubmitBar extends StatelessWidget {
     required this.onPressed,
     required this.label,
     this.radius = 10,
+    this.icon,
+    this.enabled = true,
   });
 
   final Key? buttonKey;
   final bool submitting;
   final VoidCallback onPressed;
   final String label;
+  final IconData? icon;
+
+  /// Explicit business-state gate in addition to [submitting].
+  final bool enabled;
 
   /// Button corner radius before scaling. The original forms use 10.
   final double radius;
@@ -153,7 +159,7 @@ class AppFormSubmitBar extends StatelessWidget {
           height: dimensions.touchHeight(48),
           child: ElevatedButton(
             key: buttonKey,
-            onPressed: submitting ? null : onPressed,
+            onPressed: (!enabled || submitting) ? null : onPressed,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.accent,
               foregroundColor: AppColors.onAccent,
@@ -179,7 +185,23 @@ class AppFormSubmitBar extends StatelessWidget {
                       ),
                     ),
                   )
-                : Text(label),
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (icon != null) ...[
+                        Icon(icon, size: dimensions.scale(19)),
+                        SizedBox(width: dimensions.width(8)),
+                      ],
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
           ),
         ),
       ),

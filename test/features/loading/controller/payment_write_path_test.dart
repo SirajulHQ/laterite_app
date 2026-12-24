@@ -6,8 +6,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:laterite_app/core/data/local_data_source.dart';
 import 'package:laterite_app/core/data/local_store.dart';
 import 'package:laterite_app/core/enums/enums.dart';
+import 'package:laterite_app/core/utils/quarry_time.dart';
 import 'package:laterite_app/features/auth/model/permissions.dart';
 import 'package:laterite_app/features/expenses/model/expense.dart';
+import 'package:laterite_app/features/labour/model/attendance_status.dart';
 import 'package:laterite_app/features/labour/model/labour.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/loading/model/load_entry.dart';
@@ -30,6 +32,7 @@ class _Recording extends LocalDataSource {
   int recordPayments = 0;
   int softDeletePayments = 0;
   int labourRecords = 0;
+  int canonicalLabourPayments = 0;
   int labourDeletes = 0;
   final List<String> fetchedLoadIds = [];
 
@@ -49,6 +52,12 @@ class _Recording extends LocalDataSource {
   Future<Map<String, dynamic>> recordLabourPayment(Map<String, dynamic> input) {
     labourRecords++;
     return super.recordLabourPayment(input);
+  }
+
+  @override
+  Future<Map<String, dynamic>> payLabourWages(Map<String, dynamic> input) {
+    canonicalLabourPayments++;
+    return super.payLabourWages(input);
   }
 
   @override
@@ -126,7 +135,7 @@ class _Strict extends FailingDataSource {
   }
 }
 
-final _day = DateTime(2026, 4, 1, 9);
+final _day = QuarryTime.noonUtc(QuarryTime.today());
 
 Payment _payment(
   String id, {
@@ -393,13 +402,29 @@ void main() {
     test('record and delete work, with the server asked even when the labour '
         'is not in memory', () async {
       final (repo, ds) = await _localRepo();
-      await repo.saveLabour(Labour(id: 'lab1', name: 'Bob', createdAt: _day));
+      await repo.saveLabour(
+        Labour(
+          id: 'lab1',
+          name: 'Bob',
+          wageRate: 1000,
+          wageEffectiveFrom: _day,
+          otRate: 10,
+          createdAt: _day,
+        ),
+      );
+      await repo.setLabourAttendance(
+        labourId: 'lab1',
+        date: QuarryTime.today(),
+        status: AttendanceStatus.present,
+      );
 
       await repo.recordLabourPayment(
         'lab1',
         SalaryPayment(id: 'sp1', amount: 500, paidAt: _day, note: 'Advance'),
       );
       expect(repo.labourById('lab1')!.payments.map((p) => p.id), ['sp1']);
+      expect(ds.labourRecords, 0, reason: 'repository bypasses legacy RPC');
+      expect(ds.canonicalLabourPayments, 1);
 
       await repo.deleteLabourPayment('lab1', 'sp1');
       expect(repo.labourById('lab1')!.payments, isEmpty);
