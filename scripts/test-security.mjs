@@ -264,6 +264,68 @@ function istToday() {
   }).format(new Date());
 }
 
+/** Current instant in the wire format the app sends for spent_at / paid_at. */
+const nowIso = () => new Date().toISOString();
+
+/**
+ * Adds or edits one worker exactly as the app has since 0050: through
+ * save_labour_worker, never a direct labour-table write. The defaults make
+ * the worker per-load paid at 20000, effective today, which is what the
+ * salary fixtures below spend against.
+ */
+async function saveWorker(token, over = {}) {
+  const res = await rpc(
+    "save_labour_worker",
+    {
+      p_id: over.id ?? null,
+      p_name: over.name,
+      p_phone: over.phone ?? "",
+      p_role: over.role ?? "Other",
+      p_wage_type: over.wageType ?? "per_load",
+      p_wage_rate: over.wageRate ?? 20000,
+      p_ot_rate: over.otRate ?? 0,
+      p_wage_effective_from: over.effectiveFrom ?? istToday(),
+    },
+    token,
+  );
+  assert(
+    res.status < 300,
+    `save_labour_worker failed: ${res.status} ${res.raw}`,
+  );
+  return res.row;
+}
+
+/**
+ * One accounted payroll unit for a worker: a load assigned to them, created
+ * now like the app records it. Canonical pending wages are wage_rate times
+ * accounted units, so seeding the unit is what makes a salary fixture
+ * payable. Returns the load row.
+ */
+async function payrollLoadFor(token, data, labourId, over = {}) {
+  const res = await rpc(
+    "create_load",
+    {
+      p_id: randomUUID(),
+      p_customer_id: data.customer.id,
+      p_truck_id: data.truck.id,
+      p_product_id: data.product.id,
+      p_quantity: 1,
+      p_rate: 100,
+      p_total_amount: 100,
+      p_unit: data.product.unit,
+      p_driver_name: `${TAG}-payroll`,
+      p_driver_phone: "",
+      p_notes: "",
+      p_loaded_at: nowIso(),
+      p_labour_ids: [labourId],
+      ...over,
+    },
+    token,
+  );
+  assert(res.status < 300, `payroll load failed: ${res.status} ${res.raw}`);
+  return res.row;
+}
+
 let phoneSeq = 0;
 function nextPhone() {
   phoneSeq++;
@@ -337,7 +399,7 @@ async function makeQuarry(key, label) {
   return quarry;
 }
 
-async function seedQuarryData(quarryId, label) {
+async function seedQuarryData(quarryId, label, token) {
   const mk = async (table, row) => {
     const res = await rest(`/${table}`, {
       method: "POST",
@@ -350,7 +412,7 @@ async function seedQuarryData(quarryId, label) {
     return Array.isArray(res.body) ? res.body[0] : res.body;
   };
 
-  return {
+  const seeded = {
     product: await mk("products", {
       name: `${label} Laterite`,
       unit: "truckLoad",
@@ -361,8 +423,18 @@ async function seedQuarryData(quarryId, label) {
     }),
     customer2: await mk("customers", { name: `${label} Customer Two` }),
     truck: await mk("trucks", { number: `KL-${label}-0001` }),
-    labour: await mk("labour", { name: `${label} Labour`, salary: 1000 }),
   };
+
+  // Workers are written through the canonical RPC (0050): the quarry comes
+  // from the caller, so seeding needs that quarry's superuser token. The
+  // payroll load seeds the worker's first accounted unit, which is what the
+  // salary-expense fixtures later spend against.
+  seeded.labour = await saveWorker(token, {
+    name: `${label} Labour`,
+    wageRate: 20000,
+  });
+  await payrollLoadFor(token, seeded, seeded.labour.id);
+  return seeded;
 }
 
 async function setUp() {
@@ -371,9 +443,8 @@ async function setUp() {
   await makeQuarry("a", "A");
   await makeQuarry("b", "B");
 
-  fx.data.a = await seedQuarryData(fx.quarries.a.id, "A");
-  fx.data.b = await seedQuarryData(fx.quarries.b.id, "B");
-
+  // Users come before quarry data: seeding a worker since 0050 goes through
+  // save_labour_worker, which resolves the quarry from the caller.
   await makeUser("aSuper", {
     quarryId: fx.quarries.a.id,
     role: "superuser",
@@ -394,6 +465,10 @@ async function setUp() {
     role: "superuser",
     name: "B Superuser",
   });
+
+  fx.data.a = await seedQuarryData(fx.quarries.a.id, "A", fx.tokens.aSuper);
+  fx.data.b = await seedQuarryData(fx.quarries.b.id, "B", fx.tokens.bSuper);
+
 
   const adminPhone = nextPhone();
   const adminId = await createAuthUser(adminPhone, "Test Admin");
@@ -432,6 +507,9 @@ async function tearDown() {
   for (const table of [
     "audit_log",
     "salary_payments",
+    "labour_attendance",
+    "labour_overtime_entries",
+    "labour_advances",
     "payments",
     "loads",
     "expenses",
@@ -2544,6 +2622,9 @@ async function testExpensesSummary() {
         QA,
       );
 
+      // Since 0050 a salary expense must sit inside the worker's open payroll
+      // period and be covered by pending wages: the seeded worker is per-load
+      // paid at 20000 with one accounted load today, so 1500 is payable.
       const salary = await insertExpenses(
         [
           {
@@ -2553,7 +2634,7 @@ async function testExpensesSummary() {
             labour_id: fx.data.a.labour.id,
             ot_hours: 2,
             hourly_rate: 100,
-            spent_at: new Date(Date.UTC(2026, 1, 11, 6, 0, 0)).toISOString(),
+            spent_at: nowIso(),
           },
         ],
         fx.tokens.aSuper,
@@ -3117,10 +3198,12 @@ async function testCustomerLedger() {
     const clusterLoad1 = await createLoad({ at: T1, total: 2000 });
     const clusterLoad2 = await createLoad({ at: T1, total: 2100 });
     generalPaymentIds.push(
-      (await recordPayment({ at: T1, amount: 300, loadId: clusterLoad1.id })).id,
+      (await recordPayment({ at: T1, amount: 300, loadId: clusterLoad1.id }))
+        .id,
     );
     generalPaymentIds.push(
-      (await recordPayment({ at: T1, amount: 310, loadId: clusterLoad2.id })).id,
+      (await recordPayment({ at: T1, amount: 310, loadId: clusterLoad2.id }))
+        .id,
     );
 
     // Money taken at loading: create_load records a payment at the load's own
@@ -4976,22 +5059,14 @@ async function testBalancesAgree() {
   const l3 = await loadFor(mixed, 300, "2026-02-11T08:00:00+00:00");
   await payFor(mixed, 400, SAME, l2);
   await payFor(mixed, 150.25, SAME, l1);
-  const pDeleted = await payFor(
-    mixed,
-    99,
-    "2026-02-12T08:00:00+00:00",
-    l3,
-  );
+  const pDeleted = await payFor(mixed, 99, "2026-02-12T08:00:00+00:00", l3);
   const lDeleted = await loadFor(mixed, 7777, "2026-02-13T08:00:00+00:00");
   for (const [rpcName, id] of [
     ["soft_delete_payment", pDeleted],
     ["soft_delete_load", lDeleted],
   ]) {
     const del = await rpc(rpcName, { p_id: id }, aToken);
-    assert(
-      del.status < 300,
-      `${rpcName} failed: ${del.status} ${del.raw}`,
-    );
+    assert(del.status < 300, `${rpcName} failed: ${del.status} ${del.raw}`);
   }
 
   await t(
@@ -5514,6 +5589,19 @@ async function testExpenseRowWrites() {
     return id;
   }
 
+  /**
+   * A payable worker for the salary fixtures below: canonical RPC save plus
+   * one accounted payroll load, so wage 20000 is genuinely pending.
+   */
+  async function mkWorker(name) {
+    const worker = await saveWorker(aToken, {
+      name: `${TAG} S77 ${name}`,
+      wageRate: 20000,
+    });
+    await payrollLoadFor(aToken, fx.data.a, worker.id);
+    return worker;
+  }
+
   async function auditCount(id) {
     const res = await rest(`/audit_log?record_id=eq.${id}&select=id`, {
       token: aToken,
@@ -5556,6 +5644,41 @@ async function testExpenseRowWrites() {
     denied(res, "read-only insert must be refused");
     eq(await stored(id), null, "and nothing was written");
   });
+
+  await t(
+    "0050: labour and salary_payments rows can no longer be written directly, even by a superuser",
+    async () => {
+      // Workers are RPC-owned (save_labour_worker) and salary rows are
+      // RPC/mirror-owned. A direct insert must be refused by the grants.
+      const labour = await rest("/labour", {
+        token: aToken,
+        method: "POST",
+        prefer: "return=representation",
+        body: { quarry_id: QA, name: `${TAG} Direct Labour` },
+      });
+      denied(
+        labour,
+        "direct labour insert must be refused; workers go through save_labour_worker",
+      );
+
+      const worker = await mkWorker("Grant Probe");
+      const salary = await rest("/salary_payments", {
+        token: aToken,
+        method: "POST",
+        prefer: "return=representation",
+        body: {
+          quarry_id: QA,
+          labour_id: worker.id,
+          amount: 1,
+          paid_at: nowIso(),
+        },
+      });
+      denied(
+        salary,
+        "direct salary_payments insert must be refused; writes are RPC/mirror-owned",
+      );
+    },
+  );
 
   // ── update ───────────────────────────────────────────────────────────────
 
@@ -5795,20 +5918,16 @@ async function testExpenseRowWrites() {
   await t(
     "a no-op update of a salary expense writes no audit entry for it or its mirror",
     async () => {
-      const labour = await rest("/labour", {
-        token: aToken,
-        method: "POST",
-        prefer: "return=representation",
-        body: { quarry_id: QA, name: `${TAG} S77 Audit Labour`, salary: 1000 },
-      });
-      assert(labour.status < 300, `labour insert failed: ${labour.raw}`);
-      const labourId = labour.body[0].id;
+      const labour = await mkWorker("Audit Labour");
+      const labourId = labour.id;
 
       const id = await makeExpense({
         category: "salary",
         title: "",
         amount: 1200,
         labour_id: labourId,
+        // A salary expense must sit inside the worker's open payroll period.
+        spent_at: nowIso(),
       });
       const current = await stored(id);
       const sameBody = updateShape(id, {
@@ -5838,7 +5957,9 @@ async function testExpenseRowWrites() {
    *   1. drop the entry with the expense's id from every labour;
    *   2. if the expense is a salary expense with a labour, add it to that labour
    *      with paidAt = spentAt and the OT note when otHours > 0.
-   * Deleting an expense is step 1 alone.
+   * Deleting an expense is step 1 alone. Since 0050 the server additionally
+   * revives a retired mirror only for the same labour, amount and instant, so
+   * the sequence below keeps one fixed spent_at per expense.
    */
   class DartMirror {
     constructor() {
@@ -5870,23 +5991,17 @@ async function testExpenseRowWrites() {
   await t(
     "the server's salary_payments equal the Dart mirror rules through create, edit, move, category switch, clear and delete",
     async () => {
-      const mk = async (name) => {
-        const res = await rest("/labour", {
-          token: aToken,
-          method: "POST",
-          prefer: "return=representation",
-          body: { quarry_id: QA, name: `${TAG} S77 ${name}`, salary: 1000 },
-        });
-        assert(res.status < 300, `labour insert failed: ${res.raw}`);
-        return res.body[0].id;
-      };
-      const L1 = await mk("Mirror One");
-      const L2 = await mk("Mirror Two");
+      const one = await mkWorker("Mirror One");
+      const two = await mkWorker("Mirror Two");
+      const L1 = one.id;
+      const L2 = two.id;
       const labourIds = [L1, L2];
 
       const model = new DartMirror();
-      const T1 = "2026-05-10T04:30:00.000000Z";
-      const T2 = "2026-05-12T09:00:00.000000Z";
+      // Salary rows must sit inside each worker's open payroll period, and a
+      // retired mirror only revives for the same labour, amount and instant,
+      // so every save of this expense keeps one fixed spent_at.
+      const T1 = nowIso();
 
       async function serverEntries() {
         const res = await rest(
@@ -5946,6 +6061,19 @@ async function testExpenseRowWrites() {
 
       await save(true, other, "an unrelated salary expense is created");
       await save(true, s, "create a salary expense");
+
+      // Both fixtures are partial payments, so neither settles a payroll
+      // period: the mirror rows stay classified as open wage payments.
+      const open = await rest(
+        `/salary_payments?id=eq.${s.id}&select=settles_through`,
+        { token: aToken },
+      );
+      eq(
+        (open.body ?? [])[0]?.settles_through,
+        null,
+        "a partial salary expense settles no payroll period",
+      );
+
       await save(
         false,
         { ...s, amount: 13500, otHours: 3 },
@@ -5954,7 +6082,7 @@ async function testExpenseRowWrites() {
       await save(
         false,
         { ...s, amount: 13500, otHours: 3, labourId: L2 },
-        "move it to another labour",
+        "move it to another labour while live",
       );
       await save(
         false,
@@ -5963,7 +6091,7 @@ async function testExpenseRowWrites() {
       );
       await save(
         false,
-        { ...s, labourId: L1, amount: 13500 },
+        { ...s, labourId: L2, amount: 13500 },
         "switch it back to salary (the retired mirror revives)",
       );
       await save(
@@ -5973,8 +6101,8 @@ async function testExpenseRowWrites() {
       );
       await save(
         false,
-        { ...s, labourId: L2, amount: 14000, spentAt: T2 },
-        "salary again, new date",
+        { ...s, labourId: L2, amount: 13500 },
+        "re-select the same labour (revives again)",
       );
 
       const del = await rpc("soft_delete_expense", { p_id: s.id }, aToken);
@@ -6855,14 +6983,12 @@ async function testPaymentWrites() {
   await t(
     "a salary payment mirrored from an expense cannot be deleted directly; the message says why",
     async () => {
-      const labour = await rest("/labour", {
-        token: aToken,
-        method: "POST",
-        prefer: "return=representation",
-        body: { quarry_id: QA, name: `${TAG} S77c Labour`, salary: 1000 },
+      const labour = await saveWorker(aToken, {
+        name: `${TAG} S77c Labour`,
+        wageRate: 20000,
       });
-      assert(labour.status < 300, `labour insert failed: ${labour.raw}`);
-      const labourId = labour.body[0].id;
+      await payrollLoadFor(aToken, fx.data.a, labour.id);
+      const labourId = labour.id;
 
       const expenseId = randomUUID();
       const exp = await rest("/expenses", {
@@ -6876,7 +7002,7 @@ async function testPaymentWrites() {
           title: "",
           amount: 1200,
           labour_id: labourId,
-          spent_at: "2026-04-02T05:00:00Z",
+          spent_at: nowIso(),
         },
       });
       assert(exp.status < 300, `salary expense insert failed: ${exp.raw}`);
@@ -6907,13 +7033,12 @@ async function testPaymentWrites() {
   await t(
     "a salary payment entered directly against a labour can be recorded and deleted",
     async () => {
-      const labour = await rest("/labour", {
-        token: aToken,
-        method: "POST",
-        prefer: "return=representation",
-        body: { quarry_id: QA, name: `${TAG} S77c Labour Two`, salary: 1000 },
+      const labour = await saveWorker(aToken, {
+        name: `${TAG} S77c Labour Two`,
+        wageRate: 20000,
       });
-      const labourId = labour.body[0].id;
+      await payrollLoadFor(aToken, fx.data.a, labour.id);
+      const labourId = labour.id;
       const id = randomUUID();
 
       const rec = await rpc(
@@ -6921,7 +7046,7 @@ async function testPaymentWrites() {
         {
           p_labour_id: labourId,
           p_amount: 500,
-          p_paid_at: "2026-04-02T05:00:00.000000Z",
+          p_paid_at: nowIso(),
           p_note: "Advance",
           p_id: id,
         },
@@ -8559,11 +8684,20 @@ async function testPadhaarAmountRule() {
   });
 
   await t("the salary mirror still follows a salary expense", async () => {
+    // A payable worker of this group's own: canonical save plus one accounted
+    // payroll unit, and an in-period spent_at, as 0050 requires.
+    const worker = await saveWorker(aToken, {
+      name: `${MARK} Salary Labour`,
+      wageRate: 20000,
+    });
+    await payrollLoadFor(aToken, fx.data.a, worker.id);
+
     const { id } = await makePadhaar({
       category: "salary",
       title: "Mirror check",
       amount: 12000,
-      labour_id: fx.data.a.labour.id,
+      labour_id: worker.id,
+      spent_at: nowIso(),
     });
     const mirror = await sql(
       `/salary_payments?id=eq.${id}&select=amount,deleted_at`,
@@ -9375,7 +9509,9 @@ async function testCustomerCreditLimitAndNotes() {
 // as SupabaseRowMapper; the Trucks screens call truck_stats_range.
 
 async function testTruckStatusExpenseLinkAndStats() {
-  group("0046-0048: truck status, expense truck link and truck stats, through the API");
+  group(
+    "0046-0048: truck status, expense truck link and truck stats, through the API",
+  );
 
   const QA = fx.quarries.a.id;
   const A = fx.data.a;
@@ -9417,57 +9553,86 @@ async function testTruckStatusExpenseLinkAndStats() {
   const storedTruck = async (id) =>
     (await sql(`/trucks?id=eq.${id}&select=status,number`))[0] ?? null;
 
-  await t("a truck saved by an older build is active; a new build can save service", async () => {
-    const old = await newTruck("OLD");
-    eq((await storedTruck(old)).status, "active", "the default");
-    const svc = await newTruck("SVC", { status: "service" });
-    eq((await storedTruck(svc)).status, "service", "stored");
-  });
+  await t(
+    "a truck saved by an older build is active; a new build can save service",
+    async () => {
+      const old = await newTruck("OLD");
+      eq((await storedTruck(old)).status, "active", "the default");
+      const svc = await newTruck("SVC", { status: "service" });
+      eq((await storedTruck(svc)).status, "service", "stored");
+    },
+  );
 
-  await t("an unknown status is refused; a reader and quarry B cannot change it", async () => {
-    const id = await newTruck("GUARD");
-    const bad = await patch("trucks", id, { status: "parked" });
-    assert(bad.status >= 400, `unknown status should fail: ${bad.raw}`);
-    eq(bad.body?.code, "23514", "a check violation");
+  await t(
+    "an unknown status is refused; a reader and quarry B cannot change it",
+    async () => {
+      const id = await newTruck("GUARD");
+      const bad = await patch("trucks", id, { status: "parked" });
+      assert(bad.status >= 400, `unknown status should fail: ${bad.raw}`);
+      eq(bad.body?.code, "23514", "a check violation");
 
-    eq((await patch("trucks", id, { status: "service" }, readerToken)).body ?? [], [], "reader matched no row");
-    eq((await patch("trucks", id, { status: "service" }, bToken)).body ?? [], [], "quarry B matched no row");
-    eq((await storedTruck(id)).status, "active", "intact");
+      eq(
+        (await patch("trucks", id, { status: "service" }, readerToken)).body ??
+          [],
+        [],
+        "reader matched no row",
+      );
+      eq(
+        (await patch("trucks", id, { status: "service" }, bToken)).body ?? [],
+        [],
+        "quarry B matched no row",
+      );
+      eq((await storedTruck(id)).status, "active", "intact");
 
-    eq((await patch("trucks", id, { status: "service" })).status, 200, "superuser can");
-    eq((await storedTruck(id)).status, "service", "changed");
-  });
+      eq(
+        (await patch("trucks", id, { status: "service" })).status,
+        200,
+        "superuser can",
+      );
+      eq((await storedTruck(id)).status, "service", "changed");
+    },
+  );
 
-  await t("an expense can name its own quarry's truck, never another quarry's", async () => {
-    const own = await post("expenses", {
-      id: randomUUID(),
-      quarry_id: QA,
-      category: "fuel",
-      title: `${TAG} diesel`,
-      amount: 100,
-      truck_id: A.truck.id,
-    });
-    assert(own.status < 300, `own truck insert failed: ${own.raw}`);
-    const id = own.body[0].id;
+  await t(
+    "an expense can name its own quarry's truck, never another quarry's",
+    async () => {
+      const own = await post("expenses", {
+        id: randomUUID(),
+        quarry_id: QA,
+        category: "fuel",
+        title: `${TAG} diesel`,
+        amount: 100,
+        truck_id: A.truck.id,
+      });
+      assert(own.status < 300, `own truck insert failed: ${own.raw}`);
+      const id = own.body[0].id;
 
-    const foreign = await post("expenses", {
-      id: randomUUID(),
-      quarry_id: QA,
-      category: "fuel",
-      title: `${TAG} foreign`,
-      amount: 1,
-      truck_id: B.truck.id,
-    });
-    assert(foreign.status >= 400, `foreign truck must fail: ${foreign.raw}`);
-    eq(foreign.body?.code, "23503", "a foreign key violation");
+      const foreign = await post("expenses", {
+        id: randomUUID(),
+        quarry_id: QA,
+        category: "fuel",
+        title: `${TAG} foreign`,
+        amount: 1,
+        truck_id: B.truck.id,
+      });
+      assert(foreign.status >= 400, `foreign truck must fail: ${foreign.raw}`);
+      eq(foreign.body?.code, "23503", "a foreign key violation");
 
-    const moved = await patch("expenses", id, { truck_id: B.truck.id });
-    assert(moved.status >= 400, `moving onto B's truck must fail: ${moved.raw}`);
+      const moved = await patch("expenses", id, { truck_id: B.truck.id });
+      assert(
+        moved.status >= 400,
+        `moving onto B's truck must fail: ${moved.raw}`,
+      );
 
-    eq((await patch("expenses", id, { truck_id: null })).status, 200, "unlinking works");
-    const [row] = await sql(`/expenses?id=eq.${id}&select=truck_id`);
-    eq(row.truck_id, null, "unlinked");
-  });
+      eq(
+        (await patch("expenses", id, { truck_id: null })).status,
+        200,
+        "unlinking works",
+      );
+      const [row] = await sql(`/expenses?id=eq.${id}&select=truck_id`);
+      eq(row.truck_id, null, "unlinked");
+    },
+  );
 
   // Far-future IST month so only this group's rows are in range.
   const FROM = "2041-05-01";
@@ -9479,71 +9644,77 @@ async function testTruckStatusExpenseLinkAndStats() {
       body: { p_from: from, p_to: to },
     });
 
-  await t("truck_stats_range counts this truck's trips, earnings and expenses", async () => {
-    const truckId = await newTruck("STATS");
-    for (const [qty, total, at] of [
-      [10, 1000, "2041-05-01T00:00:00+05:30"],
-      [5, 500, "2041-05-31T23:59:59+05:30"],
-      [1, 7777, "2041-04-30T23:59:59+05:30"],
-    ]) {
-      const res = await rpc(
-        "create_load",
-        {
-          p_id: randomUUID(),
-          p_customer_id: A.customer.id,
-          p_truck_id: truckId,
-          p_product_id: A.product.id,
-          p_quantity: qty,
-          p_rate: total / qty,
-          p_total_amount: total,
-          p_payment_status: "credit",
-          p_payment_method: "cash",
-          p_paid_amount: 0,
-          p_unit: "truckLoad",
-          p_driver_name: "",
-          p_driver_phone: "",
-          p_notes: "",
-          p_loaded_at: at,
-        },
-        aToken,
+  await t(
+    "truck_stats_range counts this truck's trips, earnings and expenses",
+    async () => {
+      const truckId = await newTruck("STATS");
+      for (const [qty, total, at] of [
+        [10, 1000, "2041-05-01T00:00:00+05:30"],
+        [5, 500, "2041-05-31T23:59:59+05:30"],
+        [1, 7777, "2041-04-30T23:59:59+05:30"],
+      ]) {
+        const res = await rpc(
+          "create_load",
+          {
+            p_id: randomUUID(),
+            p_customer_id: A.customer.id,
+            p_truck_id: truckId,
+            p_product_id: A.product.id,
+            p_quantity: qty,
+            p_rate: total / qty,
+            p_total_amount: total,
+            p_payment_status: "credit",
+            p_payment_method: "cash",
+            p_paid_amount: 0,
+            p_unit: "truckLoad",
+            p_driver_name: "",
+            p_driver_phone: "",
+            p_notes: "",
+            p_loaded_at: at,
+          },
+          aToken,
+        );
+        assert(
+          res.status < 300,
+          `create_load failed: ${res.status} ${res.raw}`,
+        );
+      }
+      const exp = await post("expenses", {
+        id: randomUUID(),
+        quarry_id: QA,
+        category: "spare",
+        title: `${TAG} tyre`,
+        amount: 320,
+        spent_at: "2041-05-10T10:00:00+05:30",
+        truck_id: truckId,
+      });
+      assert(exp.status < 300, `expense insert failed: ${exp.raw}`);
+
+      const res = await stats(aToken);
+      eq(res.status, 200, `got ${res.status} ${res.raw}`);
+      const row = (res.body ?? []).find((r) => r.truck_id === truckId);
+      assert(row, "the truck has a row");
+      eq(Number(row.trip_count), 2, "two trips inside the IST month");
+      close(row.earnings, 1500, "earnings");
+      close(row.quantity, 15, "quantity");
+      eq(row.quantity_unit, "truckLoad", "the one frozen unit");
+      close(row.expense_total, 320, "linked expenses");
+
+      const reader = await stats(readerToken);
+      eq(reader.status, 200, `reader got ${reader.status} ${reader.raw}`);
+      assert(
+        (reader.body ?? []).some((r) => r.truck_id === truckId),
+        "a reader sees the same row",
       );
-      assert(res.status < 300, `create_load failed: ${res.status} ${res.raw}`);
-    }
-    const exp = await post("expenses", {
-      id: randomUUID(),
-      quarry_id: QA,
-      category: "spare",
-      title: `${TAG} tyre`,
-      amount: 320,
-      spent_at: "2041-05-10T10:00:00+05:30",
-      truck_id: truckId,
-    });
-    assert(exp.status < 300, `expense insert failed: ${exp.raw}`);
 
-    const res = await stats(aToken);
-    eq(res.status, 200, `got ${res.status} ${res.raw}`);
-    const row = (res.body ?? []).find((r) => r.truck_id === truckId);
-    assert(row, "the truck has a row");
-    eq(Number(row.trip_count), 2, "two trips inside the IST month");
-    close(row.earnings, 1500, "earnings");
-    close(row.quantity, 15, "quantity");
-    eq(row.quantity_unit, "truckLoad", "the one frozen unit");
-    close(row.expense_total, 320, "linked expenses");
-
-    const reader = await stats(readerToken);
-    eq(reader.status, 200, `reader got ${reader.status} ${reader.raw}`);
-    assert(
-      (reader.body ?? []).some((r) => r.truck_id === truckId),
-      "a reader sees the same row",
-    );
-
-    const b = await stats(bToken);
-    eq(b.status, 200, `B got ${b.status} ${b.raw}`);
-    assert(
-      !(b.body ?? []).some((r) => r.truck_id === truckId),
-      "quarry B never sees A's truck",
-    );
-  });
+      const b = await stats(bToken);
+      eq(b.status, 200, `B got ${b.status} ${b.raw}`);
+      assert(
+        !(b.body ?? []).some((r) => r.truck_id === truckId),
+        "quarry B never sees A's truck",
+      );
+    },
+  );
 
   await t("an admin gets no rows; more than 31 days is refused", async () => {
     const admin = await stats(fx.tokens.admin);
@@ -9634,10 +9805,9 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
   await t(
     "create_load freezes labour names in labour_ids order and the creator's dispatcher name",
     async () => {
-      secondLabour = await insertOne("labour", aToken, {
-        quarry_id: QA,
+      secondLabour = await saveWorker(aToken, {
         name: `${TAG} Labour Two`,
-        salary: 1200,
+        wageRate: 1200,
       });
       originalCrewNames = [A.labour.name, secondLabour.name];
       snapshotLoad = await mustCreateLoad(aToken, A, {
@@ -9665,13 +9835,14 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
   await t(
     "renaming and then soft-deleting labour does not change the frozen load name",
     async () => {
-      const renamed = await rest(`/labour?id=eq.${A.labour.id}`, {
-        token: aToken,
-        method: "PATCH",
-        prefer: "return=representation",
-        body: { name: `${TAG} Labour Renamed` },
+      // Renaming goes through the canonical RPC as well, repeating the
+      // worker's wage configuration so only the name changes.
+      const renamed = await saveWorker(aToken, {
+        id: A.labour.id,
+        name: `${TAG} Labour Renamed`,
+        wageRate: 20000,
       });
-      eq(renamed.status, 200, `labour rename failed: ${renamed.raw}`);
+      eq(renamed.id, A.labour.id, "labour rename kept the same row");
       eq(
         (await storedLoad(snapshotLoad.id)).labour_names,
         originalCrewNames,
@@ -9784,22 +9955,17 @@ async function testLabourDispatcherGstinSummaryAndPaymentHistory() {
   await t(
     "20 labour IDs are accepted but 21 labour IDs are refused",
     async () => {
-      const body = Array.from({ length: 21 }, (_, i) => ({
-        quarry_id: QA,
-        name: `${TAG} Boundary Labour ${String(i + 1).padStart(2, "0")}`,
-        salary: 1000 + i,
-      }));
-      const inserted = await rest("/labour", {
-        token: aToken,
-        method: "POST",
-        prefer: "return=representation",
-        body,
-      });
-      assert(
-        inserted.status < 300,
-        `boundary labour seed failed: ${inserted.raw}`,
-      );
-      boundaryLabour = inserted.body ?? [];
+      boundaryLabour = [];
+      for (let i = 0; i < 21; i++) {
+        // Canonical worker writes, one RPC each; the crew cap only cares that
+        // 21 distinct live workers exist.
+        boundaryLabour.push(
+          await saveWorker(aToken, {
+            name: `${TAG} Boundary Labour ${String(i + 1).padStart(2, "0")}`,
+            wageRate: 1000 + i,
+          }),
+        );
+      }
       eq(boundaryLabour.length, 21, "all 21 distinct live labour rows exist");
 
       const twenty = await mustCreateLoad(aToken, A, {
