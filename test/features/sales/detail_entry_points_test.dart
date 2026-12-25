@@ -163,6 +163,8 @@ void main() {
 
     expect(find.text('Expense'), findsOneWidget);
     expect(find.text('This expense no longer exists'), findsNothing);
-    expect(find.text('Details'), findsOneWidget);
+    expect(find.text('Amount Paid'), findsOneWidget);
+    expect(find.text('Paid To'), findsOneWidget);
+    expect(find.text('Diesel - 40L'), findsOneWidget);
   });
 }

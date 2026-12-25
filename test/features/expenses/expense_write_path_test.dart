@@ -549,17 +549,17 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    final submit = find.byKey(const ValueKey('expense-form-submit'));
+    final amountField = find.byKey(const ValueKey('expense-form-amount'));
+
     testWidgets('a new expense calls createExpense', (tester) async {
       late QuarryRepository repo;
       late _Recording ds;
       (repo, ds) = await _localRepo();
       await openForm(tester, repo);
 
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Amount *'),
-        '640',
-      );
-      await tester.tap(find.text('Add Expense'));
+      await tester.enterText(amountField, '640');
+      await tester.tap(submit);
       await tester.pumpAndSettle();
 
       expect((ds.inserts, ds.updates), (1, 0));
@@ -580,11 +580,8 @@ void main() {
         ..updates = 0;
       await openForm(tester, repo, expense: await repo.fetchExpense('e1'));
 
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Amount *'),
-        '750',
-      );
-      await tester.tap(find.text('Save Changes'));
+      await tester.enterText(amountField, '750');
+      await tester.tap(submit);
       await tester.pumpAndSettle();
 
       expect((ds.inserts, ds.updates), (0, 1));
@@ -604,7 +601,7 @@ void main() {
         ..updates = 0;
       await openForm(tester, repo, expense: await repo.fetchExpense('e1'));
 
-      await tester.tap(find.text('Save Changes'));
+      await tester.tap(submit);
       await tester.pumpAndSettle();
 
       expect((ds.inserts, ds.updates), (0, 1));

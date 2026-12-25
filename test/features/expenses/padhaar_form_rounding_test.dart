@@ -43,17 +43,17 @@ void main() {
   }
 
   Future<void> choosePadhaar(WidgetTester tester) async {
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Padhaar'));
+    // The redesigned form picks the category from a dropdown.
+    await tester.tap(find.byKey(const ValueKey('expense-form-category')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Padhaar').last);
     await tester.pumpAndSettle();
   }
 
   Future<void> typeQtyRate(WidgetTester tester, String qty, String rate) async {
+    await tester.enterText(find.byKey(const ValueKey('expense-form-qty')), qty);
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Quantity *'),
-      qty,
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Rate / unit *'),
+      find.byKey(const ValueKey('expense-form-unit-rate')),
       rate,
     );
     await tester.pumpAndSettle();
@@ -79,7 +79,7 @@ void main() {
 
     expect(find.text('₹26.38'), findsOneWidget, reason: 'preview, with paise');
 
-    await tester.tap(find.text('Add Expense'));
+    await tester.tap(find.byKey(const ValueKey('expense-form-submit')));
     await tester.pumpAndSettle();
 
     final saved = await savedExpense(repo);
@@ -100,7 +100,7 @@ void main() {
 
     expect(find.text('₹0.14'), findsOneWidget);
 
-    await tester.tap(find.text('Add Expense'));
+    await tester.tap(find.byKey(const ValueKey('expense-form-submit')));
     await tester.pumpAndSettle();
 
     final saved = await savedExpense(repo);
@@ -121,7 +121,7 @@ void main() {
     await typeQtyRate(tester, '1.00004', '500');
     expect(find.text('₹500.00'), findsOneWidget);
 
-    await tester.tap(find.text('Add Expense'));
+    await tester.tap(find.byKey(const ValueKey('expense-form-submit')));
     await tester.pumpAndSettle();
 
     final saved = await savedExpense(repo);
@@ -149,9 +149,7 @@ void main() {
     // The fields show the stored precision, not 2 decimals or whole rupees.
     expect(
       tester
-          .widget<TextFormField>(
-            find.widgetWithText(TextFormField, 'Quantity *'),
-          )
+          .widget<TextFormField>(find.byKey(const ValueKey('expense-form-qty')))
           .controller!
           .text,
       '2.5',
@@ -159,7 +157,7 @@ void main() {
     expect(
       tester
           .widget<TextFormField>(
-            find.widgetWithText(TextFormField, 'Rate / unit *'),
+            find.byKey(const ValueKey('expense-form-unit-rate')),
           )
           .controller!
           .text,
@@ -167,7 +165,7 @@ void main() {
     );
     expect(find.text('₹26.38'), findsOneWidget);
 
-    await tester.tap(find.text('Save Changes'));
+    await tester.tap(find.byKey(const ValueKey('expense-form-submit')));
     await tester.pumpAndSettle();
 
     final saved = await savedExpense(repo);

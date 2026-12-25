@@ -10,7 +10,9 @@ import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/image_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
+import '../../../core/widgets/app_form_widgets.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/slate_app_bar.dart';
 import '../../auth/model/permissions.dart';
 import '../../labour/model/labour.dart';
 import '../../loading/controller/repository_scope.dart';
@@ -36,7 +38,6 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
   late final TextEditingController _padhaarRate; // Padhaar: price per unit
   late final TextEditingController _padhaarQty; // Padhaar: quantity
   late final TextEditingController _notes;
-
   late final TextEditingController _otHours;
 
   late ExpenseCategory _category;
@@ -45,6 +46,8 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
   String _labourId = '';
   String _truckId = '';
   bool _submitting = false;
+  final bool _confirmingDelete = false;
+  String? _draftId;
 
   bool get _isEdit => widget.expense != null;
   bool get _isHourly => _category.hourlyRated;
@@ -225,7 +228,7 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
     final expense =
         (widget.expense ??
                 Expense(
-                  id: repo.newId(),
+                  id: _draftId ??= repo.newId(),
                   category: _category,
                   spentAt: _spentAt,
                   createdAt: DateTime.now(),
@@ -294,12 +297,324 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
     }
   }
 
+  InputDecoration _decoration(String hint) {
+    final dimensions = context.dimensions;
+    return appFormInputDecoration(
+      context,
+      hint: hint,
+      radius: 14,
+      outline: AppColors.inputOutline,
+      hintColor: AppColors.placeholder,
+    ).copyWith(
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: dimensions.width(16),
+        vertical: dimensions.height(11),
+      ),
+    );
+  }
+
+  Widget _gap() => SizedBox(height: context.dimensions.height(16));
+
+  @override
+  Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
+    final colors = context.colors;
+    final numberFormatters = <TextInputFormatter>[
+      FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+    ];
+
+    return PopScope(
+      canPop: !_submitting && !_confirmingDelete,
+      child: Scaffold(
+        backgroundColor: colors.background,
+        appBar: SlateAppBar(
+          title: _isEdit ? 'Edit Expense' : 'Add Expense',
+          titleFontSize: 17,
+          titleSpacing: 0,
+          toolbarHeight: dimensions.touchHeight(56),
+          actions: [
+            AppFormSaveAction(
+              buttonKey: const ValueKey('expense-form-save-action'),
+              submitting: _submitting,
+              onPressed: _save,
+            ),
+          ],
+        ),
+        body: Form(
+          key: _formKey,
+          child: ListView(
+            padding: dimensions.insets(
+              left: 16,
+              top: 16,
+              right: 16,
+              bottom: 24,
+            ),
+            children: [
+              // Category and date share a row, as in the reference.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 11,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const AppFormLabel('Category'),
+                        DropdownButtonFormField<ExpenseCategory>(
+                          key: const ValueKey('expense-form-category'),
+                          initialValue: _category,
+                          isExpanded: true,
+                          decoration: _decoration('Select category'),
+                          items: [
+                            for (final c in ExpenseCategory.values)
+                              DropdownMenuItem(value: c, child: Text(c.label)),
+                          ],
+                          onChanged: _submitting
+                              ? null
+                              : (value) {
+                                  if (value != null) {
+                                    setState(() => _category = value);
+                                  }
+                                },
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(width: dimensions.width(12)),
+                  Expanded(
+                    flex: 9,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const AppFormLabel('Date'),
+                        _DateField(
+                          fieldKey: const ValueKey('expense-form-date'),
+                          text: Fmt.date(_spentAt),
+                          onTap: _pickDate,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              _gap(),
+
+              if (_isSalary) ...[
+                _buildSalaryFields(context, numberFormatters),
+              ] else if (_isPadhaar) ...[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const AppFormLabel('Quantity'),
+                          TextFormField(
+                            key: const ValueKey('expense-form-qty'),
+                            controller: _padhaarQty,
+                            enabled: !_submitting,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            inputFormatters: numberFormatters,
+                            onChanged: (_) => setState(() {}),
+                            decoration: _decoration('e.g. 5'),
+                            validator: (v) {
+                              final n = double.tryParse((v ?? '').trim());
+                              if (n == null || n <= 0) return 'Enter quantity';
+                              return null;
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: dimensions.width(12)),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const AppFormLabel('Rate / unit (₹)'),
+                          TextFormField(
+                            key: const ValueKey('expense-form-unit-rate'),
+                            controller: _padhaarRate,
+                            enabled: !_submitting,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            inputFormatters: numberFormatters,
+                            onChanged: (_) => setState(() {}),
+                            decoration: _decoration('200'),
+                            validator: (v) {
+                              final n = double.tryParse((v ?? '').trim());
+                              if (n == null || n <= 0) return 'Enter rate';
+                              return null;
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: dimensions.height(12)),
+                _TotalPreview(amount: _computedAmount, showPaise: true),
+                _gap(),
+              ] else if (_isHourly) ...[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const AppFormLabel('Hours'),
+                          TextFormField(
+                            key: const ValueKey('expense-form-hours'),
+                            controller: _hours,
+                            enabled: !_submitting,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            inputFormatters: numberFormatters,
+                            onChanged: (_) => setState(() {}),
+                            decoration: _decoration('8'),
+                            validator: (v) {
+                              final n = double.tryParse((v ?? '').trim());
+                              if (n == null || n <= 0) return 'Enter hours';
+                              return null;
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: dimensions.width(12)),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const AppFormLabel('Rate / hr (₹)'),
+                          TextFormField(
+                            key: const ValueKey('expense-form-rate'),
+                            controller: _rate,
+                            enabled: !_submitting,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            inputFormatters: numberFormatters,
+                            onChanged: (_) => setState(() {}),
+                            decoration: _decoration('450'),
+                            validator: (v) {
+                              final n = double.tryParse((v ?? '').trim());
+                              if (n == null || n <= 0) return 'Enter rate';
+                              return null;
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: dimensions.height(12)),
+                _TotalPreview(amount: _computedAmount),
+                _gap(),
+              ] else ...[
+                const AppFormLabel('Amount (₹)'),
+                TextFormField(
+                  key: const ValueKey('expense-form-amount'),
+                  controller: _amount,
+                  enabled: !_submitting,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: numberFormatters,
+                  onChanged: (_) => setState(() {}),
+                  decoration: _decoration('e.g. 11400'),
+                  validator: (v) {
+                    final n = double.tryParse((v ?? '').trim());
+                    if (n == null || n <= 0) return 'Enter an amount';
+                    return null;
+                  },
+                ),
+                _gap(),
+              ],
+
+              if (!_isSalary) ...[
+                const AppFormLabel('Vendor / Paid to'),
+                TextFormField(
+                  key: const ValueKey('expense-form-vendor'),
+                  controller: _title,
+                  enabled: !_submitting,
+                  textCapitalization: TextCapitalization.sentences,
+                  textInputAction: TextInputAction.next,
+                  decoration: _decoration('e.g. Manjeri HP Pump'),
+                ),
+                _gap(),
+              ],
+
+              if (!_isSalary) _buildTruckField(context),
+
+              _BillImagePicker(
+                imagePath: _billImagePath,
+                onPick: _pickImage,
+                onRemove: () => setState(() => _billImagePath = ''),
+              ),
+              _gap(),
+
+              const AppFormLabel('Notes (optional)'),
+              TextFormField(
+                key: const ValueKey('expense-form-notes'),
+                controller: _notes,
+                enabled: !_submitting,
+                maxLines: 3,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: _decoration('Anything worth remembering'),
+              ),
+
+              if (_isEdit) ...[
+                SizedBox(height: dimensions.height(28)),
+                SizedBox(
+                  height: dimensions.touchHeight(48),
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('expense-form-delete'),
+                    onPressed: _submitting || _confirmingDelete
+                        ? null
+                        : _delete,
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Delete expense'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.warn,
+                      side: const BorderSide(color: AppColors.warn),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          dimensions.scale(14),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        bottomNavigationBar: AppFormSubmitBar(
+          buttonKey: const ValueKey('expense-form-submit'),
+          submitting: _submitting,
+          enabled: !_confirmingDelete,
+          onPressed: _save,
+          label: 'Save Expense',
+          radius: 14,
+        ),
+      ),
+    );
+  }
+
   /// Salary-category inputs: pick a labour (salary auto-fills) and enter any
   /// overtime hours, which are costed at the labour's saved OT rate.
   Widget _buildSalaryFields(
     BuildContext context,
     List<TextInputFormatter> onlyDigits,
   ) {
+    final dimensions = context.dimensions;
     final colors = context.colors;
     final labourList = RepositoryScope.of(context).labour;
     final labour = _selectedLabour;
@@ -307,10 +622,10 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
     if (labourList.isEmpty) {
       return Container(
         width: double.infinity,
-        padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
+        padding: EdgeInsets.all(dimensions.scale(14)),
         decoration: BoxDecoration(
           color: colors.surfaceLight,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(dimensions.scale(14)),
           border: Border.all(color: colors.border),
         ),
         child: Text(
@@ -324,50 +639,59 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        const AppFormLabel('Labour'),
         DropdownButtonFormField<String>(
+          key: const ValueKey('expense-form-labour'),
           initialValue: _labourId.isEmpty ? null : _labourId,
           isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Labour *',
-            prefixIcon: Icon(Icons.person_outline),
-          ),
+          decoration: _decoration('Select labour'),
           items: [
             for (final l in labourList)
               DropdownMenuItem(value: l.id, child: Text(l.name)),
           ],
           validator: (v) => (v == null || v.isEmpty) ? 'Select a labour' : null,
-          onChanged: (v) => setState(() => _labourId = v ?? ''),
+          onChanged: _submitting
+              ? null
+              : (v) => setState(() => _labourId = v ?? ''),
         ),
-        SizedBox(height: (Dimensions.height10 * 1.4)),
+        SizedBox(height: dimensions.height(16)),
 
         // Auto-filled, read-only salary for the selected labour.
-        InputDecorator(
-          decoration: const InputDecoration(
-            labelText: 'Salary',
-            prefixText: '₹ ',
+        const AppFormLabel('Salary'),
+        Container(
+          width: double.infinity,
+          padding: dimensions.insets(left: 16, top: 13, right: 16, bottom: 13),
+          decoration: BoxDecoration(
+            color: colors.card,
+            borderRadius: BorderRadius.circular(dimensions.scale(14)),
+            border: Border.all(color: AppColors.inputOutline),
           ),
           child: Text(
-            labour != null ? labour.salary.toStringAsFixed(0) : '—',
+            labour != null ? Fmt.money(labour.salary) : '—',
             style: TextStyle(
               color: labour != null ? colors.textPrimary : colors.textTertiary,
+              fontSize: dimensions.font(14.5),
             ),
           ),
         ),
-        SizedBox(height: (Dimensions.height10 * 1.4)),
+        SizedBox(height: dimensions.height(16)),
 
+        const AppFormLabel('OT hours (optional)'),
         TextFormField(
+          key: const ValueKey('expense-form-ot-hours'),
           controller: _otHours,
+          enabled: !_submitting,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: onlyDigits,
           onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
-            labelText: 'OT hours (optional)',
-            suffixText: 'hr',
+          decoration: _decoration('0').copyWith(
             helperText: labour != null && labour.otRate > 0
                 ? 'OT rate ₹${labour.otRate.toStringAsFixed(0)}/hr'
                 : null,
           ),
         ),
+        SizedBox(height: dimensions.height(12)),
+        _TotalPreview(amount: _computedAmount),
       ],
     );
   }
@@ -382,271 +706,101 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
     if (trucks.isEmpty && known) return const SizedBox.shrink();
 
     return Padding(
-      padding: EdgeInsets.only(bottom: (Dimensions.height10 * 1.4)),
-      child: DropdownButtonFormField<String>(
-        key: const ValueKey('expense-form-truck'),
-        initialValue: linked,
-        isExpanded: true,
-        decoration: const InputDecoration(
-          labelText: 'Truck (optional)',
-          prefixIcon: Icon(Icons.local_shipping_outlined),
-        ),
-        items: [
-          const DropdownMenuItem(value: '', child: Text('No truck')),
-          if (!known)
-            DropdownMenuItem(value: linked, child: const Text('Removed truck')),
-          for (final t in trucks)
-            DropdownMenuItem(
-              value: t.id,
-              child: Text(
-                t.number,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+      padding: EdgeInsets.only(bottom: context.dimensions.height(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const AppFormLabel('Truck (optional)'),
+          DropdownButtonFormField<String>(
+            key: const ValueKey('expense-form-truck'),
+            initialValue: linked,
+            isExpanded: true,
+            decoration: _decoration('No truck'),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('No truck')),
+              if (!known)
+                DropdownMenuItem(
+                  value: linked,
+                  child: const Text('Removed truck'),
+                ),
+              for (final t in trucks)
+                DropdownMenuItem(
+                  value: t.id,
+                  child: Text(
+                    t.number,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: _submitting
+                ? null
+                : (v) => setState(() => _truckId = v ?? ''),
+          ),
         ],
-        onChanged: _submitting
-            ? null
-            : (v) => setState(() => _truckId = v ?? ''),
       ),
     );
   }
+}
+
+/// Read-only styled date picker field matching the reference inputs.
+class _DateField extends StatelessWidget {
+  const _DateField({
+    required this.fieldKey,
+    required this.text,
+    required this.onTap,
+  });
+
+  final Key fieldKey;
+  final String text;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
     final colors = context.colors;
-    final onlyDigits = [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))];
-
-    return PopScope(
-      canPop: !_submitting,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(_isEdit ? 'Edit Expense' : 'New Expense'),
-          actions: [
-            if (_isEdit)
-              IconButton(
-                tooltip: 'Delete',
-                onPressed: _submitting ? null : _delete,
-                icon: const Icon(Icons.delete_outline),
-              ),
-          ],
+    return InkWell(
+      key: fieldKey,
+      borderRadius: BorderRadius.circular(dimensions.scale(14)),
+      onTap: onTap,
+      child: Container(
+        constraints: BoxConstraints(minHeight: dimensions.height(46)),
+        padding: dimensions.insets(left: 16, right: 12),
+        decoration: BoxDecoration(
+          color: colors.card,
+          borderRadius: BorderRadius.circular(dimensions.scale(14)),
+          border: Border.all(color: AppColors.inputOutline),
         ),
-        body: Form(
-          key: _formKey,
-          child: ListView(
-            padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
-            children: [
-              Text(
-                'Category',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: colors.textPrimary,
-                  fontSize: (Dimensions.font16 * 0.9),
-                ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.calendar_today_outlined,
+              size: dimensions.scale(18),
+              color: AppColors.textMuted,
+            ),
+            SizedBox(width: dimensions.width(10)),
+            Expanded(
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: dimensions.font(14.5)),
               ),
-              SizedBox(height: (Dimensions.height10 * 0.8)),
-              Wrap(
-                spacing: (Dimensions.width10 * 0.8),
-                runSpacing: (Dimensions.height10 * 0.6),
-                children: ExpenseCategory.values.map((c) {
-                  final selected = c == _category;
-                  return ChoiceChip(
-                    label: Text(c.label),
-                    selected: selected,
-                    onSelected: (_) => setState(() => _category = c),
-                  );
-                }).toList(),
-              ),
-              SizedBox(height: (Dimensions.height10 * 1.6)),
-
-              if (!_isSalary && !_isPadhaar) ...[
-                TextFormField(
-                  controller: _title,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Description (optional)',
-                    hintText: 'e.g. Diesel 40L / Hydraulic hose',
-                  ),
-                ),
-                SizedBox(height: (Dimensions.height10 * 1.4)),
-              ],
-
-              if (_isSalary) ...[
-                _buildSalaryFields(context, onlyDigits),
-                SizedBox(height: (Dimensions.height10 * 1.2)),
-                _TotalPreview(amount: _computedAmount),
-              ] else if (_isHourly) ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _hours,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: onlyDigits,
-                        onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
-                          labelText: 'Hours *',
-                          suffixText: 'hr',
-                        ),
-                        validator: (v) {
-                          final n = double.tryParse((v ?? '').trim());
-                          if (n == null || n <= 0) return 'Enter hours';
-                          return null;
-                        },
-                      ),
-                    ),
-                    SizedBox(width: (Dimensions.width10 * 1.2)),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _rate,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: onlyDigits,
-                        onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
-                          labelText: 'Rate / hr *',
-                          prefixText: '₹ ',
-                        ),
-                        validator: (v) {
-                          final n = double.tryParse((v ?? '').trim());
-                          if (n == null || n <= 0) return 'Enter rate';
-                          return null;
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: (Dimensions.height10 * 1.2)),
-                _TotalPreview(amount: _computedAmount),
-              ] else if (_isPadhaar) ...[
-                // Padhaar (goods taken on credit): quantity × rate → total.
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _padhaarQty,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: onlyDigits,
-                        onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
-                          labelText: 'Quantity *',
-                          hintText: 'e.g. 5',
-                        ),
-                        validator: (v) {
-                          final n = double.tryParse((v ?? '').trim());
-                          if (n == null || n <= 0) return 'Enter quantity';
-                          return null;
-                        },
-                      ),
-                    ),
-                    SizedBox(width: (Dimensions.width10 * 1.2)),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _padhaarRate,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: onlyDigits,
-                        onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
-                          labelText: 'Rate / unit *',
-                          prefixText: '₹ ',
-                        ),
-                        validator: (v) {
-                          final n = double.tryParse((v ?? '').trim());
-                          if (n == null || n <= 0) return 'Enter rate';
-                          return null;
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: (Dimensions.height10 * 1.2)),
-                _TotalPreview(amount: _computedAmount, showPaise: true),
-              ] else ...[
-                TextFormField(
-                  controller: _amount,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: onlyDigits,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'Amount *',
-                    prefixText: '₹ ',
-                  ),
-                  validator: (v) {
-                    final n = double.tryParse((v ?? '').trim());
-                    if (n == null || n <= 0) return 'Enter an amount';
-                    return null;
-                  },
-                ),
-              ],
-              SizedBox(height: (Dimensions.height10 * 1.4)),
-
-              if (!_isSalary) _buildTruckField(context),
-
-              // Date
-              InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: _pickDate,
-                child: InputDecorator(
-                  decoration: const InputDecoration(
-                    labelText: 'Date',
-                    prefixIcon: Icon(Icons.calendar_today_outlined),
-                  ),
-                  child: Text(Fmt.date(_spentAt)),
-                ),
-              ),
-              SizedBox(height: (Dimensions.height10 * 1.4)),
-
-              TextFormField(
-                controller: _notes,
-                maxLines: 2,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Notes (optional)',
-                ),
-              ),
-              SizedBox(height: (Dimensions.height10 * 1.6)),
-
-              _BillImagePicker(
-                imagePath: _billImagePath,
-                onPick: _pickImage,
-                onRemove: () => setState(() => _billImagePath = ''),
-              ),
-              SizedBox(height: (Dimensions.height10 * 2.4)),
-
-              ElevatedButton(
-                onPressed: _submitting ? null : _save,
-                child: _submitting
-                    ? const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.4,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            Colors.white,
-                          ),
-                        ),
-                      )
-                    : Text(_isEdit ? 'Save Changes' : 'Add Expense'),
-              ),
-            ],
-          ),
+            ),
+            Icon(
+              Icons.expand_more_rounded,
+              size: dimensions.scale(20),
+              color: AppColors.textMuted,
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// Live total shown under the hours/rate fields for hourly categories.
+/// Live total shown under the category-specific inputs. For Padhaar it is the
+/// exact value that gets stored, paise included.
 class _TotalPreview extends StatelessWidget {
   const _TotalPreview({required this.amount, this.showPaise = false});
 
@@ -658,45 +812,34 @@ class _TotalPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
     final colors = context.colors;
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: (Dimensions.width10 * 1.4),
-        vertical: (Dimensions.height10 * 1.1),
-      ),
-      decoration: BoxDecoration(
-        color: AppColors.primary.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.calculate_outlined, color: AppColors.primary),
-          SizedBox(width: (Dimensions.width10 * 1.0)),
-          Text(
-            'Total',
-            style: TextStyle(
-              color: colors.textSecondary,
-              fontSize: (Dimensions.font16 * 0.85),
-            ),
+    return Row(
+      children: [
+        Text(
+          'Total',
+          style: TextStyle(
+            color: colors.textSecondary,
+            fontSize: dimensions.font(13),
+            fontWeight: FontWeight.w600,
           ),
-          const Spacer(),
-          Text(
-            showPaise ? Fmt.moneyPaise(amount) : Fmt.money(amount),
-            style: TextStyle(
-              color: AppColors.primary,
-              fontWeight: FontWeight.w700,
-              fontSize: (Dimensions.font20 * 0.95),
-            ),
+        ),
+        const Spacer(),
+        Text(
+          showPaise ? Fmt.moneyPaise(amount) : Fmt.money(amount),
+          style: TextStyle(
+            color: AppColors.primary,
+            fontWeight: FontWeight.w800,
+            fontSize: dimensions.font(17),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-/// Bill photo attachment control: shows a preview with a remove button, or an
-/// "add bill photo" prompt that opens the camera/gallery sheet.
+/// Bill photo attachment control: shows a preview with a remove button, or a
+/// dashed "attach receipt" prompt that opens the camera/gallery sheet.
 class _BillImagePicker extends StatelessWidget {
   const _BillImagePicker({
     required this.imagePath,
@@ -710,67 +853,69 @@ class _BillImagePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dimensions = context.dimensions;
     final colors = context.colors;
 
     if (imagePath.isEmpty) {
       return InkWell(
-        borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+        key: const ValueKey('expense-form-receipt'),
+        borderRadius: BorderRadius.circular(dimensions.scale(14)),
         onTap: onPick,
-        child: Container(
-          width: double.infinity,
-          padding: EdgeInsets.symmetric(vertical: (Dimensions.height10 * 2.2)),
-          decoration: BoxDecoration(
-            color: colors.surfaceLight,
-            borderRadius: BorderRadius.circular(
-              (Dimensions.radius15 * 0.933333),
-            ),
-            border: Border.all(color: colors.border, style: BorderStyle.solid),
+        child: CustomPaint(
+          foregroundPainter: _DashedBorderPainter(
+            color: AppColors.placeholder,
+            radius: dimensions.scale(14),
           ),
-          child: Column(
-            children: [
-              Icon(
-                Icons.add_a_photo_outlined,
-                color: AppColors.primary,
-                size: (Dimensions.iconSize24),
-              ),
-              SizedBox(height: (Dimensions.height10 * 0.6)),
-              Text(
-                'Add bill photo',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontWeight: FontWeight.w600,
+          child: Container(
+            width: double.infinity,
+            padding: dimensions.insets(top: 22, bottom: 22),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.photo_camera_outlined,
+                  color: AppColors.primary,
+                  size: Dimensions.iconSize24,
                 ),
-              ),
-              Text(
-                'Camera or gallery',
-                style: TextStyle(
-                  color: colors.textSecondary,
-                  fontSize: (Dimensions.font16 * 0.75),
+                SizedBox(height: dimensions.height(8)),
+                Text(
+                  'Attach receipt (optional)',
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    fontSize: dimensions.font(14),
+                  ),
                 ),
-              ),
-            ],
+                Text(
+                  'Camera or gallery',
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: dimensions.font(12.5),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
     }
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
+      borderRadius: BorderRadius.circular(dimensions.scale(14)),
       child: Stack(
         children: [
           ImageHelper.buildImage(
             imagePath,
             width: double.infinity,
-            height: (Dimensions.height45 * 4),
+            height: dimensions.height(180),
             fit: BoxFit.cover,
           ),
           Positioned(
-            top: (Dimensions.height10 * 0.6),
-            right: (Dimensions.width10 * 0.6),
+            top: dimensions.height(6),
+            right: dimensions.width(6),
             child: Row(
               children: [
                 _circleButton(Icons.edit_outlined, onPick),
-                SizedBox(width: (Dimensions.width10 * 0.6)),
+                SizedBox(width: dimensions.width(6)),
                 _circleButton(Icons.close, onRemove),
               ],
             ),
@@ -794,4 +939,36 @@ class _BillImagePicker extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Dashes a rounded rectangle around whatever it is painted on.
+class _DashedBorderPainter extends CustomPainter {
+  const _DashedBorderPainter({required this.color, required this.radius});
+
+  final Color color;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)),
+      );
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final dash = metric.extractPath(distance, distance + 6);
+        canvas.drawPath(dash, paint);
+        distance += 11;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedBorderPainter old) =>
+      old.color != color || old.radius != radius;
 }
