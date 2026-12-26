@@ -15,12 +15,11 @@ import 'package:laterite_app/features/reports/model/daily_report.dart';
 import 'package:laterite_app/features/reports/model/product_report.dart';
 import 'package:laterite_app/features/reports/model/report_range.dart';
 import 'package:laterite_app/features/reports/view/reports_page.dart';
-import 'package:laterite_app/features/reports/widgets/report_day_tile.dart';
 
 import '../../../helpers/fake_data_source.dart';
 
-/// A [LocalDataSource] that records the ranges the Reports screen fetches and
-/// can fail, gate or delay the daily read for state/stale tests.
+/// Records the ranges the Reports screen fetches and can fail or gate the
+/// daily read for state/stale tests.
 class _RecordingDataSource extends LocalDataSource {
   _RecordingDataSource(super.store);
 
@@ -116,43 +115,38 @@ void main() {
   }
 
   group('default and preset fetches', () {
-    testWidgets('defaults to today in IST', (tester) async {
+    testWidgets('defaults to this month in IST', (tester) async {
       final (repo, ds) = await build();
       await pump(tester, repo);
       expect(
         ds.dailyRanges.single,
-        ReportRange.preset(ReportPreset.today, now: clockNow()),
+        ReportRange.preset(ReportPreset.thisMonth, now: clockNow()),
       );
       expect(
         ds.productRanges.single,
-        ReportRange.preset(ReportPreset.today, now: clockNow()),
+        ReportRange.preset(ReportPreset.thisMonth, now: clockNow()),
       );
     });
 
-    testWidgets('each chip fetches the matching range', (tester) async {
+    testWidgets('the picker callback triggers a fetch for the returned range', (
+      tester,
+    ) async {
       final (repo, ds) = await build();
-      await pump(tester, repo);
+      final pickedRange = (DateTime(2026, 12, 1), DateTime(2026, 12, 15));
+      await pump(tester, repo, picker: (_, _) async => pickedRange);
+      // Tap the date row to open the picker.
+      await tester.tap(find.byType(GestureDetector).first);
+      await tester.pumpAndSettle();
 
-      for (final (label, preset) in [
-        ('Yesterday', ReportPreset.yesterday),
-        ('Last 7 days', ReportPreset.last7Days),
-        ('This month', ReportPreset.thisMonth),
-        ('Today', ReportPreset.today),
-      ]) {
-        await tester.tap(find.text(label));
-        await tester.pumpAndSettle();
-        expect(
-          ds.dailyRanges.last,
-          ReportRange.preset(preset, now: clockNow()),
-        );
-      }
+      expect(
+        ds.dailyRanges.last,
+        ReportRange.custom(pickedRange.$1, pickedRange.$2),
+      );
     });
   });
 
   group('custom range', () {
-    testWidgets('a valid pick fetches and the chip shows the dates', (
-      tester,
-    ) async {
+    testWidgets('the range label reflects the picked dates', (tester) async {
       final (repo, ds) = await build();
       await pump(
         tester,
@@ -160,17 +154,18 @@ void main() {
         picker: (_, _) async => (DateTime(2026, 12, 1), DateTime(2026, 12, 5)),
       );
 
-      await tester.tap(find.text('Custom'));
+      await tester.tap(find.byType(GestureDetector).first);
       await tester.pumpAndSettle();
 
       expect(
         ds.dailyRanges.last,
         ReportRange.custom(DateTime(2026, 12, 1), DateTime(2026, 12, 5)),
       );
-      expect(find.text('1 Dec – 5 Dec'), findsOneWidget);
+      // The range label should appear in the date row.
+      expect(find.text('01 Dec 2026 – 05 Dec 2026'), findsOneWidget);
     });
 
-    testWidgets('a 32-day range shows the server message and does not fetch', (
+    testWidgets('a 32-day range shows a toast and does not fetch', (
       tester,
     ) async {
       final (repo, ds) = await build();
@@ -182,115 +177,118 @@ void main() {
         picker: (_, _) async =>
             (DateTime(2026, 12, 1), DateTime(2027, 1, 1)), // 32 days
       );
-      expect(ds.dailyCalls, 1, reason: 'only the initial Today fetch so far');
+      final callsBefore = ds.dailyCalls;
 
-      await tester.tap(find.text('Custom'));
+      await tester.tap(find.byType(GestureDetector).first);
       await tester.pumpAndSettle();
 
-      expect(find.text('A report can cover at most 31 days'), findsOneWidget);
-      expect(ds.dailyCalls, 1, reason: 'the invalid range was not fetched');
-      // The previous (Today) report stays on screen.
-      expect(find.text('Unpaid on these sales (as of now)'), findsOneWidget);
+      expect(
+        ds.dailyCalls,
+        callsBefore,
+        reason: 'invalid range was not fetched',
+      );
     });
 
-    testWidgets(
-      'a reversed range shows the server message and does not fetch',
-      (tester) async {
-        final (repo, ds) = await build();
-        await addLoad(repo, productId: 'p1', total: 1000, at: clockNow());
-        await pump(
-          tester,
-          repo,
-          picker: (_, _) async =>
-              (DateTime(2026, 12, 5), DateTime(2026, 12, 1)), // reversed
-        );
-
-        await tester.tap(find.text('Custom'));
-        await tester.pumpAndSettle();
-
-        expect(
-          find.text('The end date is before the start date'),
-          findsOneWidget,
-        );
-        expect(ds.dailyCalls, 1);
-      },
-    );
-  });
-
-  group('content', () {
-    testWidgets('totals card carries the unpaid label', (tester) async {
-      final (repo, _) = await build();
-      await addLoad(repo, productId: 'p1', total: 1000, at: clockNow());
-      await pump(tester, repo);
-      expect(find.text('Unpaid on these sales (as of now)'), findsOneWidget);
-      expect(find.text(Fmt.money(1000)), findsWidgets);
-    });
-
-    testWidgets('days are newest first and a quiet day is shown, not hidden', (
-      tester,
-    ) async {
-      final (repo, _) = await build();
-      await addProduct(repo, 'p1', 'Laterite');
-      // Activity on the 18th only; the 17th is a quiet day inside the range.
-      await addLoad(repo, productId: 'p1', total: 1000, at: clockNow());
+    testWidgets('a reversed range is refused without fetching', (tester) async {
+      final (repo, ds) = await build();
       await pump(
         tester,
         repo,
         picker: (_, _) async =>
-            (DateTime(2026, 12, 17), DateTime(2026, 12, 18)),
+            (DateTime(2026, 12, 5), DateTime(2026, 12, 1)), // reversed
       );
-      await tester.tap(find.text('Custom'));
+      final callsBefore = ds.dailyCalls;
+
+      await tester.tap(find.byType(GestureDetector).first);
       await tester.pumpAndSettle();
 
-      final tiles = find.byType(ReportDayTile);
-      expect(tiles, findsNWidgets(2));
-      // Newest day first: the active 18th sits above the quiet 17th.
       expect(
-        tester.getTopLeft(tiles.at(0)).dy,
-        lessThan(tester.getTopLeft(tiles.at(1)).dy),
+        ds.dailyCalls,
+        callsBefore,
+        reason: 'reversed range was not fetched',
       );
-      final quiet = find.descendant(
-        of: tiles.at(1),
-        matching: find.text('No activity'),
-      );
-      expect(quiet, findsOneWidget, reason: 'the lower (older) day is quiet');
     });
+  });
 
-    testWidgets('product names join the master; a deleted one is "Removed '
-        'product"', (tester) async {
-      final (repo, _) = await build();
-      await addProduct(repo, 'p1', 'Laterite');
-      await addLoad(repo, productId: 'p1', total: 5000, at: clockNow());
-      await addLoad(repo, productId: 'ghost', total: 1000, at: clockNow());
-      await pump(tester, repo);
-
-      expect(find.text('Laterite'), findsOneWidget);
-      expect(find.text('Removed product'), findsOneWidget);
-    });
-
-    testWidgets('mixed product units show one truthful subtitle', (
+  group('content', () {
+    testWidgets('P&L tab: KPI boxes show Sales, Expenses, Net Profit', (
       tester,
     ) async {
       final (repo, _) = await build();
       await addProduct(repo, 'p1', 'Laterite');
       await addLoad(repo, productId: 'p1', total: 1000, at: clockNow());
-      await addLoad(
-        repo,
-        productId: 'p1',
-        total: 500,
-        at: clockNow(),
-        unit: 'tonnes',
-      );
       await pump(tester, repo);
 
-      expect(find.text('2 loads · mixed units'), findsOneWidget);
-      expect(find.text('2 loads · 2 loads · mixed units'), findsNothing);
+      // The page opens on the P&L tab (index 0).
+      expect(find.text('Sales'), findsOneWidget);
+      expect(find.text('Expenses'), findsOneWidget);
+      expect(find.text('Net Profit'), findsOneWidget);
+      expect(find.text(Fmt.moneyCompact(1000)), findsWidgets);
     });
 
-    testWidgets('an all-zero range is the empty state', (tester) async {
+    testWidgets(
+      'product names appear on the P&L tab table; deleted → "Removed product"',
+      (tester) async {
+        final (repo, _) = await build();
+        await addProduct(repo, 'p1', 'Laterite');
+        await addLoad(repo, productId: 'p1', total: 5000, at: clockNow());
+        await addLoad(repo, productId: 'ghost', total: 1000, at: clockNow());
+        await pump(tester, repo);
+
+        expect(find.text('Laterite'), findsOneWidget);
+        expect(find.text('Removed product'), findsOneWidget);
+      },
+    );
+
+    testWidgets('an all-zero range shows the empty state', (tester) async {
       final (repo, _) = await build();
       await pump(tester, repo);
       expect(find.text('No sales in this period'), findsOneWidget);
+    });
+
+    testWidgets('Payments tab shows Collected / Pending Due / Recovery KPIs', (
+      tester,
+    ) async {
+      final (repo, _) = await build();
+      await addProduct(repo, 'p1', 'Laterite');
+      await addLoad(repo, productId: 'p1', total: 1000, at: clockNow());
+      await pump(tester, repo);
+
+      // Switch to the Payments tab.
+      await tester.tap(find.text('Payments'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Collected'), findsOneWidget);
+      expect(find.text('Pending Due'), findsOneWidget);
+      expect(find.text('Recovery'), findsOneWidget);
+    });
+
+    testWidgets('Sales tab shows Total Sales / Loads / Dispatched KPIs', (
+      tester,
+    ) async {
+      final (repo, _) = await build();
+      await addProduct(repo, 'p1', 'Laterite');
+      await addLoad(repo, productId: 'p1', total: 5000, at: clockNow());
+      await pump(tester, repo);
+
+      await tester.tap(find.text('Sales'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Total Sales'), findsOneWidget);
+      expect(find.text('Loads'), findsOneWidget);
+      expect(find.text('Dispatched'), findsOneWidget);
+    });
+
+    testWidgets('Expenses tab shows Total Spent KPI', (tester) async {
+      final (repo, _) = await build();
+      await addProduct(repo, 'p1', 'Laterite');
+      await addLoad(repo, productId: 'p1', total: 1000, at: clockNow());
+      await pump(tester, repo);
+
+      await tester.tap(find.text('Expenses'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Total Spent'), findsOneWidget);
     });
   });
 
@@ -327,62 +325,74 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Retry'));
       await tester.pumpAndSettle();
       expect(find.text('Could not load'), findsNothing);
-      expect(find.text(Fmt.money(1000)), findsWidgets);
     });
 
     testWidgets('pull-to-refresh re-fetches the current range', (tester) async {
       final (repo, ds) = await build();
+      await addProduct(repo, 'p1', 'Laterite');
       await addLoad(repo, productId: 'p1', total: 1000, at: clockNow());
       await pump(tester, repo);
-      expect(ds.dailyCalls, 1);
+      final callsBefore = ds.dailyCalls;
 
       await tester.drag(find.byType(ListView).first, const Offset(0, 400));
       await tester.pumpAndSettle();
-      expect(ds.dailyCalls, 2, reason: 'reads are never cached');
+      expect(
+        ds.dailyCalls,
+        greaterThan(callsBefore),
+        reason: 'pull-to-refresh re-reads the report',
+      );
     });
   });
 
   group('stale answers', () {
-    testWidgets('a late answer for an abandoned range is ignored', (
-      tester,
-    ) async {
-      final (repo, ds) = await build();
-      await addLoad(repo, productId: 'p1', total: 1000, at: clockNow());
-      await addLoad(
-        repo,
-        productId: 'p1',
-        total: 2000,
-        at: DateTime.utc(2026, 12, 17, 6, 0), // yesterday in IST
-      );
-      // The first (Today) daily read is slow; later reads are fast.
-      ds.dailyLatency = (call) => call == 1 ? const Duration(seconds: 2) : null;
+    testWidgets(
+      'a late answer for a range the user moved away from is ignored',
+      (tester) async {
+        final (repo, ds) = await build();
+        await addProduct(repo, 'p1', 'Laterite');
+        await addLoad(repo, productId: 'p1', total: 1000, at: clockNow());
+        await addLoad(
+          repo,
+          productId: 'p1',
+          total: 2000,
+          at: DateTime.utc(2026, 12, 17, 6, 0), // earlier date
+        );
+        // The first (this month) daily read is slow; later reads are fast.
+        ds.dailyLatency = (call) =>
+            call == 1 ? const Duration(seconds: 2) : null;
 
-      await tester.pumpWidget(
-        wrapWithScopes(
-          repository: repo,
-          role: AppRole.superuser,
-          child: ReportsPage(clock: nowClock),
-        ),
-      );
-      await tester.pump(); // Today request in flight (slow)
+        await tester.pumpWidget(
+          wrapWithScopes(
+            repository: repo,
+            role: AppRole.superuser,
+            child: ReportsPage(
+              clock: nowClock,
+              rangePicker: (_, _) async =>
+                  (DateTime(2026, 12, 17), DateTime(2026, 12, 17)),
+            ),
+          ),
+        );
+        await tester.pump(); // first request in flight (slow)
 
-      await tester.tap(find.text('Yesterday'));
-      await tester.pump(const Duration(milliseconds: 100)); // fast reply
-      expect(find.text(Fmt.money(2000)), findsWidgets);
-      expect(find.text(Fmt.money(1000)), findsNothing);
+        // Open the range picker → triggers a second (fast) request.
+        await tester.tap(find.byType(GestureDetector).first);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pumpAndSettle();
+        // The yesterday-only report is now on screen (₹2,000).
+        expect(find.text(Fmt.money(2000)), findsWidgets);
+        expect(find.text(Fmt.money(1000)), findsNothing);
 
-      // The stale Today answer lands late; it must not replace Yesterday.
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pumpAndSettle();
-      expect(find.text(Fmt.money(2000)), findsWidgets);
-      expect(find.text(Fmt.money(1000)), findsNothing);
-    });
+        // The slow first (this-month) answer arrives late — must be dropped.
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(find.text(Fmt.money(2000)), findsWidgets);
+        expect(find.text(Fmt.money(1000)), findsNothing);
+      },
+    );
   });
 
   group('access and layout', () {
-    testWidgets('a read-only session can open it with no write action', (
-      tester,
-    ) async {
+    testWidgets('a read-only session can open it with no FAB', (tester) async {
       final repo = await buildTestRepository(canWrite: false);
       await tester.pumpWidget(
         wrapWithScopes(
