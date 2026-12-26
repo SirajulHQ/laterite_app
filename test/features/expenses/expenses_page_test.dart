@@ -168,10 +168,14 @@ void main() {
     await tester.pumpAndSettle();
 
     for (final category in ExpenseCategory.values) {
+      // The salary category is surfaced as "Wages" in the UI.
+      final chipLabel = category == ExpenseCategory.salary
+          ? 'Wages'
+          : category.label;
       expect(
-        find.widgetWithText(FilterChip, category.label),
+        find.widgetWithText(FilterChip, chipLabel),
         findsOneWidget,
-        reason: '${category.label} chip',
+        reason: '${category.label} chip (shown as "$chipLabel")',
       );
     }
     expect(find.widgetWithText(FilterChip, 'Padhaar'), findsOneWidget);

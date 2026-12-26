@@ -305,7 +305,9 @@ class _ExpensesPageState extends State<ExpensesPage> {
                   (c) => Padding(
                     padding: EdgeInsets.only(left: d.width(8)),
                     child: _CategoryPill(
-                      label: c.label,
+                      // "Salary" expenses are created by Pay Wages and
+                      // shown as "Wages" to the user.
+                      label: c == ExpenseCategory.salary ? 'Wages' : c.label,
                       selected: _filters.category == c,
                       onTap: () =>
                           _applyFilters(_filters.copyWith(category: c)),
@@ -742,7 +744,9 @@ class _FilterSheetState extends State<_FilterSheet> {
                 ),
                 for (final c in ExpenseCategory.values)
                   FilterChip(
-                    label: Text(c.label),
+                    label: Text(
+                      c == ExpenseCategory.salary ? 'Wages' : c.label,
+                    ),
                     selected: _category == c,
                     onSelected: (_) => setState(() => _category = c),
                   ),

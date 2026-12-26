@@ -367,7 +367,13 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
                           decoration: _decoration('Select category'),
                           items: [
                             for (final c in ExpenseCategory.values)
-                              DropdownMenuItem(value: c, child: Text(c.label)),
+                              // Salary is paid through the Labour page
+                              // (Pay Wages) and must not be entered here.
+                              if (c != ExpenseCategory.salary)
+                                DropdownMenuItem(
+                                  value: c,
+                                  child: Text(c.label),
+                                ),
                           ],
                           onChanged: _submitting
                               ? null
