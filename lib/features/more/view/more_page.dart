@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-
 import '../../../core/apptheme/apptheme.dart';
-import '../../../core/apptheme/theme_controller.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
+import '../../../core/widgets/app_outlined_card.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/slate_app_bar.dart';
 import '../../activity_log/view/activity_log_page.dart';
+import '../../admin/view/admin_shell_page.dart';
 import '../../auth/controller/auth_scope.dart';
 import '../../auth/model/auth_session.dart';
 import '../../auth/model/permissions.dart';
@@ -18,179 +18,128 @@ import '../../products/view/products_page.dart';
 import '../../recently_deleted/view/recently_deleted_page.dart';
 import '../../reports/view/reports_page.dart';
 import '../../trucks/view/trucks_page.dart';
-import 'export_data.dart';
 
-/// The "More" tab: business header, appearance control, and links to the
-/// secondary modules that don't have a dedicated bottom-bar slot.
+/// The "More" tab: profile header plus grouped navigation links.
 class MorePage extends StatelessWidget {
   const MorePage({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
+    final d = context.dimensions;
+    final session = AuthScope.of(context).session;
     final canWrite = Permissions.of(context).canWrite;
-    final items = <_MoreItem>[
+    final isAdmin = session?.isAdmin ?? false;
+
+    // ── Grouped navigation items ─────────────────────────────────────────
+    final masterGroup = <_MoreItem>[
       _MoreItem(
-        'Trucks & Drivers',
-        'Reusable truck records',
+        'Products',
+        Icons.grid_view_outlined,
+        builder: () => const ProductsPage(),
+      ),
+      _MoreItem(
+        'Trucks',
         Icons.local_shipping_outlined,
         builder: () => const TrucksPage(),
       ),
       _MoreItem(
-        'Products / Quality',
-        'Rates & measurement units',
-        Icons.category_outlined,
-        builder: () => const ProductsPage(),
+        'Labour',
+        Icons.engineering_outlined,
+        builder: () => const LabourPage(),
       ),
+    ];
+
+    final financeGroup = <_MoreItem>[
       _MoreItem(
         'Payments',
-        'All collections',
         Icons.payments_outlined,
         builder: () => const PaymentsPage(),
       ),
       _MoreItem(
         'Expenses',
-        'Fuel, spares, tipper, JCB & more',
         Icons.account_balance_wallet_outlined,
         builder: () => const ExpensesPage(),
       ),
       _MoreItem(
-        'Labour',
-        'Workers, salary & overtime',
-        Icons.engineering_outlined,
-        builder: () => const LabourPage(),
-      ),
-      _MoreItem(
         'Reports',
-        'Sales, product & payment mix over a date range',
         Icons.bar_chart_outlined,
         builder: () => const ReportsPage(),
       ),
+    ];
+
+    final settingsItems = <_MoreItem>[
       if (canWrite) ...[
         _MoreItem(
           'Recently Deleted',
-          'Restore anything removed in the last 30 days',
           Icons.restore_from_trash_outlined,
           builder: () => const RecentlyDeletedPage(),
         ),
         _MoreItem(
           'Activity Log',
-          'Who changed what, and when',
-          Icons.receipt_long_outlined,
+          Icons.history_outlined,
           builder: () => const ActivityLogPage(),
-        ),
-        _MoreItem(
-          'Export My Data',
-          'One CSV per record type, shared from this device',
-          Icons.ios_share_outlined,
-          onTap: exportQuarryDataAsCsv,
         ),
       ],
       _MoreItem(
         'Change Password',
-        'Update your sign-in password',
-        Icons.password_outlined,
+        Icons.lock_outline,
         builder: () => const ChangePasswordPage(),
       ),
+      if (isAdmin)
+        _MoreItem(
+          'Admin',
+          Icons.admin_panel_settings_outlined,
+          builder: () => const AdminShellPage(),
+          adminOnly: true,
+        ),
     ];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('More')),
-      body: ListView(
-        padding: EdgeInsets.all((Dimensions.width10 * 1.6)),
-        children: [
-          Text(
-            AppInfo.businessName,
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: (Dimensions.font16 * 1.125),
-              color: colors.textPrimary,
-            ),
-          ),
-          Text(
-            AppInfo.businessTagline,
-            style: TextStyle(
-              color: colors.textSecondary,
-              fontSize: (Dimensions.font16 * 0.8125),
-            ),
-          ),
-          SizedBox(height: (Dimensions.height10 * 1.6)),
-          const _ProfileCard(),
-          SizedBox(height: (Dimensions.height10 * 1.6)),
-          const _AppearanceCard(),
-          SizedBox(height: (Dimensions.height10 * 1.6)),
-          ...items.map(
-            (item) => Padding(
-              padding: EdgeInsets.only(bottom: Dimensions.height10),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(
-                  (Dimensions.radius15 * 0.933333),
-                ),
-                onTap: () {
-                  final onTap = item.onTap;
-                  if (onTap != null) {
-                    onTap(context);
-                    return;
-                  }
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => item.builder!()),
-                  );
-                },
-                child: Container(
-                  padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
-                  decoration: BoxDecoration(
-                    color: colors.card,
-                    borderRadius: BorderRadius.circular(
-                      (Dimensions.radius15 * 0.933333),
-                    ),
-                    border: Border.all(color: colors.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: (Dimensions.radius15 * 2.933333),
-                        height: (Dimensions.radius15 * 2.933333),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(
-                            (Dimensions.radius15 * 0.8),
-                          ),
-                        ),
-                        child: Icon(item.icon, color: AppColors.primary),
-                      ),
-                      SizedBox(width: (Dimensions.width10 * 1.4)),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.title,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: colors.textPrimary,
-                              ),
-                            ),
-                            Text(
-                              item.subtitle,
-                              style: TextStyle(
-                                color: colors.textSecondary,
-                                fontSize: (Dimensions.font16 * 0.78125),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(Icons.chevron_right, color: colors.textTertiary),
-                    ],
+      backgroundColor: context.colors.background,
+      appBar: SlateAppBar(
+        title: 'More',
+        titleFontSize: 17,
+        titleSpacing: 0,
+        toolbarHeight: d.touchHeight(56),
+        actions: [
+          if (session?.quarryName != null)
+            Center(
+              child: Padding(
+                padding: EdgeInsets.only(right: d.width(16)),
+                child: Text(
+                  session!.quarryName!,
+                  style: TextStyle(
+                    color: AppColors.onPrimaryMuted,
+                    fontSize: d.font(12.5),
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
             ),
+        ],
+      ),
+      body: ListView(
+        padding: d.insets(left: 16, top: 16, right: 16, bottom: 32),
+        children: [
+          // ── Profile card ────────────────────────────────────────────────
+          if (session != null) ...[
+            _ProfileCard(session: session),
+            SizedBox(height: d.height(16)),
+          ],
+
+          // ── Master data ─────────────────────────────────────────────────
+          _NavGroup(items: masterGroup),
+          SizedBox(height: d.height(12)),
+
+          // ── Finance ─────────────────────────────────────────────────────
+          _NavGroup(items: financeGroup),
+          SizedBox(height: d.height(12)),
+
+          // ── Settings / Admin / Logout ────────────────────────────────────
+          _SettingsGroup(
+            items: settingsItems,
+            onLogout: () => _confirmLogout(context),
           ),
-          SizedBox(height: (Dimensions.height10 * 1.6)),
-          _LogoutRow(onTap: () => _confirmLogout(context)),
         ],
       ),
     );
@@ -217,140 +166,187 @@ class MorePage extends StatelessWidget {
   }
 }
 
-/// Name, role badge and quarry name for the signed-in session.
+// ── Profile card ─────────────────────────────────────────────────────────────
+
 class _ProfileCard extends StatelessWidget {
-  const _ProfileCard();
+  const _ProfileCard({required this.session});
+
+  final AuthSession session;
 
   @override
   Widget build(BuildContext context) {
+    final d = context.dimensions;
     final colors = context.colors;
-    final session = AuthScope.of(context).session;
-    if (session == null) return const SizedBox.shrink();
 
-    final (badgeLabel, badgeColor) = switch (session.role) {
-      AppRole.admin => ('Admin', AppColors.info),
-      AppRole.superuser => ('Superuser', AppColors.ok),
-      AppRole.user => ('Read-only', AppColors.statusDraft),
+    final badgeLabel = switch (session.role) {
+      AppRole.admin => 'Admin',
+      AppRole.superuser => 'Superuser',
+      AppRole.user => 'Read-only',
     };
 
-    return Container(
-      padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
-        border: Border.all(color: colors.border),
-      ),
+    // Role · phone subtitle line
+    final subtitleParts = <String>[
+      badgeLabel,
+      if (session.phone.isNotEmpty) '+91 ${session.phone}',
+    ];
+
+    return AppOutlinedCard(
       child: Row(
         children: [
-          InitialsAvatar(name: session.name),
-          SizedBox(width: (Dimensions.width10 * 1.4)),
+          InitialsAvatar(
+            name: session.name.isEmpty ? session.phone : session.name,
+            size: d.scale(44),
+          ),
+          SizedBox(width: d.width(12)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        session.name.isEmpty ? session.phone : session.name,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: colors.textPrimary,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: (Dimensions.width10 * 0.7),
-                        vertical: (Dimensions.height10 * 0.25),
-                      ),
-                      decoration: BoxDecoration(
-                        color: badgeColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(
-                          Dimensions.radius20,
-                        ),
-                      ),
-                      child: Text(
-                        badgeLabel,
-                        style: TextStyle(
-                          color: badgeColor,
-                          fontSize: (Dimensions.font16 * 0.65),
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
+                Text(
+                  session.name.isEmpty ? session.phone : session.name,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: d.font(15),
+                    color: colors.textPrimary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
-                if (session.quarryName != null) ...[
-                  SizedBox(height: (Dimensions.height10 * 0.2)),
-                  Text(
-                    session.quarryName!,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: (Dimensions.font16 * 0.78125),
-                    ),
-                    overflow: TextOverflow.ellipsis,
+                SizedBox(height: d.height(3)),
+                Text(
+                  subtitleParts.join(' · '),
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: d.font(13),
                   ),
-                ],
-                if (session.role == AppRole.user) ...[
-                  SizedBox(height: (Dimensions.height10 * 0.5)),
-                  Text(
-                    'You can view all records. Contact your quarry owner '
-                    'to make changes.',
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: (Dimensions.font16 * 0.75),
-                    ),
-                  ),
-                ],
+                  overflow: TextOverflow.ellipsis,
+                ),
               ],
             ),
           ),
+          SizedBox(width: d.width(10)),
+          _RoleBadge(label: badgeLabel, role: session.role),
         ],
       ),
     );
   }
 }
 
-class _LogoutRow extends StatelessWidget {
-  const _LogoutRow({required this.onTap});
-  final VoidCallback onTap;
+class _RoleBadge extends StatelessWidget {
+  const _RoleBadge({required this.label, required this.role});
+
+  final String label;
+  final AppRole role;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    return InkWell(
-      borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
-      onTap: onTap,
-      child: Container(
-        padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
-        decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
-          border: Border.all(color: colors.border),
+    final d = context.dimensions;
+    // Dark pill on the reference (looks like AppColors.primary background)
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: d.width(10),
+        vertical: d.height(5),
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.circular(d.scale(99)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: d.font(12),
+          fontWeight: FontWeight.w700,
         ),
+      ),
+    );
+  }
+}
+
+// ── Navigation group card ─────────────────────────────────────────────────────
+
+class _NavGroup extends StatelessWidget {
+  const _NavGroup({required this.items});
+
+  final List<_MoreItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppOutlinedCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const AppOutlinedDivider(),
+            _NavRow(item: items[i]),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _NavRow extends StatelessWidget {
+  const _NavRow({required this.item});
+
+  final _MoreItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
+
+    return InkWell(
+      onTap: () {
+        final onTap = item.onTap;
+        if (onTap != null) {
+          onTap(context);
+          return;
+        }
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => item.builder!()),
+        );
+      },
+      child: Padding(
+        padding: d.insets(left: 16, top: 14, right: 16, bottom: 14),
         child: Row(
           children: [
-            Container(
-              width: (Dimensions.radius15 * 2.933333),
-              height: (Dimensions.radius15 * 2.933333),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppColors.warn.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(
-                  (Dimensions.radius15 * 0.8),
+            Icon(item.icon, color: colors.textPrimary, size: d.scale(22)),
+            SizedBox(width: d.width(14)),
+            Expanded(
+              child: Text(
+                item.title,
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: d.font(15),
+                  color: colors.textPrimary,
                 ),
               ),
-              child: const Icon(Icons.logout, color: AppColors.warn),
             ),
-            SizedBox(width: (Dimensions.width10 * 1.4)),
-            Text(
-              'Log out',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: AppColors.warn,
+            if (item.adminOnly)
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: d.width(10),
+                  vertical: d.height(4),
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.accentContainer,
+                  borderRadius: BorderRadius.circular(d.scale(99)),
+                ),
+                child: Text(
+                  'Admin only',
+                  style: TextStyle(
+                    color: AppColors.secondary,
+                    fontSize: d.font(12),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
+            SizedBox(width: d.width(4)),
+            Icon(
+              Icons.chevron_right,
+              color: colors.textTertiary,
+              size: d.scale(20),
             ),
           ],
         ),
@@ -359,75 +355,50 @@ class _LogoutRow extends StatelessWidget {
   }
 }
 
-/// Appearance control in the More tab: choose System / Light / Dark.
-class _AppearanceCard extends StatelessWidget {
-  const _AppearanceCard();
+// ── Settings group (includes logout at the bottom) ───────────────────────────
+
+class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup({required this.items, required this.onLogout});
+
+  final List<_MoreItem> items;
+  final VoidCallback onLogout;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Container(
-      padding: EdgeInsets.all((Dimensions.width10 * 1.4)),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular((Dimensions.radius15 * 0.933333)),
-        border: Border.all(color: colors.border),
-      ),
+    final d = context.dimensions;
+
+    return AppOutlinedCard(
+      padding: EdgeInsets.zero,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(Icons.brightness_6_outlined, color: AppColors.primary),
-              SizedBox(width: (Dimensions.width10 * 1.2)),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Appearance',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: colors.textPrimary,
-                      ),
-                    ),
-                    Text(
-                      'Choose light or dark',
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: (Dimensions.font16 * 0.78125),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: (Dimensions.height10 * 1.2)),
-          ValueListenableBuilder<ThemeMode>(
-            valueListenable: ThemeController.instance.mode,
-            builder: (context, mode, _) {
-              return SegmentedButton<ThemeMode>(
-                segments: const [
-                  ButtonSegment(
-                    value: ThemeMode.light,
-                    label: Text('Light'),
-                    icon: Icon(Icons.light_mode_outlined),
+          for (final item in items) ...[
+            _NavRow(item: item),
+            const AppOutlinedDivider(),
+          ],
+          // Logout row
+          InkWell(
+            onTap: onLogout,
+            child: Padding(
+              padding: d.insets(left: 16, top: 14, right: 16, bottom: 14),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.logout_rounded,
+                    color: AppColors.warn,
+                    size: d.scale(22),
                   ),
-                  ButtonSegment(
-                    value: ThemeMode.dark,
-                    label: Text('Dark'),
-                    icon: Icon(Icons.dark_mode_outlined),
+                  SizedBox(width: d.width(14)),
+                  Text(
+                    'Logout',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: d.font(15),
+                      color: AppColors.warn,
+                    ),
                   ),
                 ],
-                selected: {
-                  mode == ThemeMode.dark ? ThemeMode.dark : ThemeMode.light,
-                },
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) => ThemeController.instance
-                    .setDark(selection.first == ThemeMode.dark),
-              );
-            },
+              ),
+            ),
           ),
         ],
       ),
@@ -435,22 +406,25 @@ class _AppearanceCard extends StatelessWidget {
   }
 }
 
+// ── Data class ───────────────────────────────────────────────────────────────
+
 class _MoreItem {
-  _MoreItem(this.title, this.subtitle, this.icon, {this.builder, this.onTap})
-    : assert(
-        (builder == null) != (onTap == null),
-        'Provide exactly one of builder (navigates to a page) or onTap (a '
-        'direct action, e.g. export) — never both, never neither.',
-      );
+  _MoreItem(
+    this.title,
+    this.icon, {
+    this.builder,
+    this.onTap,
+    this.adminOnly = false,
+  }) : assert(
+         (builder == null) != (onTap == null),
+         'Provide exactly one of builder or onTap.',
+       );
 
   final String title;
-  final String subtitle;
   final IconData icon;
-
-  /// Navigates to the returned page. Mutually exclusive with [onTap].
   final Widget Function()? builder;
-
-  /// Runs directly instead of navigating anywhere (e.g. "Export my data",
-  /// which just shares some files). Mutually exclusive with [builder].
   final void Function(BuildContext)? onTap;
+
+  /// When true an amber "Admin only" pill is shown next to the chevron.
+  final bool adminOnly;
 }
