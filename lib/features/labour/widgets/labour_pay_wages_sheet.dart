@@ -142,6 +142,13 @@ class _LabourPayWagesSheetState extends State<LabourPayWagesSheet> {
     if (_submitting || !_valid) return;
     setState(() => _submitting = true);
     final repository = RepositoryScope.read(context);
+    // Use the pending at the chosen date so the detail page can show the
+    // correct OT breakdown. The _pending is reloaded for Yesterday.
+    final resolvedSummary = _relativeDate == LabourRelativeDate.today
+        ? widget.summary
+        : null; // yesterday: use the reloaded _pending without OT details
+    final otHours = resolvedSummary?.overtimeHours ?? 0;
+    final otRate = widget.labour.otRate;
     try {
       await repository.payLabourWages(
         widget.labour.id,
@@ -151,6 +158,8 @@ class _LabourPayWagesSheetState extends State<LabourPayWagesSheet> {
           amount: _value,
           paidAt: QuarryTime.noonUtc(_relativeDate.resolve(widget.today)),
           note: _note.text.trim(),
+          otHours: otHours,
+          otRate: otHours > 0 ? otRate : 0,
         ),
       );
       if (!mounted) return;

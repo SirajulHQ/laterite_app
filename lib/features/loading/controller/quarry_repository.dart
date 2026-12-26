@@ -496,7 +496,65 @@ class QuarryRepository extends ChangeNotifier {
     String labourId,
     SalaryPayment payment,
   ) async {
-    await payLabourWages(labourId, payment);
+    // A direct wage payment (Cash Advance button, manual ledger entry) goes
+    // straight to salary_payments — it is NOT an operating expense and must
+    // not appear on the Expenses page.
+    _requireWrite();
+    final row = await _dataSource.payLabourWages({
+      'id': payment.id,
+      'labourId': labourId,
+      'amount': payment.amount,
+      'paidAt': payment.paidAt.toIso8601String(),
+      'note': payment.note,
+    });
+    SalaryPayment.fromJson(row);
+    try {
+      await _reloadLabour(notify: false);
+    } finally {
+      _notify();
+    }
+  }
+
+  Future<SalaryPayment> payLabourWages(
+    String labourId,
+    SalaryPayment payment,
+  ) async {
+    _requireWrite();
+
+    // Pay Wages routes through createExpense so the payment shows up on the
+    // Expenses page (category=salary). The existing expenses→salary_payments
+    // trigger handles the salary_payments mirror, settles_through
+    // classification and OT reset — the same path as the salary expense form.
+    final labour = labourById(labourId);
+    final expense = Expense(
+      id: payment.id,
+      category: ExpenseCategory.salary,
+      title: labour?.name ?? '',
+      amount: payment.amount,
+      labourId: labourId,
+      notes: payment.note,
+      spentAt: payment.paidAt,
+      createdAt: payment.paidAt,
+      // Carry OT breakdown from the payroll summary so the detail page can
+      // show Base salary / OT hours / OT rate / OT pay correctly.
+      otHours: payment.otHours,
+      hourlyRate: payment.otRate,
+    );
+    await createExpense(expense);
+
+    // createExpense already reloads labour and notifies; find the mirrored
+    // salary payment by id and return it.
+    final mirrored = labourById(
+      labourId,
+    )?.payments.where((p) => p.id == payment.id).firstOrNull;
+    return mirrored ??
+        SalaryPayment(
+          id: payment.id,
+          labourId: labourId,
+          amount: payment.amount,
+          paidAt: payment.paidAt,
+          note: payment.note,
+        );
   }
 
   /// Deletes a salary payment entered directly against a labour. The server
@@ -643,27 +701,6 @@ class QuarryRepository extends ChangeNotifier {
     final row = await _dataSource.restoreLabourAdvance(id);
     _notify();
     return LabourAdvance.fromJson(row);
-  }
-
-  Future<SalaryPayment> payLabourWages(
-    String labourId,
-    SalaryPayment payment,
-  ) async {
-    _requireWrite();
-    final row = await _dataSource.payLabourWages({
-      'id': payment.id,
-      'labourId': labourId,
-      'amount': payment.amount,
-      'paidAt': payment.paidAt.toIso8601String(),
-      'note': payment.note,
-    });
-    final created = SalaryPayment.fromJson(row);
-    try {
-      await _reloadLabour(notify: false);
-    } finally {
-      _notify();
-    }
-    return created;
   }
 
   /// Combined salary + overtime payout across all labour.

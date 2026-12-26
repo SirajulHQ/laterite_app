@@ -69,14 +69,50 @@ class _AmbiguousPayrollDataSource extends FailingDataSource {
   Future<Map<String, dynamic>> payLabourWages(
     Map<String, dynamic> input,
   ) async {
-    final id = input['id'].toString();
+    // payLabourWages is now only called by recordLabourPayment (direct
+    // salary_payment writes). The Pay Wages sheet routes through insertExpense.
+    return Map<String, dynamic>.from(input);
+  }
+
+  @override
+  Future<Map<String, dynamic>> insertExpense(Map<String, dynamic> row) async {
+    // Pay Wages now creates a salary expense. Track the id and simulate a
+    // one-time failure so the retry test can verify id reuse.
+    final id = row['id'].toString();
     paymentIds.add(id);
     paymentRows.add(id);
     if (failPaymentOnce) {
       failPaymentOnce = false;
       throw StateError('response lost after payment commit');
     }
-    return Map<String, dynamic>.from(input);
+    return Map<String, dynamic>.from(row);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> readLabourPayrollSummary(
+    String asOf,
+  ) async {
+    // Keep returning a non-zero pending so the sheet stays operable between
+    // the first (failed) and second (successful) submit taps.
+    return [
+      {
+        'labourId': 'l1',
+        'labourName': 'Ramesh',
+        'labourRole': 'Crusher Operator',
+        'wageType': 'daily',
+        'wageRate': 950,
+        'periodStart': asOf,
+        'periodEnd': asOf,
+        'needsWageReview': false,
+        'earnedUnits': 1,
+        'baseEarned': 950,
+        'overtimeHours': 0,
+        'overtimePay': 0,
+        'advancesTotal': 0,
+        'partialPaymentsTotal': 0,
+        'pending': 950,
+      },
+    ];
   }
 }
 

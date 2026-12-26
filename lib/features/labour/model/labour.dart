@@ -13,6 +13,14 @@ class SalaryPayment {
   final DateTime? createdAt;
   final String note;
 
+  /// OT hours included in this payment, carried from the payroll summary so
+  /// the detail page can show the full breakdown even when wages were paid
+  /// through "Pay Wages" rather than the salary expense form.
+  final double otHours;
+
+  /// OT rate per hour at the time of payment (snapshot from the labour record).
+  final double otRate;
+
   const SalaryPayment({
     required this.id,
     this.labourId = '',
@@ -21,6 +29,8 @@ class SalaryPayment {
     this.settlesThrough,
     this.createdAt,
     this.note = '',
+    this.otHours = 0,
+    this.otRate = 0,
   });
 
   SalaryPayment copyWith({
@@ -30,6 +40,8 @@ class SalaryPayment {
     DateTime? settlesThrough,
     DateTime? createdAt,
     String? note,
+    double? otHours,
+    double? otRate,
   }) {
     return SalaryPayment(
       id: id,
@@ -39,6 +51,8 @@ class SalaryPayment {
       settlesThrough: settlesThrough ?? this.settlesThrough,
       createdAt: createdAt ?? this.createdAt,
       note: note ?? this.note,
+      otHours: otHours ?? this.otHours,
+      otRate: otRate ?? this.otRate,
     );
   }
 
@@ -69,6 +83,9 @@ class SalaryPayment {
         json['createdAt'] ?? json['created_at'],
       ),
       note: (json['note'] ?? '').toString(),
+      // otHours / otRate are UI-only fields not persisted in salary_payments.
+      // They are populated by the Pay Wages sheet so the expense detail page
+      // can show the full OT breakdown without a separate lookup.
     );
   }
 }

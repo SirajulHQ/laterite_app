@@ -327,21 +327,6 @@ class _LabourDetailPageState extends State<LabourDetailPage> {
                     size: dimensions.scale(20),
                   ),
                 ),
-                PopupMenuButton<String>(
-                  key: const ValueKey('labour-detail-menu'),
-                  tooltip: 'More actions',
-                  iconColor: Colors.white,
-                  onSelected: (value) {
-                    if (value == 'advance') _recordAdvance(labour);
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'advance',
-                      enabled: payEnabled,
-                      child: const Text('Record Cash Advance'),
-                    ),
-                  ],
-                ),
               ]
             : null,
       ),
@@ -374,6 +359,8 @@ class _LabourDetailPageState extends State<LabourDetailPage> {
               failed: _loadFailed && _ledger == null,
               canWrite: canWrite,
               onLogOvertime: () => _logOvertime(labour),
+              onRecordAdvance: () => _recordAdvance(labour),
+              advanceEnabled: payEnabled,
               hasMore: _hasMoreLedger,
               loadingMore: _loadingMore,
               onLoadMore: _loadMoreLedger,
@@ -696,6 +683,8 @@ class _LedgerCard extends StatelessWidget {
     required this.failed,
     required this.canWrite,
     required this.onLogOvertime,
+    required this.onRecordAdvance,
+    required this.advanceEnabled,
     required this.hasMore,
     required this.loadingMore,
     required this.onLoadMore,
@@ -707,6 +696,8 @@ class _LedgerCard extends StatelessWidget {
   final bool failed;
   final bool canWrite;
   final VoidCallback onLogOvertime;
+  final VoidCallback onRecordAdvance;
+  final bool advanceEnabled;
   final bool hasMore;
   final bool loadingMore;
   final VoidCallback onLoadMore;
@@ -721,34 +712,63 @@ class _LedgerCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  'Wage Ledger & Advances',
-                  style: TextStyle(
-                    fontSize: dimensions.font(15),
-                    fontWeight: FontWeight.w800,
-                  ),
+              Text(
+                'Wage Ledger & Advances',
+                style: TextStyle(
+                  fontSize: dimensions.font(15),
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-              if (canWrite)
-                SizedBox(
-                  height: dimensions.height(44),
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('labour-log-overtime'),
-                    onPressed: rows == null ? null : onLogOvertime,
-                    icon: const Icon(Icons.access_time_rounded, size: 18),
-                    label: const Text('Log OT'),
-                    style: OutlinedButton.styleFrom(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(
-                          dimensions.scale(12),
+              if (canWrite) ...[
+                SizedBox(height: dimensions.height(10)),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: dimensions.height(44),
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('labour-log-overtime'),
+                          onPressed: rows == null ? null : onLogOvertime,
+                          icon: const Icon(Icons.access_time_rounded, size: 18),
+                          label: const Text('Log OT'),
+                          style: OutlinedButton.styleFrom(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                dimensions.scale(12),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                    SizedBox(width: dimensions.width(10)),
+                    Expanded(
+                      child: SizedBox(
+                        height: dimensions.height(44),
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('labour-cash-advance'),
+                          onPressed: (rows == null || !advanceEnabled)
+                              ? null
+                              : onRecordAdvance,
+                          icon:
+                              const Icon(Icons.payments_outlined, size: 18),
+                          label: const Text('Cash Advance'),
+                          style: OutlinedButton.styleFrom(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                dimensions.scale(12),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+              ],
             ],
           ),
           SizedBox(height: dimensions.height(8)),
