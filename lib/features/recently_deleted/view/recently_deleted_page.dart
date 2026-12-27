@@ -5,7 +5,9 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/toastification_helper.dart';
+import '../../../core/widgets/app_outlined_card.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/slate_app_bar.dart';
 import '../../auth/model/permissions.dart';
 import '../../loading/controller/repository_scope.dart';
 import '../model/deleted_entry.dart';
@@ -23,19 +25,7 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
   bool _loadStarted = false;
   List<DeletedEntry>? _entries;
   String? _loadError;
-  String? _entityFilter; // null = All
   final Set<String> _restoringIds = {};
-
-  static const _entityFilters = [
-    ('load', 'Loads'),
-    ('payment', 'Payments'),
-    ('customer', 'Customers'),
-    ('truck', 'Trucks'),
-    ('product', 'Products'),
-    ('expense', 'Expenses'),
-    ('labour', 'Labour'),
-    ('salary_payment', 'Salary payments'),
-  ];
 
   @override
   void didChangeDependencies() {
@@ -66,7 +56,6 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
     }
   }
 
-  /// Pull-to-refresh: keeps the list on a failure and shows ONE toast.
   Future<void> _refresh() async {
     final error = await _load();
     if (error != null && mounted) {
@@ -109,33 +98,67 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
     }
   }
 
+  Future<void> _deleteForever(DeletedEntry entry) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Delete forever?',
+      message:
+          '"${entry.label}" will be permanently removed and cannot be '
+          'recovered.',
+      confirmLabel: 'Delete forever',
+    );
+    if (!ok || !mounted) return;
+    // Hard-delete is not yet available through the app API.
+    ToastificationHelper.showError(
+      context,
+      'Permanent deletion is not available yet.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
+    final d = context.dimensions;
     final entries = _entries;
-    final filtered = entries == null
-        ? null
-        : (_entityFilter == null
-              ? entries
-              : entries.where((e) => e.entity == _entityFilter).toList());
 
     return PopScope(
       canPop: _restoringIds.isEmpty,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Recently Deleted')),
-        body: RefreshIndicator(
-          onRefresh: _refresh,
-          child: _buildBody(colors, filtered),
+        backgroundColor: context.colors.background,
+        appBar: SlateAppBar(
+          title: 'Recently Deleted',
+          titleFontSize: 17,
+          titleSpacing: 0,
+          toolbarHeight: d.touchHeight(56),
+          actions: [
+            if (entries != null && entries.isNotEmpty)
+              Center(
+                child: Padding(
+                  padding: EdgeInsets.only(right: d.width(16)),
+                  child: Text(
+                    '${entries.length} ${entries.length == 1 ? 'item' : 'items'}',
+                    style: TextStyle(
+                      color: AppColors.onPrimaryMuted,
+                      fontSize: d.font(12.5),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
+        body: RefreshIndicator(onRefresh: _refresh, child: _buildBody(entries)),
       ),
     );
   }
 
-  Widget _buildBody(AppThemeColors colors, List<DeletedEntry>? filtered) {
-    if (filtered == null && _loadError != null) {
+  Widget _buildBody(List<DeletedEntry>? entries) {
+    final d = context.dimensions;
+
+    if (_loadError != null && entries == null) {
       return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          SizedBox(height: (Dimensions.height10 * 4)),
+          SizedBox(height: d.height(40)),
           EmptyState(
             icon: Icons.error_outline,
             title: 'Could not load',
@@ -144,148 +167,236 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
         ],
       );
     }
-    if (filtered == null) {
+
+    if (entries == null) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    return Column(
-      children: [
-        _filterRow(),
-        Expanded(
-          child: filtered.isEmpty
-              ? ListView(
-                  children: [
-                    SizedBox(height: (Dimensions.height10 * 4)),
-                    const EmptyState(
-                      icon: Icons.delete_outline,
-                      title: 'Nothing deleted in the last 30 days.',
-                    ),
-                  ],
-                )
-              : ListView.separated(
-                  padding: EdgeInsets.fromLTRB(
-                    (Dimensions.width10 * 1.6),
-                    (Dimensions.height10 * 0.8),
-                    (Dimensions.width10 * 1.6),
-                    (Dimensions.height10 * 2.4),
-                  ),
-                  itemCount: filtered.length,
-                  separatorBuilder: (_, _) =>
-                      SizedBox(height: Dimensions.height10),
-                  itemBuilder: (_, i) => _entryTile(filtered[i]),
-                ),
-        ),
-      ],
+    if (entries.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          SizedBox(height: d.height(40)),
+          const EmptyState(
+            icon: Icons.delete_outline,
+            title: 'Nothing deleted',
+            message: 'Nothing has been deleted in the last 30 days.',
+          ),
+        ],
+      );
+    }
+
+    return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: d.insets(left: 16, top: 12, right: 16, bottom: 32),
+      itemCount: entries.length + 1, // +1 for the info banner
+      separatorBuilder: (context, index) => SizedBox(height: d.height(12)),
+      itemBuilder: (_, index) {
+        if (index == 0) return _InfoBanner();
+        return _EntryCard(
+          entry: entries[index - 1],
+          restoring: _restoringIds.contains(entries[index - 1].recordId),
+          onRestore: () => _restore(entries[index - 1]),
+          onDeleteForever: () => _deleteForever(entries[index - 1]),
+        );
+      },
     );
   }
+}
 
-  Widget _filterRow() {
-    return SizedBox(
-      height: (Dimensions.height10 * 4.4),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(horizontal: (Dimensions.width10 * 1.6)),
+// ── Info banner ───────────────────────────────────────────────────────────────
+
+class _InfoBanner extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
+    return Container(
+      padding: d.insets(left: 14, top: 12, right: 14, bottom: 12),
+      decoration: BoxDecoration(
+        color: AppColors.accentContainer,
+        borderRadius: BorderRadius.circular(d.scale(10)),
+        border: Border.all(color: AppColors.accent.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: EdgeInsets.only(right: (Dimensions.width10 * 0.8)),
-            child: FilterChip(
-              label: const Text('All'),
-              selected: _entityFilter == null,
-              onSelected: (_) => setState(() => _entityFilter = null),
-            ),
+          Icon(
+            Icons.info_outline_rounded,
+            size: d.scale(18),
+            color: AppColors.warning,
           ),
-          for (final (entity, label) in _entityFilters)
-            Padding(
-              padding: EdgeInsets.only(right: (Dimensions.width10 * 0.8)),
-              child: FilterChip(
-                label: Text(label),
-                selected: _entityFilter == entity,
-                onSelected: (_) => setState(() => _entityFilter = entity),
+          SizedBox(width: d.width(10)),
+          Expanded(
+            child: Text(
+              'Items here are automatically deleted forever after 30 days.',
+              style: TextStyle(
+                color: AppColors.warning,
+                fontSize: d.font(13),
+                fontWeight: FontWeight.w500,
+                height: 1.4,
               ),
             ),
+          ),
         ],
       ),
     );
   }
+}
 
-  Widget _entryTile(DeletedEntry entry) {
+// ── Entry card ───────────────────────────────────────────────────────────────
+
+class _EntryCard extends StatelessWidget {
+  const _EntryCard({
+    required this.entry,
+    required this.restoring,
+    required this.onRestore,
+    required this.onDeleteForever,
+  });
+
+  final DeletedEntry entry;
+  final bool restoring;
+  final VoidCallback onRestore;
+  final VoidCallback onDeleteForever;
+
+  /// Icon for each entity type, matching the reference screenshot.
+  IconData get _icon => switch (entry.entity) {
+    'load' => Icons.local_shipping_outlined,
+    'expense' => Icons.receipt_outlined,
+    'payment' => Icons.payments_outlined,
+    'customer' => Icons.person_outline,
+    'truck' => Icons.local_shipping_outlined,
+    'product' => Icons.category_outlined,
+    'labour' => Icons.engineering_outlined,
+    'salary_payment' => Icons.badge_outlined,
+    _ => Icons.delete_outline,
+  };
+
+  /// Title shown in bold: "Entity · label" (e.g. "Load #CH-2039 · KL-10-BK-4821")
+  String get _title {
+    final parts = <String>[entry.entityLabel];
+    if (entry.label.isNotEmpty) parts.add(entry.label);
+    return parts.join(' · ');
+  }
+
+  /// Subtitle: "Deleted on 15 Dec 2026 by Rafeek"
+  String _subtitle(DeletedEntry entry) {
+    final dateStr = Fmt.date(entry.deletedAt);
+    final by = entry.deletedByName;
+    return by != null && by.isNotEmpty
+        ? 'Deleted on $dateStr by $by'
+        : 'Deleted on $dateStr';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
     final colors = context.colors;
-    final restoring = _restoringIds.contains(entry.recordId);
-    return SectionCard(
-      padding: EdgeInsets.symmetric(
-        horizontal: (Dimensions.width10 * 1.4),
-        vertical: (Dimensions.height10 * 1.2),
-      ),
-      child: Row(
+
+    return AppOutlinedCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          // Header row: icon box + title + subtitle
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: d.scale(40),
+                height: d.scale(40),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: colors.surfaceLight,
+                  borderRadius: BorderRadius.circular(d.scale(10)),
+                  border: Border.all(color: colors.border),
+                ),
+                child: Icon(
+                  _icon,
+                  size: d.scale(20),
+                  color: colors.textSecondary,
+                ),
+              ),
+              SizedBox(width: d.width(12)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: (Dimensions.width10 * 0.6),
-                        vertical: (Dimensions.height10 * 0.2),
+                    Text(
+                      _title,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: d.font(14.5),
+                        color: colors.textPrimary,
                       ),
-                      decoration: BoxDecoration(
-                        color: AppColors.statusDraft.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(
-                          Dimensions.radius20,
-                        ),
-                      ),
-                      child: Text(
-                        entry.entityLabel,
-                        style: TextStyle(
-                          fontSize: (Dimensions.font16 * 0.65),
-                          fontWeight: FontWeight.w700,
-                          color: colors.textSecondary,
-                        ),
+                    ),
+                    SizedBox(height: d.height(3)),
+                    Text(
+                      _subtitle(entry),
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: d.font(12.5),
                       ),
                     ),
                   ],
                 ),
-                SizedBox(height: (Dimensions.height10 * 0.4)),
-                Text(
-                  entry.label.isEmpty ? '—' : entry.label,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: colors.textPrimary,
-                  ),
-                ),
-                if (entry.detail.isNotEmpty)
-                  Text(
-                    entry.detail,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: (Dimensions.font16 * 0.78125),
-                    ),
-                  ),
-                SizedBox(height: (Dimensions.height10 * 0.3)),
-                Text(
-                  entry.deletedByName != null
-                      ? 'Deleted ${Fmt.dateTime(entry.deletedAt)} by '
-                            '${entry.deletedByName}'
-                      : 'Deleted ${Fmt.dateTime(entry.deletedAt)}',
-                  style: TextStyle(
-                    color: colors.textTertiary,
-                    fontSize: (Dimensions.font16 * 0.71875),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-          SizedBox(width: (Dimensions.width10 * 1.2)),
+          SizedBox(height: d.height(14)),
+          // Action buttons row
           restoring
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2.2),
+              ? Center(
+                  child: SizedBox(
+                    width: d.scale(22),
+                    height: d.scale(22),
+                    child: const CircularProgressIndicator(strokeWidth: 2.2),
+                  ),
                 )
-              : TextButton(
-                  onPressed: () => _restore(entry),
-                  child: const Text('Restore'),
+              : Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: d.touchHeight(42),
+                        child: OutlinedButton(
+                          onPressed: onRestore,
+                          style: OutlinedButton.styleFrom(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(d.scale(99)),
+                            ),
+                          ),
+                          child: Text(
+                            'Restore',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: d.font(13.5),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: d.width(10)),
+                    Expanded(
+                      child: SizedBox(
+                        height: d.touchHeight(42),
+                        child: OutlinedButton(
+                          onPressed: onDeleteForever,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.warn,
+                            side: BorderSide(color: AppColors.warn),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(d.scale(99)),
+                            ),
+                          ),
+                          child: Text(
+                            'Delete forever',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: d.font(13.5),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
         ],
       ),
