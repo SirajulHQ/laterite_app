@@ -169,6 +169,8 @@ class _CustomersPageState extends State<CustomersPage> {
       appBar: SlateAppBar(
         title: 'Customers',
         subtitle: all.isEmpty ? null : subtitle,
+        toolbarHeight: context.dimensions.height(66, minScale: 0.9),
+        titleSpacing: context.dimensions.width(16),
         actions: [
           if (all.isNotEmpty)
             PopupMenuButton<CustomerSort>(

@@ -234,7 +234,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
     return SlateAppBar(
       title: '',
-      toolbarHeight: dimensions.height(62, minScale: 0.9),
+      toolbarHeight: dimensions.height(66, minScale: 0.9),
       leadingWidth: dimensions.width(44),
       leading: Align(
         alignment: Alignment.centerRight,

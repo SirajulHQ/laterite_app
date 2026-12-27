@@ -99,8 +99,8 @@ class MorePage extends StatelessWidget {
       appBar: SlateAppBar(
         title: 'More',
         titleFontSize: 17,
-        titleSpacing: 0,
-        toolbarHeight: d.touchHeight(56),
+        titleSpacing: context.dimensions.width(16),
+        toolbarHeight: context.dimensions.height(66, minScale: 0.9),
         actions: [
           if (session?.quarryName != null)
             Center(

@@ -423,6 +423,7 @@ class _SummaryCard extends StatelessWidget {
       key: const ValueKey('labour-detail-summary'),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Expanded(
             child: Column(
@@ -458,7 +459,7 @@ class _SummaryCard extends StatelessWidget {
               ],
             ),
           ),
-          SizedBox(width: dimensions.width(12)),
+          // SizedBox(width: dimensions.width(12)),
           Flexible(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,

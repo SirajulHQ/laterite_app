@@ -685,8 +685,37 @@ class QuarryRepository extends ChangeNotifier {
       'method': advance.method.name,
       'note': advance.note,
     });
+    final created = LabourAdvance.fromJson(row);
+
+    // Mirror the advance into Expenses so it appears on the Expenses page.
+    // We use category=salary with labourId='' so the expenses→salary_payments
+    // trigger's salary-mirror branch is skipped (it only fires when labourId
+    // is non-null), avoiding double-counting in payroll. A distinct id is
+    // generated so the advance and the expense record don't collide.
+    final labour = labourById(advance.labourId);
+    final methodLabel = advance.method == PaymentMethod.cash ? 'Cash' : 'UPI';
+    final noteText = [
+      'Cash Advance · $methodLabel',
+      if (advance.note.isNotEmpty) advance.note,
+    ].join(' · ');
+    final advanceExpense = Expense(
+      id: newId(),
+      category: ExpenseCategory.salary,
+      title: labour?.name ?? '',
+      amount: advance.amount,
+      labourId: '', // empty → trigger skips salary-payments mirror
+      notes: noteText,
+      spentAt: QuarryTime.noonUtc(advance.advanceDate),
+      createdAt: DateTime.now(),
+    );
+    try {
+      await _dataSource.insertExpense(advanceExpense.toJson());
+    } catch (_) {
+      // Expense mirroring is best-effort — the advance itself succeeded.
+    }
+
     _notify();
-    return LabourAdvance.fromJson(row);
+    return created;
   }
 
   Future<LabourAdvance> deleteLabourAdvance(String id) async {
