@@ -4,6 +4,7 @@ import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/quarry_time.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/slate_app_bar.dart';
 import '../../../core/widgets/app_widgets.dart';
@@ -220,22 +221,16 @@ class _LoadFormPageState extends State<LoadFormPage>
   }
 
   Future<void> _pickDate() async {
+    // Dates are quarry (IST) days, whatever timezone the phone is in.
     final picked = await showDatePicker(
       context: context,
-      initialDate: _loadedAt,
+      initialDate: QuarryTime.dayOfInstant(_loadedAt),
       firstDate: DateTime(2020),
-      lastDate: DateTime.now().add(const Duration(days: 1)),
+      lastDate: QuarryTime.today().add(const Duration(days: 1)),
     );
     if (!mounted || picked == null) return;
-    setState(() {
-      _loadedAt = DateTime(
-        picked.year,
-        picked.month,
-        picked.day,
-        _loadedAt.hour,
-        _loadedAt.minute,
-      );
-    });
+    // Keep the load's IST time of day on the newly picked IST date.
+    setState(() => _loadedAt = QuarryTime.onDay(_loadedAt, picked));
   }
 
   Future<void> _save() async {
@@ -685,7 +680,7 @@ class _LoadFormPageState extends State<LoadFormPage>
                     labelText: 'Load date',
                     prefixIcon: Icon(Icons.event),
                   ),
-                  child: Text(Fmt.date(_loadedAt)),
+                  child: Text(Fmt.quarryDate(_loadedAt)),
                 ),
               ),
               SizedBox(height: (Dimensions.height10 * 1.2)),

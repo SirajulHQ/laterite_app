@@ -280,7 +280,7 @@ class _EntryCard extends StatelessWidget {
 
   /// Subtitle: "Deleted on 15 Dec 2026 by Rafeek"
   String _subtitle(DeletedEntry entry) {
-    final dateStr = Fmt.date(entry.deletedAt);
+    final dateStr = Fmt.quarryDate(entry.deletedAt);
     final by = entry.deletedByName;
     return by != null && by.isNotEmpty
         ? 'Deleted on $dateStr by $by'

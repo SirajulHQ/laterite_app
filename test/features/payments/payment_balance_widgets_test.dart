@@ -1,3 +1,4 @@
+import 'package:laterite_app/core/utils/quarry_time.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -352,7 +353,7 @@ void main() {
       expect(find.text('UPI'), findsOneWidget);
       expect(find.text('Bank'), findsOneWidget);
       expect(find.text('Cheque'), findsOneWidget);
-      expect(find.text(Fmt.date(DateTime.now())), findsOneWidget);
+      expect(find.text(Fmt.date(QuarryTime.today())), findsOneWidget);
 
       await tester.enterText(amountField(), '150');
       await tester.tap(find.byKey(const ValueKey('payment-mode-bank')));

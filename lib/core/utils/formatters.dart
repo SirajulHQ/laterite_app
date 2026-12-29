@@ -136,6 +136,10 @@ class Fmt {
   /// December 2026 — a calendar's month heading.
   static String monthYear(DateTime d) => _monthYear.format(d);
 
+  /// "16 Dec" for an [instant], on the quarry (IST) calendar.
+  static String quarryDayMonth(DateTime instant) =>
+      _dayMonth.format(QuarryTime.calendar(instant));
+
   /// Formats [instant] in IST (+05:30) regardless of device timezone.
   static String istDateTime(DateTime instant) {
     final ist = instant.toUtc().add(const Duration(hours: 5, minutes: 30));

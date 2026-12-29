@@ -35,6 +35,15 @@ abstract final class QuarryTime {
   static DateTime dayEndExclusiveUtc(DateTime day) =>
       dayStartUtc(DateTime(day.year, day.month, day.day + 1));
 
+  /// [instant] moved to the IST calendar [day], keeping its IST wall-clock
+  /// time. Used when a date picker changes only the day of an entry.
+  static DateTime onDay(DateTime instant, DateTime day) {
+    final wall = calendar(instant);
+    return dayStartUtc(day).add(
+      Duration(hours: wall.hour, minutes: wall.minute, seconds: wall.second),
+    );
+  }
+
   /// Noon IST on a date selected in a date picker. Noon is deliberately far
   /// from either boundary, so storing an historical date cannot spill into a
   /// neighbouring quarry day.

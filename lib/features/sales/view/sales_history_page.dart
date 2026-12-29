@@ -7,6 +7,7 @@ import '../../../core/utils/coalescer.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/quarry_time.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_search_field.dart';
 import '../../../core/widgets/app_widgets.dart';
@@ -601,7 +602,7 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
       children: [
         Expanded(
           child: Text(
-            Fmt.date(day),
+            Fmt.quarryDate(day),
             style: TextStyle(
               color: colors.textSecondary,
               fontSize: dimensions.font(13),
@@ -626,8 +627,8 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> {
     );
   }
 
-  static bool _sameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
+  /// Same quarry (IST) day, whatever timezone the phone is in.
+  static bool _sameDay(DateTime a, DateTime b) => QuarryTime.sameDay(a, b);
 
   Future<void> _openFilterSheet(
     BuildContext context,

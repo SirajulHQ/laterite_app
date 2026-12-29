@@ -217,7 +217,7 @@ class LoadDetailPage extends StatelessWidget {
         ),
         SizedBox(height: dimensions.height(6)),
         Text(
-          Fmt.dateTime(load.loadedAt).replaceFirst(',', ' ·'),
+          Fmt.istDateTime(load.loadedAt).replaceFirst(',', ' ·'),
           style: TextStyle(
             color: colors.textSecondary,
             fontSize: dimensions.font(15),

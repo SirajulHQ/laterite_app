@@ -221,7 +221,10 @@ class _PaymentsPageState extends State<PaymentsPage> {
           child: _SummaryCard(
             summary: _summary,
             error: _summaryError,
-            period: PaymentsLabels.period(_filters.dateRange, DateTime.now()),
+            period: PaymentsLabels.period(
+              _filters.dateRange,
+              QuarryTime.today(),
+            ),
           ),
         ),
 

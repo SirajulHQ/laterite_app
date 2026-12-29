@@ -7,6 +7,7 @@ import '../../../core/utils/coalescer.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/quarry_time.dart';
 import '../../../core/utils/startup_probe.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/slate_app_bar.dart';
@@ -90,7 +91,8 @@ class _DashboardPageState extends State<DashboardPage> {
     });
 
     final repo = RepositoryScope.read(context);
-    final today = DateTime.now();
+    // The quarry's (IST) today, even when the phone is in another timezone.
+    final today = QuarryTime.today();
     try {
       final results = await Future.wait([
         repo.fetchDailySummary(today),
@@ -218,7 +220,8 @@ class _DashboardPageState extends State<DashboardPage> {
     AuthSession? session,
   ) {
     final dimensions = context.dimensions;
-    final now = DateTime.now();
+    // Greeting and date follow the quarry's clock (IST), not the phone's.
+    final now = QuarryTime.calendar(DateTime.now());
     final name = session?.name.trim().split(RegExp(r'\s+')).firstOrNull;
     final greeting = switch (now.hour) {
       < 12 => 'Good morning',

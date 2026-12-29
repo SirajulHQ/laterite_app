@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/enums/enums.dart';
+import '../../../core/utils/quarry_time.dart';
 
 /// Active filters on the Sales History page.
 @immutable
@@ -67,7 +68,7 @@ enum LoadsDatePreset { today, thisWeek, thisMonth }
 /// Pure date logic for the Sales History filter sheet: quick ranges, calendar
 /// selection, calendar rows and labels.
 ///
-/// Every range is whole local days, start and end inclusive. No range runs
+/// Every range is whole quarry (IST) days, start and end inclusive. No range runs
 /// past today: future days can hold no loads, so the calendar never offers
 /// them.
 abstract final class LoadsDateRanges {
@@ -84,10 +85,14 @@ abstract final class LoadsDateRanges {
   static bool sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
+  /// The quarry's (IST) calendar day at the instant [now], so "today" is
+  /// right even when the phone is set to another timezone.
+  static DateTime todayOf(DateTime now) => QuarryTime.today(now);
+
   /// The last seven quarry days, ending today. This preserves the Sales
   /// History acceptance behavior while the label stays "This Week".
   static DateTimeRange rangeFor(LoadsDatePreset preset, DateTime now) {
-    final today = dayOf(now);
+    final today = todayOf(now);
     final start = switch (preset) {
       LoadsDatePreset.today => today,
       LoadsDatePreset.thisWeek => today.subtract(const Duration(days: 6)),
@@ -139,7 +144,7 @@ abstract final class LoadsDateRanges {
   /// Whether [day] can be picked on [now]'s day: not in the future, and not
   /// before [firstDay].
   static bool isSelectable(DateTime day, DateTime now) =>
-      !dayOf(day).isAfter(dayOf(now)) && !dayOf(day).isBefore(firstDay);
+      !dayOf(day).isAfter(todayOf(now)) && !dayOf(day).isBefore(firstDay);
 
   /// The calendar rows for [month], Sunday first. Each row has seven cells;
   /// `null` pads the days outside the month.
@@ -162,7 +167,7 @@ abstract final class LoadsDateRanges {
       for (var i = 0; i < cells.length; i += 7) cells.sublist(i, i + 7),
     ];
 
-    final today = dayOf(now);
+    final today = todayOf(now);
     if (month.year != today.year || month.month != today.month) return weeks;
     final todayRow = (lead + today.day - 1) ~/ 7;
     return weeks.sublist(0, todayRow + 1);

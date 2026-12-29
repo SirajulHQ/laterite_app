@@ -99,7 +99,7 @@ class ChallanPdf {
                           style: const pw.TextStyle(fontSize: 11),
                         ),
                         pw.Text(
-                          Fmt.date(load.loadedAt),
+                          Fmt.quarryDate(load.loadedAt),
                           style: const pw.TextStyle(fontSize: 10),
                         ),
                       ],

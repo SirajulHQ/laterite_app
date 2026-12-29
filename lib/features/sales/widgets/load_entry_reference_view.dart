@@ -98,7 +98,7 @@ class LoadEntryReferenceView extends StatelessWidget {
         appBar: SlateAppBar(
           title: 'New Load Entry',
           subtitle:
-              '${quarryName.isEmpty ? 'Quarry' : quarryName} · ${Fmt.date(loadedAt)}',
+              '${quarryName.isEmpty ? 'Quarry' : quarryName} · ${Fmt.quarryDate(loadedAt)}',
           toolbarHeight: dimensions.height(58, minScale: 0.9),
           onTitleTap: submitting ? null : onPickDate,
           actions: [

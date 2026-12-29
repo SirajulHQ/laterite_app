@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/core/utils/formatters.dart';
+import 'package:laterite_app/core/utils/quarry_time.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
 import 'package:laterite_app/features/products/model/product.dart';
@@ -20,7 +21,8 @@ import '../../helpers/load_seed.dart';
 /// Apply button counts the loads the draft matches, and the date presets,
 /// calendar, Reset, Clear All and Close behave as the list expects.
 void main() {
-  final now = DateTime.now();
+  // The sheet works in quarry (IST) days, so the test does too.
+  final now = QuarryTime.today();
   final today = DateTime(now.year, now.month, now.day, 9);
   final previousMonth = DateTime(now.year, now.month - 1);
   DateTime previous(int day) =>

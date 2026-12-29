@@ -7,6 +7,7 @@ import '../../../core/utils/decimal_math.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/quarry_time.dart';
 import '../../../core/utils/image_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_form_widgets.dart';
@@ -182,22 +183,19 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
   }
 
   Future<void> _pickDate() async {
+    // Dates are quarry (IST) days, whatever timezone the phone is in.
+    final today = QuarryTime.today();
     final picked = await showDatePicker(
       context: context,
-      initialDate: _spentAt,
+      initialDate: QuarryTime.dayOfInstant(_spentAt),
       firstDate: DateTime(2020),
-      lastDate: DateTime.now(),
+      lastDate: today,
     );
     if (picked != null) {
-      setState(
-        () => _spentAt = DateTime(
-          picked.year,
-          picked.month,
-          picked.day,
-          _spentAt.hour,
-          _spentAt.minute,
-        ),
-      );
+      final moved = QuarryTime.onDay(_spentAt, picked);
+      final now = DateTime.now().toUtc();
+      // Keep the IST time of day, but never a future moment on today.
+      setState(() => _spentAt = moved.isAfter(now) ? now : moved);
     }
   }
 
@@ -397,7 +395,7 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
                         const AppFormLabel('Date'),
                         _DateField(
                           fieldKey: const ValueKey('expense-form-date'),
-                          text: Fmt.date(_spentAt),
+                          text: Fmt.quarryDate(_spentAt),
                           onTap: _pickDate,
                         ),
                       ],

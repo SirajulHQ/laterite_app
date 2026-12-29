@@ -112,7 +112,7 @@ class _SalesFilterSheetState extends State<SalesFilterSheet> {
     _draft = filters;
     _preset = LoadsDateRanges.presetOf(filters.dateRange, _now);
     _editingEnd = false;
-    _month = _monthOf(filters.dateRange?.end ?? _now);
+    _month = _monthOf(filters.dateRange?.end ?? LoadsDateRanges.todayOf(_now));
   }
 
   /// Applies [change] to the sheet state and, if the draft filters changed,
@@ -182,7 +182,7 @@ class _SalesFilterSheetState extends State<SalesFilterSheet> {
     );
     _preset = null;
     _editingEnd = false;
-    _month = _monthOf(_now);
+    _month = _monthOf(LoadsDateRanges.todayOf(_now));
   });
 
   @override
@@ -397,7 +397,9 @@ class _SalesFilterSheetState extends State<SalesFilterSheet> {
     final colors = context.colors;
     final now = _now;
     final canGoBack = _month.isAfter(_monthOf(LoadsDateRanges.firstDay));
-    final canGoForward = _month.isBefore(_monthOf(now));
+    final canGoForward = _month.isBefore(
+      _monthOf(LoadsDateRanges.todayOf(now)),
+    );
     final weeks = LoadsDateRanges.weeksOf(_month, now);
     const weekdays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 

@@ -284,7 +284,7 @@ class _ChallanContentState extends State<_ChallanContent> {
                     ),
                     right: _DocumentValue(
                       label: 'Date & Time',
-                      value: Fmt.dateTime(load.loadedAt),
+                      value: Fmt.istDateTime(load.loadedAt),
                       alignRight: true,
                     ),
                   ),

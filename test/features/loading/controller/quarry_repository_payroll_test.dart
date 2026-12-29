@@ -1,3 +1,4 @@
+import 'package:laterite_app/core/utils/quarry_time.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/features/auth/model/permissions.dart';
@@ -236,7 +237,8 @@ void main() {
   test('repository rejects payroll bounds before the data source', () async {
     final source = FailingDataSource()..shouldFail = true;
     final repository = QuarryRepository(source);
-    final tomorrow = DateTime.now().add(const Duration(days: 1));
+    // Tomorrow on the quarry (IST) calendar, whatever the test machine's zone.
+    final tomorrow = QuarryTime.today().add(const Duration(days: 1));
 
     await expectLater(
       repository.fetchLabourWageLedgerPage(

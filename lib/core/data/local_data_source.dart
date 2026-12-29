@@ -185,7 +185,7 @@ class LocalDataSource implements QuarryDataSource {
   /// per-quarry, per-year sequence (0041). The dev data source has one quarry,
   /// so the year-specific key is the only partition it needs.
   Future<String> _nextReceiptNumber() async {
-    final year = DateTime.now().year;
+    final year = QuarryTime.today().year;
     final key = '$_kReceiptSeqPrefix$year';
     final seq = _store.getInt(key) + 1;
     await _store.setInt(key, seq);
@@ -198,7 +198,7 @@ class LocalDataSource implements QuarryDataSource {
   Future<Map<String, dynamic>> createLoad(Map<String, dynamic> input) async {
     final seq = await getChallanSeq() + 1;
     await setChallanSeq(seq);
-    final year = DateTime.now().year;
+    final year = QuarryTime.today().year;
     final created = {
       ...input,
       'challanNumber': 'LQ-$year-${seq.toString().padLeft(4, '0')}',

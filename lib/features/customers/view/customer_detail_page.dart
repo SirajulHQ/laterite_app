@@ -552,7 +552,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
       if (e.challanNumber.isNotEmpty) '#${e.challanNumber}',
     ].join(' · ');
     final meta = [
-      Fmt.date(e.at),
+      Fmt.quarryDate(e.at),
       if (e.productName.isNotEmpty) e.productName,
       if (e.quantity != null) '${Fmt.qty(e.quantity!)} ${unit.shortLabel}',
     ].join(' · ');
@@ -613,7 +613,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     // is the instrument chip; the server-assigned receipt number is the "Ref"
     // line. Each piece shows only when there is real data for it.
     final meta = [
-      Fmt.date(e.at),
+      Fmt.quarryDate(e.at),
       if (e.receiptNumber.isNotEmpty) 'Ref #${e.receiptNumber}',
       if (e.challanNumber.isNotEmpty) 'against #${e.challanNumber}',
     ].join(' · ');
@@ -722,7 +722,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
               ? 'Payment #${e.receiptNumber}'
               : 'Payment');
     final subtitle =
-        '${Fmt.dayMonth(e.at)} · '
+        '${Fmt.quarryDayMonth(e.at)} · '
         '${e.isLoad ? e.productName : (e.method?.label ?? '')}';
     final radius = roundBottom
         ? BorderRadius.vertical(bottom: Radius.circular(d.scale(14)))

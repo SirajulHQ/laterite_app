@@ -53,7 +53,7 @@ class ExpenseDetailPage extends StatelessWidget {
             child: Padding(
               padding: EdgeInsets.only(right: d.width(16)),
               child: Text(
-                Fmt.date(expense.spentAt),
+                Fmt.quarryDate(expense.spentAt),
                 style: TextStyle(
                   color: AppColors.onPrimaryMuted,
                   fontSize: d.font(12.5),
@@ -205,7 +205,7 @@ class _AmountCard extends StatelessWidget {
 
   /// One muted line under the amount: the date plus how the total was built.
   String _subtitle(Expense expense) {
-    final parts = <String>[Fmt.date(expense.spentAt)];
+    final parts = <String>[Fmt.quarryDate(expense.spentAt)];
     if (expense.category.hourlyRated) {
       parts
         ..add('${Fmt.qty(expense.hours)} hr')
