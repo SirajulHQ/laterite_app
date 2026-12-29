@@ -754,8 +754,7 @@ class _LedgerCard extends StatelessWidget {
                           onPressed: (rows == null || !advanceEnabled)
                               ? null
                               : onRecordAdvance,
-                          icon:
-                              const Icon(Icons.payments_outlined, size: 18),
+                          icon: const Icon(Icons.payments_outlined, size: 18),
                           label: const Text('Cash Advance'),
                           style: OutlinedButton.styleFrom(
                             shape: RoundedRectangleBorder(

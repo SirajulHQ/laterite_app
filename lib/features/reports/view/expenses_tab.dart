@@ -13,6 +13,7 @@ class ExpensesTab extends StatelessWidget {
   const ExpensesTab({super.key, required this.report, required this.onRefresh});
 
   final DailyReport report;
+
   /// Pull-to-refresh: re-reads the current range (owned by ReportsPage).
   final Future<void> Function() onRefresh;
 
@@ -33,8 +34,9 @@ class ExpensesTab extends StatelessWidget {
     final dailyAvg = dayCount > 0 ? t.totalExpenses / dayCount : 0.0;
     final activeDays = report.days.where((d) => d.totalExpenses > 0).toList()
       ..sort((a, b) => b.totalExpenses.compareTo(a.totalExpenses));
-    final topDayLabel =
-        activeDays.isEmpty ? '—' : Fmt.dayMonth(activeDays.first.day);
+    final topDayLabel = activeDays.isEmpty
+        ? '—'
+        : Fmt.dayMonth(activeDays.first.day);
 
     return RefreshIndicator(
       onRefresh: onRefresh,
@@ -88,9 +90,11 @@ class ExpensesTab extends StatelessWidget {
                           ),
                         )
                       else
-                        for (var i = 0;
-                            i < activeDays.length.clamp(0, 3);
-                            i++) ...[
+                        for (
+                          var i = 0;
+                          i < activeDays.length.clamp(0, 3);
+                          i++
+                        ) ...[
                           if (i > 0) SizedBox(height: d.height(4)),
                           Row(
                             children: [
@@ -157,8 +161,18 @@ class ExpensesTab extends StatelessWidget {
                     ReportTableRow(
                       isLast: i == activeDays.length - 1,
                       cols: [
-                        (Fmt.dayMonth(activeDays[i].day), 4, TextAlign.start, null),
-                        ('${activeDays[i].totalLoads}', 3, TextAlign.center, null),
+                        (
+                          Fmt.dayMonth(activeDays[i].day),
+                          4,
+                          TextAlign.start,
+                          null,
+                        ),
+                        (
+                          '${activeDays[i].totalLoads}',
+                          3,
+                          TextAlign.center,
+                          null,
+                        ),
                         (
                           Fmt.money(activeDays[i].totalExpenses),
                           5,
@@ -179,11 +193,7 @@ class ExpensesTab extends StatelessWidget {
 // ── Expense donut chart ───────────────────────────────────────────────────────
 
 class ExpenseDonutChart extends StatelessWidget {
-  const ExpenseDonutChart({
-    super.key,
-    required this.days,
-    required this.total,
-  });
+  const ExpenseDonutChart({super.key, required this.days, required this.total});
 
   final List<DailyReportDay> days;
   final double total;

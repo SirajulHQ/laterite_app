@@ -28,8 +28,18 @@ class _ReportDateRangeSheetState extends State<ReportDateRangeSheet> {
   _Tap _nextTap = _Tap.from;
 
   static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   @override
@@ -191,9 +201,13 @@ class _ReportDateRangeSheetState extends State<ReportDateRangeSheet> {
               padding: d.insets(left: 16, right: 16),
               child: Row(
                 children: [
-                  Expanded(child: _DateField(label: 'From Date', date: _from)),
+                  Expanded(
+                    child: _DateField(label: 'From Date', date: _from),
+                  ),
                   SizedBox(width: d.width(10)),
-                  Expanded(child: _DateField(label: 'To Date', date: _to)),
+                  Expanded(
+                    child: _DateField(label: 'To Date', date: _to),
+                  ),
                 ],
               ),
             ),
@@ -211,17 +225,17 @@ class _ReportDateRangeSheetState extends State<ReportDateRangeSheet> {
                     // Month navigation
                     Padding(
                       padding: d.insets(
-                        left: 12, top: 10, right: 12, bottom: 8,
+                        left: 12,
+                        top: 10,
+                        right: 12,
+                        bottom: 8,
                       ),
                       child: Row(
                         children: [
                           InkResponse(
                             radius: d.scale(18),
                             onTap: _prevMonth,
-                            child: Icon(
-                              Icons.chevron_left,
-                              size: d.scale(22),
-                            ),
+                            child: Icon(Icons.chevron_left, size: d.scale(22)),
                           ),
                           Expanded(
                             child: Center(
@@ -237,10 +251,7 @@ class _ReportDateRangeSheetState extends State<ReportDateRangeSheet> {
                           InkResponse(
                             radius: d.scale(18),
                             onTap: _nextMonth,
-                            child: Icon(
-                              Icons.chevron_right,
-                              size: d.scale(22),
-                            ),
+                            child: Icon(Icons.chevron_right, size: d.scale(22)),
                           ),
                         ],
                       ),
@@ -251,7 +262,13 @@ class _ReportDateRangeSheetState extends State<ReportDateRangeSheet> {
                       child: Row(
                         children: [
                           for (final label in const [
-                            'S', 'M', 'T', 'W', 'T', 'F', 'S',
+                            'S',
+                            'M',
+                            'T',
+                            'W',
+                            'T',
+                            'F',
+                            'S',
                           ])
                             Expanded(
                               child: Center(
@@ -397,8 +414,18 @@ class _DateField extends StatelessWidget {
   final DateTime date;
 
   static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   @override
@@ -429,10 +456,7 @@ class _DateField extends StatelessWidget {
           SizedBox(height: d.height(3)),
           Text(
             text,
-            style: TextStyle(
-              fontSize: d.font(14),
-              fontWeight: FontWeight.w700,
-            ),
+            style: TextStyle(fontSize: d.font(14), fontWeight: FontWeight.w700),
           ),
         ],
       ),

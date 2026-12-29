@@ -21,6 +21,7 @@ class ProfitLossTab extends StatelessWidget {
   final DailyReport report;
   final ProductReport? products;
   final QuarryRepository repo;
+
   /// Pull-to-refresh: re-reads the current range (owned by ReportsPage).
   final Future<void> Function() onRefresh;
 
@@ -47,7 +48,9 @@ class ProfitLossTab extends StatelessWidget {
               ReportKpiStat(
                 'Net Profit',
                 Fmt.moneyCompact(t.netProfit),
-                valueColor: t.netProfit >= 0 ? AppColors.success : AppColors.warn,
+                valueColor: t.netProfit >= 0
+                    ? AppColors.success
+                    : AppColors.warn,
               ),
             ],
           ),
@@ -113,9 +116,19 @@ class ProfitLossTab extends StatelessWidget {
                     ReportTableRow(
                       isLast: i == rows.length - 1,
                       cols: [
-                        (_productName(rows[i].productId), 5, TextAlign.start, null),
+                        (
+                          _productName(rows[i].productId),
+                          5,
+                          TextAlign.start,
+                          null,
+                        ),
                         (_qtyLabel(rows[i]), 3, TextAlign.center, null),
-                        (Fmt.money(rows[i].amount), 4, TextAlign.end, AppColors.warn),
+                        (
+                          Fmt.money(rows[i].amount),
+                          4,
+                          TextAlign.end,
+                          AppColors.warn,
+                        ),
                       ],
                     ),
               ],

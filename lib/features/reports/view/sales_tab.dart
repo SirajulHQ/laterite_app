@@ -22,12 +22,23 @@ class SalesTab extends StatelessWidget {
   final DailyReport report;
   final ProductReport? products;
   final QuarryRepository repo;
+
   /// Pull-to-refresh: re-reads the current range (owned by ReportsPage).
   final Future<void> Function() onRefresh;
 
   static const _monthNames = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   static String _monthAbbr(int m) => _monthNames[m - 1];
@@ -63,8 +74,8 @@ class SalesTab extends StatelessWidget {
     final dispatchedLabel = dispatchedQty == 0
         ? '0'
         : qtyUnit.isEmpty
-            ? Fmt.qty(dispatchedQty)
-            : '${Fmt.qty(dispatchedQty)} $qtyUnit';
+        ? Fmt.qty(dispatchedQty)
+        : '${Fmt.qty(dispatchedQty)} $qtyUnit';
 
     final allDays = report.days;
     final chartDays = allDays.length > 7
@@ -74,8 +85,8 @@ class SalesTab extends StatelessWidget {
     final chartBadge = chartDays.isEmpty
         ? ''
         : chartDays.length == 1
-            ? '${chartDays.first.day.day}'
-            : '${chartDays.first.day.day}–${chartDays.last.day.day} ${_monthAbbr(chartDays.last.day.month)}';
+        ? '${chartDays.first.day.day}'
+        : '${chartDays.first.day.day}–${chartDays.last.day.day} ${_monthAbbr(chartDays.last.day.month)}';
 
     return RefreshIndicator(
       onRefresh: onRefresh,

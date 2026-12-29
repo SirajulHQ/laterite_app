@@ -11,6 +11,7 @@ class PaymentsTab extends StatelessWidget {
   const PaymentsTab({super.key, required this.report, required this.onRefresh});
 
   final DailyReport report;
+
   /// Pull-to-refresh: re-reads the current range (owned by ReportsPage).
   final Future<void> Function() onRefresh;
 
@@ -25,7 +26,11 @@ class PaymentsTab extends StatelessWidget {
     final totalEntries = report.days.fold(0, (s, d) => s + d.totalLoads);
 
     final modes = [
-      ('UPI / Bank Transfer', t.upiCollected + t.bankCollected, AppColors.success),
+      (
+        'UPI / Bank Transfer',
+        t.upiCollected + t.bankCollected,
+        AppColors.success,
+      ),
       ('Cash Counter', t.cashCollected, AppColors.accent),
       ('Cheque / NEFT', t.chequeCollected, AppColors.primary),
     ];

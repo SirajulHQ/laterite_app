@@ -115,11 +115,7 @@ class ReportTableHeader extends StatelessWidget {
 
 /// [cols] is a list of `(text, flex, alignment, color?)`.
 class ReportTableRow extends StatelessWidget {
-  const ReportTableRow({
-    super.key,
-    required this.cols,
-    this.isLast = false,
-  });
+  const ReportTableRow({super.key, required this.cols, this.isLast = false});
   final List<(String, int, TextAlign, Color?)> cols;
   final bool isLast;
 
