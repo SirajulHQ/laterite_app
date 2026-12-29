@@ -15,11 +15,14 @@ class ProfitLossTab extends StatelessWidget {
     required this.report,
     required this.products,
     required this.repo,
+    required this.onRefresh,
   });
 
   final DailyReport report;
   final ProductReport? products;
   final QuarryRepository repo;
+  /// Pull-to-refresh: re-reads the current range (owned by ReportsPage).
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +32,7 @@ class ProfitLossTab extends StatelessWidget {
     final rows = products?.rows ?? [];
 
     return RefreshIndicator(
-      onRefresh: () async {},
+      onRefresh: onRefresh,
       child: ListView(
         padding: d.insets(left: 16, top: 14, right: 16, bottom: 16),
         children: [

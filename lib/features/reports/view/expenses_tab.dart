@@ -10,9 +10,11 @@ import '../model/daily_report.dart';
 import '../widgets/report_tab_widgets.dart';
 
 class ExpensesTab extends StatelessWidget {
-  const ExpensesTab({super.key, required this.report});
+  const ExpensesTab({super.key, required this.report, required this.onRefresh});
 
   final DailyReport report;
+  /// Pull-to-refresh: re-reads the current range (owned by ReportsPage).
+  final Future<void> Function() onRefresh;
 
   static const _donutColors = [
     AppColors.warn,
@@ -35,7 +37,7 @@ class ExpensesTab extends StatelessWidget {
         activeDays.isEmpty ? '—' : Fmt.dayMonth(activeDays.first.day);
 
     return RefreshIndicator(
-      onRefresh: () async {},
+      onRefresh: onRefresh,
       child: ListView(
         padding: d.insets(left: 16, top: 14, right: 16, bottom: 16),
         children: [

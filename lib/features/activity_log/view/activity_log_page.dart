@@ -163,7 +163,7 @@ class _ActivityLogPageState extends State<ActivityLogPage>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: d.insets(left: 20, top: 16, right: 20, bottom: 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -225,7 +225,7 @@ class _ActivityLogPageState extends State<ActivityLogPage>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: d.insets(left: 20, top: 16, right: 20, bottom: 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,

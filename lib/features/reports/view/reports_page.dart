@@ -167,6 +167,17 @@ class _ReportsPageState extends State<ReportsPage>
     return null;
   }
 
+  /// Pull-to-refresh: re-reads the current range. When figures are already on
+  /// screen a failure keeps them and shows ONE toast; with nothing on screen
+  /// the error state itself explains the failure.
+  Future<void> _refresh() async {
+    final hadReport = _report != null;
+    final error = await _fetch(_range);
+    if (error != null && hadReport && mounted) {
+      ToastificationHelper.showError(context, friendlyErrorMessage(error));
+    }
+  }
+
   // ── Helpers ───────────────────────────────────────────────────────────────
 
   String get _rangeLabel {
@@ -257,7 +268,11 @@ class _ReportsPageState extends State<ReportsPage>
             child: _loading && _report == null
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null && _report == null
-                ? _ErrorBody(error: _error!, onRetry: () => _fetch(_range))
+                ? _ErrorBody(
+                    error: _error!,
+                    onRetry: () => _fetch(_range),
+                    onRefresh: _refresh,
+                  )
                 : TabBarView(
                     controller: _tabs,
                     children: _report == null
@@ -267,14 +282,16 @@ class _ReportsPageState extends State<ReportsPage>
                               report: _report!,
                               products: _products,
                               repo: RepositoryScope.of(context),
+                              onRefresh: _refresh,
                             ),
                             SalesTab(
                               report: _report!,
                               products: _products,
                               repo: RepositoryScope.of(context),
+                              onRefresh: _refresh,
                             ),
-                            PaymentsTab(report: _report!),
-                            ExpensesTab(report: _report!),
+                            PaymentsTab(report: _report!, onRefresh: _refresh),
+                            ExpensesTab(report: _report!, onRefresh: _refresh),
                           ],
                   ),
           ),
@@ -340,17 +357,33 @@ class _RangePickerRow extends StatelessWidget {
 // ── Error body ────────────────────────────────────────────────────────────────
 
 class _ErrorBody extends StatelessWidget {
-  const _ErrorBody({required this.error, required this.onRetry});
+  const _ErrorBody({
+    required this.error,
+    required this.onRetry,
+    required this.onRefresh,
+  });
   final String error;
   final VoidCallback onRetry;
+  final Future<void> Function() onRefresh;
 
+  /// Scrollable so the error state can be pulled to retry, like the tabs.
   @override
-  Widget build(BuildContext context) => Center(
-    child: EmptyState(
-      icon: Icons.error_outline,
-      title: 'Could not load',
-      message: error,
-      action: ElevatedButton(onPressed: onRetry, child: const Text('Retry')),
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: onRefresh,
+    child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        SizedBox(height: context.dimensions.height(40)),
+        EmptyState(
+          icon: Icons.error_outline,
+          title: 'Could not load',
+          message: error,
+          action: ElevatedButton(
+            onPressed: onRetry,
+            child: const Text('Retry'),
+          ),
+        ),
+      ],
     ),
   );
 }

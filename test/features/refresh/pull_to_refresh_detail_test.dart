@@ -3,8 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:laterite_app/core/enums/enums.dart';
 import 'package:laterite_app/core/utils/quarry_time.dart';
-import 'package:laterite_app/features/activity_log/model/audit_log_entry.dart';
-import 'package:laterite_app/features/activity_log/utils/audit_log_sentence.dart';
 import 'package:laterite_app/features/activity_log/view/activity_log_page.dart';
 import 'package:laterite_app/features/auth/model/auth_session.dart';
 import 'package:laterite_app/features/customers/model/customer.dart';
@@ -66,10 +64,23 @@ void main() {
     'created_at': '2026-04-01T06:00:00Z',
   };
 
-  /// The sentence the Activity Log shows for [row], so the tests do not
-  /// hard-code the wording.
-  String sentenceFor(Map<String, dynamic> row) =>
-      describeAuditLogEntry(AuditLogEntry.fromRow(row));
+  /// The sentence the Activity Log shows for [row] (an insert by Asha). The
+  /// page draws it as one rich-text line, so it is matched on its plain text.
+  String sentenceFor(Map<String, dynamic> row) {
+    final table = row['table_name'] as String;
+    final noun = table == 'customers' ? 'customer' : 'load';
+    final name = table == 'customers'
+        ? ' ${(row['new_data'] as Map)['name']}'
+        : '';
+    return 'Asha added $noun$name';
+  }
+
+  Finder sentence(Map<String, dynamic> row) {
+    final text = sentenceFor(row);
+    return find.byWidgetPredicate(
+      (w) => w is RichText && w.text.toPlainText() == text,
+    );
+  }
 
   group('Recently Deleted', () {
     testWidgets('a failed pull keeps the list and shows ONE toast (it used to '
@@ -77,12 +88,16 @@ void main() {
       final (repo, ds) = await buildFlakyRepository();
       ds.deletedRows = [deletedRow('a', 'Old Customer')];
       await pumpScreen(tester, repo, const RecentlyDeletedPage());
-      expect(find.text('Old Customer'), findsOneWidget);
+      expect(find.textContaining('Old Customer'), findsOneWidget);
 
       ds.failAdminReads = true;
       await pull(tester);
 
-      expect(find.text('Old Customer'), findsOneWidget, reason: 'list kept');
+      expect(
+        find.textContaining('Old Customer'),
+        findsOneWidget,
+        reason: 'list kept',
+      );
       expect(find.text('Could not load'), findsNothing);
       expect(find.text('simulated admin outage'), findsOneWidget);
       await flushToast(tester);
@@ -103,7 +118,7 @@ void main() {
       ds.failAdminReads = false;
       await pull(tester);
       expect(find.text('Could not load'), findsNothing);
-      expect(find.text('Old Customer'), findsOneWidget);
+      expect(find.textContaining('Old Customer'), findsOneWidget);
     });
 
     testWidgets('can be pulled while empty and picks up what was deleted '
@@ -116,7 +131,7 @@ void main() {
       await pull(tester);
 
       expect(find.textContaining('Nothing deleted'), findsNothing);
-      expect(find.text('Just Deleted'), findsOneWidget);
+      expect(find.textContaining('Just Deleted'), findsOneWidget);
     });
   });
 
@@ -127,12 +142,12 @@ void main() {
       final row = auditRow(1, 'customers', 'Alpha Traders');
       ds.auditRows = [row];
       await pumpScreen(tester, repo, const ActivityLogPage());
-      expect(find.text(sentenceFor(row)), findsOneWidget);
+      expect(sentence(row), findsOneWidget);
 
       ds.failAdminReads = true;
       await pull(tester);
 
-      expect(find.text(sentenceFor(row)), findsOneWidget, reason: 'kept');
+      expect(sentence(row), findsOneWidget, reason: 'kept');
       expect(find.text('Could not load'), findsNothing);
       expect(find.text('simulated admin outage'), findsOneWidget);
       await flushToast(tester);
@@ -151,8 +166,8 @@ void main() {
       ds.auditRows = [second, first];
       await pull(tester);
 
-      expect(find.text(sentenceFor(second)), findsOneWidget);
-      expect(find.text(sentenceFor(first)), findsOneWidget);
+      expect(sentence(second), findsOneWidget);
+      expect(sentence(first), findsOneWidget);
       expect(find.byType(RefreshProgressIndicator), findsNothing);
     });
 
@@ -168,7 +183,7 @@ void main() {
       await pull(tester);
 
       expect(find.text('Could not load'), findsNothing);
-      expect(find.text(sentenceFor(row)), findsOneWidget);
+      expect(sentence(row), findsOneWidget);
     });
 
     testWidgets('changing the filter while a page is loading ends on the NEW '
@@ -188,18 +203,21 @@ void main() {
       );
       await tester.pump(); // request 1 is in flight
 
-      await tester.tap(find.widgetWithText(FilterChip, 'Customers'));
+      await tester.tap(find.text('All Entities'));
+      await tester.pump(); // the sheet route starts its slide-in
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Customers'));
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
       expect(ds.auditCalls, 2, reason: 'the filter change really requested');
-      expect(find.text(sentenceFor(customer)), findsOneWidget);
+      expect(sentence(customer), findsOneWidget);
 
       // Now the stale, unfiltered reply lands.
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
-      expect(find.text(sentenceFor(customer)), findsOneWidget);
+      expect(sentence(customer), findsOneWidget);
       expect(
-        find.text(sentenceFor(load)),
+        sentence(load),
         findsNothing,
         reason: 'a load must not appear under the Customers filter',
       );

@@ -304,7 +304,7 @@ void main() {
 
       await tester.tap(find.byIcon(Icons.delete_outline));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Delete Load'));
 
       // Frame by frame through the pop and well past the reload window.
       for (var i = 0; i < 25; i++) {

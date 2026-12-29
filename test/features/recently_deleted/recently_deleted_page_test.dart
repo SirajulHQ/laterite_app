@@ -85,7 +85,7 @@ void main() {
 
       expect(find.text('Recently Deleted'), findsOneWidget);
       expect(find.text('Read-only access'), findsNothing);
-      expect(find.text('Nothing deleted in the last 30 days.'), findsOneWidget);
+      expect(find.text('Nothing has been deleted in the last 30 days.'), findsOneWidget);
     },
   );
 }

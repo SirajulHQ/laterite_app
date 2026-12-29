@@ -154,6 +154,7 @@ regardless of the confirmation setting.
 | `0048_truck_stats_range.sql`               | `truck_stats_range()`: per-truck trips, earnings, quantity (frozen unit or `mixed`) and linked expenses over an IST range                                                                                                                                                                    |
 | `0049_load_linked_payments_only.sql`       | clears test opening/unlinked rows; fixes opening at 0; requires, validates and caps every payment against one live customer load                                                                                                                                                             |
 | `0050_labour_payroll.sql`                  | labour payroll: wage columns with RPC-only worker writes (`save_labour_worker`), attendance / dated overtime / advance tables and RPCs, payroll summary and wage ledger reads, salary settlement classification (`settles_through`), payroll-period guards on salary expenses and crew loads |
+| `0051_admin_overview_today.sql`            | `v_admin_quarry_overview` gains `today_log_count` (audit events since IST midnight) and `today_sales` (live loads since IST midnight); read only through `list-quarries`, so admins still touch no tenant table                                                                                                               |
 
 ### Edge Functions
 
@@ -1072,17 +1073,17 @@ two minutes ago still carries `user_role: admin` until their token expires.
 These functions can create accounts and reset passwords, so they check the live
 row.
 
-| Function              | Request                                                                                          | Returns                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| `create-quarry`       | `{ name, address?, phone?, gstin?, challanPrefix?, firstSuperuser?: { name, phone, password } }` | `{ quarry, firstUser }`                                                |
-| `update-quarry`       | `{ quarryId, name?, address?, phone?, gstin?, challanPrefix? }`                                  | `{ quarry }`                                                           |
-| `set-quarry-active`   | `{ quarryId, isActive }`                                                                         | `{ quarry, usersAffected, sessionsRevoked }`                           |
-| `create-user`         | `{ quarryId, name, phone, password, role }`                                                      | `{ user: { id, name, phone, role, quarryId, tempPassword }, warning }` |
-| `list-quarries`       | `{ includeInactive? }`                                                                           | `{ quarries: [{ …, userCount, activeUserCount, superuserCount }] }`    |
-| `list-users`          | `{ quarryId }`                                                                                   | `{ quarry, users: [{ id, name, phone, role, isActive, createdAt }] }`  |
-| `change-user-role`    | `{ userId, role }`                                                                               | `{ user, sessionsRevoked }`                                            |
-| `reset-user-password` | `{ userId, password }`                                                                           | `{ userId, phone, tempPassword, sessionsRevoked }`                     |
-| `set-user-active`     | `{ userId, isActive }`                                                                           | `{ user, sessionsRevoked, warning }`                                   |
+| Function              | Request                                                                                          | Returns                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `create-quarry`       | `{ name, address?, phone?, gstin?, challanPrefix?, firstSuperuser?: { name, phone, password } }` | `{ quarry, firstUser }`                                                                         |
+| `update-quarry`       | `{ quarryId, name?, address?, phone?, gstin?, challanPrefix? }`                                  | `{ quarry }`                                                                                    |
+| `set-quarry-active`   | `{ quarryId, isActive }`                                                                         | `{ quarry, usersAffected, sessionsRevoked }`                                                    |
+| `create-user`         | `{ quarryId, name, phone, password, role }`                                                      | `{ user: { id, name, phone, role, quarryId, tempPassword }, warning }`                          |
+| `list-quarries`       | `{ includeInactive? }`                                                                           | `{ quarries: [{ …, userCount, activeUserCount, superuserCount, todayLogCount, todaySales }] }` |
+| `list-users`          | `{ quarryId }`                                                                                   | `{ quarry, users: [{ id, name, phone, role, isActive, createdAt }] }`                           |
+| `change-user-role`    | `{ userId, role }`                                                                               | `{ user, sessionsRevoked }`                                                                     |
+| `reset-user-password` | `{ userId, password }`                                                                           | `{ userId, phone, tempPassword, sessionsRevoked }`                                              |
+| `set-user-active`     | `{ userId, isActive }`                                                                           | `{ user, sessionsRevoked, warning }`                                                            |
 
 ### Admin screens (phase 4)
 

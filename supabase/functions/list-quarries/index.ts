@@ -2,7 +2,7 @@
 //
 // Request   {}  (optionally { includeInactive: false })
 // Response  { data: { quarries: [{ id, name, ..., userCount, activeUserCount,
-//                                 superuserCount }] } }
+//                                 superuserCount, todayLogCount, todaySales }] } }
 //
 // Backs the admin home screen. Reads v_admin_quarry_overview, which is granted
 // to service_role only.
@@ -18,7 +18,7 @@ serve(async (body, req) => {
   let query = admin
     .from('v_admin_quarry_overview')
     .select(
-      'id, name, address, phone, gstin, challan_prefix, is_active, created_at, user_count, active_user_count, superuser_count',
+      'id, name, address, phone, gstin, challan_prefix, is_active, created_at, user_count, active_user_count, superuser_count, today_log_count, today_sales',
     )
     .order('name', { ascending: true });
 
@@ -46,6 +46,8 @@ serve(async (body, req) => {
       userCount: Number(q.user_count ?? 0),
       activeUserCount: Number(q.active_user_count ?? 0),
       superuserCount: Number(q.superuser_count ?? 0),
+      todayLogCount: Number(q.today_log_count ?? 0),
+      todaySales: Number(q.today_sales ?? 0),
     })),
   };
 });

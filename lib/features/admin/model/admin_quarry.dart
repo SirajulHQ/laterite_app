@@ -12,6 +12,8 @@ class AdminQuarry {
     this.userCount,
     this.activeUserCount,
     this.superuserCount,
+    this.todayLogCount,
+    this.todaySales,
   });
 
   final String id;
@@ -25,6 +27,8 @@ class AdminQuarry {
   final int? userCount;
   final int? activeUserCount;
   final int? superuserCount;
+  final int? todayLogCount;
+  final double? todaySales;
 
   factory AdminQuarry.fromJson(Map<String, dynamic> json) {
     return AdminQuarry(
@@ -39,6 +43,10 @@ class AdminQuarry {
       userCount: _int(json['userCount']),
       activeUserCount: _int(json['activeUserCount']),
       superuserCount: _int(json['superuserCount']),
+      todayLogCount: _int(json['todayLogCount']),
+      todaySales: json['todaySales'] is num
+          ? (json['todaySales'] as num).toDouble()
+          : null,
     );
   }
 
@@ -62,6 +70,8 @@ class AdminQuarry {
       userCount: userCount,
       activeUserCount: activeUserCount,
       superuserCount: superuserCount,
+      todayLogCount: todayLogCount,
+      todaySales: todaySales,
     );
   }
 }

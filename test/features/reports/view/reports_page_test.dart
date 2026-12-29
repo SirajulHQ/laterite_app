@@ -14,7 +14,9 @@ import 'package:laterite_app/features/products/model/product.dart';
 import 'package:laterite_app/features/reports/model/daily_report.dart';
 import 'package:laterite_app/features/reports/model/product_report.dart';
 import 'package:laterite_app/features/reports/model/report_range.dart';
+import 'package:laterite_app/features/reports/view/profit_loss_tab.dart';
 import 'package:laterite_app/features/reports/view/reports_page.dart';
+import 'package:laterite_app/features/reports/view/sales_tab.dart';
 
 import '../../../helpers/fake_data_source.dart';
 
@@ -135,7 +137,7 @@ void main() {
       final pickedRange = (DateTime(2026, 12, 1), DateTime(2026, 12, 15));
       await pump(tester, repo, picker: (_, _) async => pickedRange);
       // Tap the date row to open the picker.
-      await tester.tap(find.byType(GestureDetector).first);
+      await tester.tap(find.byIcon(Icons.calendar_month_outlined));
       await tester.pumpAndSettle();
 
       expect(
@@ -154,7 +156,7 @@ void main() {
         picker: (_, _) async => (DateTime(2026, 12, 1), DateTime(2026, 12, 5)),
       );
 
-      await tester.tap(find.byType(GestureDetector).first);
+      await tester.tap(find.byIcon(Icons.calendar_month_outlined));
       await tester.pumpAndSettle();
 
       expect(
@@ -179,7 +181,7 @@ void main() {
       );
       final callsBefore = ds.dailyCalls;
 
-      await tester.tap(find.byType(GestureDetector).first);
+      await tester.tap(find.byIcon(Icons.calendar_month_outlined));
       await tester.pumpAndSettle();
 
       expect(
@@ -187,6 +189,8 @@ void main() {
         callsBefore,
         reason: 'invalid range was not fetched',
       );
+      // Let the refusal toast finish so no timer outlives the test.
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('a reversed range is refused without fetching', (tester) async {
@@ -199,7 +203,7 @@ void main() {
       );
       final callsBefore = ds.dailyCalls;
 
-      await tester.tap(find.byType(GestureDetector).first);
+      await tester.tap(find.byIcon(Icons.calendar_month_outlined));
       await tester.pumpAndSettle();
 
       expect(
@@ -207,6 +211,8 @@ void main() {
         callsBefore,
         reason: 'reversed range was not fetched',
       );
+      // Let the refusal toast finish so no timer outlives the test.
+      await tester.pump(const Duration(seconds: 5));
     });
   });
 
@@ -219,10 +225,15 @@ void main() {
       await addLoad(repo, productId: 'p1', total: 1000, at: clockNow());
       await pump(tester, repo);
 
-      // The page opens on the P&L tab (index 0).
-      expect(find.text('Sales'), findsOneWidget);
-      expect(find.text('Expenses'), findsOneWidget);
-      expect(find.text('Net Profit'), findsOneWidget);
+      // The page opens on the P&L tab (index 0). 'Sales' and 'Expenses' are
+      // also tab labels, so look only inside the tab body.
+      Finder inPl(String text) => find.descendant(
+        of: find.byType(ProfitLossTab),
+        matching: find.text(text),
+      );
+      expect(inPl('Sales'), findsOneWidget);
+      expect(inPl('Expenses'), findsOneWidget);
+      expect(inPl('Net Profit'), findsOneWidget);
       expect(find.text(Fmt.moneyCompact(1000)), findsWidgets);
     });
 
@@ -243,7 +254,7 @@ void main() {
     testWidgets('an all-zero range shows the empty state', (tester) async {
       final (repo, _) = await build();
       await pump(tester, repo);
-      expect(find.text('No sales in this period'), findsOneWidget);
+      expect(find.text('No loads in this period.'), findsOneWidget);
     });
 
     testWidgets('Payments tab shows Collected / Pending Due / Recovery KPIs', (
@@ -255,7 +266,7 @@ void main() {
       await pump(tester, repo);
 
       // Switch to the Payments tab.
-      await tester.tap(find.text('Payments'));
+      await tester.tap(find.widgetWithText(Tab, 'Payments'));
       await tester.pumpAndSettle();
 
       expect(find.text('Collected'), findsOneWidget);
@@ -271,12 +282,16 @@ void main() {
       await addLoad(repo, productId: 'p1', total: 5000, at: clockNow());
       await pump(tester, repo);
 
-      await tester.tap(find.text('Sales'));
+      await tester.tap(find.widgetWithText(Tab, 'Sales'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Total Sales'), findsOneWidget);
-      expect(find.text('Loads'), findsOneWidget);
-      expect(find.text('Dispatched'), findsOneWidget);
+      // 'Sales' is also a tab label, so look inside the Sales tab body.
+      // 'Loads' is both a KPI label and a table column header there.
+      Finder kpi(String text) =>
+          find.descendant(of: find.byType(SalesTab), matching: find.text(text));
+      expect(kpi('Total Sales'), findsOneWidget);
+      expect(kpi('Loads'), findsWidgets);
+      expect(kpi('Dispatched'), findsOneWidget);
     });
 
     testWidgets('Expenses tab shows Total Spent KPI', (tester) async {
@@ -285,7 +300,7 @@ void main() {
       await addLoad(repo, productId: 'p1', total: 1000, at: clockNow());
       await pump(tester, repo);
 
-      await tester.tap(find.text('Expenses'));
+      await tester.tap(find.widgetWithText(Tab, 'Expenses'));
       await tester.pumpAndSettle();
 
       expect(find.text('Total Spent'), findsOneWidget);
@@ -375,7 +390,7 @@ void main() {
         await tester.pump(); // first request in flight (slow)
 
         // Open the range picker → triggers a second (fast) request.
-        await tester.tap(find.byType(GestureDetector).first);
+        await tester.tap(find.byIcon(Icons.calendar_month_outlined));
         await tester.pump(const Duration(milliseconds: 100));
         await tester.pumpAndSettle();
         // The yesterday-only report is now on screen (₹2,000).

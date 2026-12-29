@@ -16,11 +16,14 @@ class SalesTab extends StatelessWidget {
     required this.report,
     required this.products,
     required this.repo,
+    required this.onRefresh,
   });
 
   final DailyReport report;
   final ProductReport? products;
   final QuarryRepository repo;
+  /// Pull-to-refresh: re-reads the current range (owned by ReportsPage).
+  final Future<void> Function() onRefresh;
 
   static const _monthNames = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -75,7 +78,7 @@ class SalesTab extends StatelessWidget {
             : '${chartDays.first.day.day}–${chartDays.last.day.day} ${_monthAbbr(chartDays.last.day.month)}';
 
     return RefreshIndicator(
-      onRefresh: () async {},
+      onRefresh: onRefresh,
       child: ListView(
         padding: d.insets(left: 16, top: 14, right: 16, bottom: 16),
         children: [

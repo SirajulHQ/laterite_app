@@ -251,7 +251,7 @@ void main() {
 
       await tester.tap(find.byIcon(Icons.delete_outline));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Delete Expense'));
 
       for (var i = 0; i < 25; i++) {
         await tester.pump(const Duration(milliseconds: 100));
@@ -274,7 +274,7 @@ void main() {
 
       await tester.tap(find.byIcon(Icons.delete_outline));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Delete Expense'));
       await tester.pumpAndSettle();
 
       expect(find.text('simulated delete refusal'), findsOneWidget);

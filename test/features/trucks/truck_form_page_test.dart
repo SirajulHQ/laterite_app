@@ -388,7 +388,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.text('Delete').last);
+      await tester.tap(find.text('Delete Truck'));
       await tester.pumpAndSettle();
 
       expect(find.byType(TruckFormPage), findsNothing);
@@ -449,7 +449,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Delete truck?'), findsOneWidget);
-      await tester.tap(find.text('Delete').last);
+      await tester.tap(find.text('Delete Truck'));
       await tester.pumpAndSettle();
 
       expect(find.byType(TruckFormPage), findsNothing);

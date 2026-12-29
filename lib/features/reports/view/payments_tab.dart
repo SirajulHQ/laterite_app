@@ -8,9 +8,11 @@ import '../model/daily_report.dart';
 import '../widgets/report_tab_widgets.dart';
 
 class PaymentsTab extends StatelessWidget {
-  const PaymentsTab({super.key, required this.report});
+  const PaymentsTab({super.key, required this.report, required this.onRefresh});
 
   final DailyReport report;
+  /// Pull-to-refresh: re-reads the current range (owned by ReportsPage).
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +31,7 @@ class PaymentsTab extends StatelessWidget {
     ];
 
     return RefreshIndicator(
-      onRefresh: () async {},
+      onRefresh: onRefresh,
       child: ListView(
         padding: d.insets(left: 16, top: 14, right: 16, bottom: 16),
         children: [
