@@ -641,12 +641,22 @@ class SupabaseDataSource implements QuarryDataSource {
   Future<List<Map<String, dynamic>>> readAuditLog({
     required int limit,
     required int offset,
-    String? tableName,
+    List<String>? tableNames,
     String? actorId,
+    String? action,
+    DateTime? from,
+    DateTime? to,
   }) async {
     var query = _client.from('audit_log').select();
-    if (tableName != null) query = query.eq('table_name', tableName);
+    if (tableNames != null) query = query.inFilter('table_name', tableNames);
     if (actorId != null) query = query.eq('actor_id', actorId);
+    if (action != null) query = query.eq('action', action);
+    if (from != null) {
+      query = query.gte('created_at', from.toUtc().toIso8601String());
+    }
+    if (to != null) {
+      query = query.lt('created_at', to.toUtc().toIso8601String());
+    }
     final rows = await query
         .order('created_at', ascending: false)
         .range(offset, offset + limit - 1);

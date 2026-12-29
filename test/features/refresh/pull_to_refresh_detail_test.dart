@@ -207,6 +207,8 @@ void main() {
       await tester.pump(); // the sheet route starts its slide-in
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.text('Customers'));
+      await tester.pump();
+      await tester.tap(find.text('Apply Filters'));
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
       expect(ds.auditCalls, 2, reason: 'the filter change really requested');

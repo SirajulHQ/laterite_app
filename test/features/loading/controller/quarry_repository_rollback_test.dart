@@ -785,13 +785,19 @@ class FailingReadDataSource implements QuarryDataSource {
   Future<List<Map<String, dynamic>>> readAuditLog({
     required int limit,
     required int offset,
-    String? tableName,
+    List<String>? tableNames,
     String? actorId,
+    String? action,
+    DateTime? from,
+    DateTime? to,
   }) => _inner.readAuditLog(
     limit: limit,
     offset: offset,
-    tableName: tableName,
+    tableNames: tableNames,
     actorId: actorId,
+    action: action,
+    from: from,
+    to: to,
   );
   @override
   Future<void> softDelete(QuarryCollection collection, String id) =>

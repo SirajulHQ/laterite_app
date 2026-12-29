@@ -123,11 +123,18 @@ abstract class QuarryDataSource {
 
   Future<void> restore(String entity, String id);
 
+  /// One page of the audit trail, newest first. [tableNames] limits it to
+  /// those tables, [action] to one `audit_action` value, and [from] (inclusive)
+  /// / [to] (exclusive) to a window of UTC instants. All filters run on the
+  /// server, so paging stays exact.
   Future<List<Map<String, dynamic>>> readAuditLog({
     required int limit,
     required int offset,
-    String? tableName,
+    List<String>? tableNames,
     String? actorId,
+    String? action,
+    DateTime? from,
+    DateTime? to,
   });
 
   Future<void> softDelete(QuarryCollection collection, String id);

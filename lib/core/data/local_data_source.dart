@@ -1295,8 +1295,11 @@ class LocalDataSource implements QuarryDataSource {
   Future<List<Map<String, dynamic>>> readAuditLog({
     required int limit,
     required int offset,
-    String? tableName,
+    List<String>? tableNames,
     String? actorId,
+    String? action,
+    DateTime? from,
+    DateTime? to,
   }) async => const [];
 
   @override

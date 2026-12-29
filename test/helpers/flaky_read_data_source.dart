@@ -445,16 +445,28 @@ class FlakyReadDataSource extends LocalDataSource {
   Future<List<Map<String, dynamic>>> readAuditLog({
     required int limit,
     required int offset,
-    String? tableName,
+    List<String>? tableNames,
     String? actorId,
+    String? action,
+    DateTime? from,
+    DateTime? to,
   }) async {
     final call = ++auditCalls;
     if (failAdminReads) throw StateError(adminError);
+    bool inWindow(Map<String, dynamic> r) {
+      final at = DateTime.tryParse(r['created_at'] as String? ?? '');
+      if (at == null) return from == null && to == null;
+      return (from == null || !at.isBefore(from)) &&
+          (to == null || at.isBefore(to));
+    }
+
     final page = auditRows
         .where(
           (r) =>
-              (tableName == null || r['table_name'] == tableName) &&
-              (actorId == null || r['actor_id'] == actorId),
+              (tableNames == null || tableNames.contains(r['table_name'])) &&
+              (actorId == null || r['actor_id'] == actorId) &&
+              (action == null || r['action'] == action) &&
+              inWindow(r),
         )
         .skip(offset)
         .take(limit)

@@ -752,15 +752,21 @@ class QuarryRepository extends ChangeNotifier {
   Future<List<AuditLogEntry>> fetchAuditLog({
     required int limit,
     required int offset,
-    String? tableName,
+    List<String>? tableNames,
     String? actorId,
+    String? action,
+    DateTime? from,
+    DateTime? to,
   }) async {
     _requireWrite();
     final rows = await _dataSource.readAuditLog(
       limit: limit,
       offset: offset,
-      tableName: tableName,
+      tableNames: tableNames,
       actorId: actorId,
+      action: action,
+      from: from,
+      to: to,
     );
     return rows.map(AuditLogEntry.fromRow).toList();
   }
