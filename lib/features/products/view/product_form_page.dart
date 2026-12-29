@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/enums/enums.dart';
-import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
@@ -125,14 +124,14 @@ class _ProductFormPageState extends State<ProductFormPage>
   }
 
   Future<void> _delete() async {
-    final ok = await confirmDialog(
+    final ok = await confirmActionDialog(
       context,
       title: 'Delete product?',
       message:
           'Delete "${widget.product!.name}"? Past loads keep their own '
-          'recorded material name and rate, so this is safe even with sales '
-          'history. Consider turning off "Active for dispatch" instead if you '
-          'may sell it again. $recentlyDeletedNote',
+          'recorded material name and rate. '
+          'You can restore it within 30 days.',
+      confirmLabel: 'Delete Product',
     );
     if (!ok || !mounted || _submitting) return;
     setState(() => _submitting = true);

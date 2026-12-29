@@ -64,9 +64,9 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
   }
 
   Future<void> _restore(DeletedEntry entry) async {
-    final ok = await confirmDialog(
+    final ok = await confirmActionDialog(
       context,
-      title: 'Restore ${entry.entityLabel.toLowerCase()}?',
+      title: 'Restore ${entry.entityLabel}?',
       message: '"${entry.label}" will reappear in its list.',
       confirmLabel: 'Restore',
       destructive: false,
@@ -99,13 +99,13 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage>
   }
 
   Future<void> _deleteForever(DeletedEntry entry) async {
-    final ok = await confirmDialog(
+    final ok = await confirmActionDialog(
       context,
-      title: 'Delete forever?',
+      title: 'Delete ${entry.entityLabel} Forever?',
       message:
           '"${entry.label}" will be permanently removed and cannot be '
           'recovered.',
-      confirmLabel: 'Delete forever',
+      confirmLabel: 'Delete Forever',
     );
     if (!ok || !mounted) return;
     // Hard-delete is not yet available through the app API.

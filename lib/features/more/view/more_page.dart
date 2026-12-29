@@ -146,11 +146,11 @@ class MorePage extends StatelessWidget {
   }
 
   Future<void> _confirmLogout(BuildContext context) async {
-    final confirmed = await confirmDialog(
+    final confirmed = await confirmActionDialog(
       context,
       title: 'Log out',
       message: 'You will need your phone number and password to sign in again.',
-      confirmLabel: 'Log out',
+      confirmLabel: 'Log Out',
       destructive: false,
     );
     if (!confirmed) return;

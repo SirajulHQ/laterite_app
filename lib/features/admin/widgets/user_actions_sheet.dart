@@ -31,14 +31,14 @@ class _UserActionsSheetState extends State<UserActionsSheet> {
     final user = widget.user;
     final makingSuperuser = user.role != AppRole.superuser;
     final newRole = makingSuperuser ? 'superuser' : 'user';
-    final confirmed = await confirmDialog(
+    final confirmed = await confirmActionDialog(
       context,
       title: 'Change role?',
       message:
           'Make "${user.name}" a ${makingSuperuser ? 'superuser' : 'read-only user'}? '
           'They will be signed out on every device and need to sign in '
           'again for the new role to take effect.',
-      confirmLabel: 'Change role',
+      confirmLabel: 'Change Role',
       destructive: false,
     );
     if (!confirmed || !mounted) return;
@@ -161,7 +161,7 @@ class _UserActionsSheetState extends State<UserActionsSheet> {
   Future<void> _toggleActive() async {
     final user = widget.user;
     final makeActive = !user.isActive;
-    final confirmed = await confirmDialog(
+    final confirmed = await confirmActionDialog(
       context,
       title: makeActive ? 'Reactivate user?' : 'Deactivate user?',
       message: makeActive

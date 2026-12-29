@@ -91,7 +91,7 @@ class _QuarryDetailPageState extends State<QuarryDetailPage>
   }
 
   Future<void> _toggleActive(bool makeActive) async {
-    final confirmed = await confirmDialog(
+    final confirmed = await confirmActionDialog(
       context,
       title: makeActive ? 'Reactivate quarry?' : 'Deactivate quarry?',
       message: makeActive

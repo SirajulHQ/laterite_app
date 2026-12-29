@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/enums/enums.dart';
-import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
@@ -562,11 +561,13 @@ class LoadDetailPage extends StatelessWidget {
   }
 
   Future<void> _delete(BuildContext context, ByIdHandle handle) async {
-    final ok = await confirmDialog(
+    final ok = await confirmActionDialog(
       context,
       title: 'Delete load?',
       message:
-          'Delete this load? $loadPaymentsCascadeNote $recentlyDeletedNote',
+          'This load and its linked payments will be moved to Recently Deleted. '
+          'You can restore within 30 days.',
+      confirmLabel: 'Delete Load',
     );
     if (!ok || !context.mounted) return;
     try {

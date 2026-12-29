@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
-import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
@@ -104,10 +103,13 @@ class ExpenseDetailPage extends StatelessWidget {
   }
 
   Future<void> _delete(BuildContext context, ByIdHandle handle) async {
-    final ok = await confirmDialog(
+    final ok = await confirmActionDialog(
       context,
       title: 'Delete expense?',
-      message: 'Delete this expense entry? $recentlyDeletedNote',
+      message:
+          'This expense will be moved to Recently Deleted. '
+          'You can restore it within 30 days.',
+      confirmLabel: 'Delete Expense',
     );
     if (!ok || !context.mounted) return;
     try {

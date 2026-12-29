@@ -144,10 +144,11 @@ class _TruckFormPageState extends State<TruckFormPage>
         stats = null;
       }
       if (!mounted) return;
-      ok = await confirmDialog(
+      ok = await confirmActionDialog(
         context,
         title: 'Delete truck?',
         message: deleteMessage(truck.number, stats),
+        confirmLabel: 'Delete Truck',
       );
     } finally {
       if (mounted) setState(() => _confirmingDelete = false);

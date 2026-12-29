@@ -4,7 +4,6 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/decimal_math.dart';
-import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
@@ -278,10 +277,13 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
   }
 
   Future<void> _delete() async {
-    final ok = await confirmDialog(
+    final ok = await confirmActionDialog(
       context,
       title: 'Delete expense?',
-      message: 'Delete this expense entry? $recentlyDeletedNote',
+      message:
+          'This expense will be moved to Recently Deleted. '
+          'You can restore it within 30 days.',
+      confirmLabel: 'Delete Expense',
     );
     if (!ok || !mounted || _submitting) return;
     setState(() => _submitting = true);

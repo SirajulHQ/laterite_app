@@ -38,6 +38,137 @@ Future<bool> confirmDialog(
   return result ?? false;
 }
 
+/// A styled action confirmation dialog matching the app's reference design.
+///
+/// Shows a coloured icon circle at the top, a bold title, a muted body, an
+/// outlined "Cancel" button and a filled coloured confirm button.
+///
+/// Use [destructive] = true (default) for delete-style dialogs (red icon,
+/// red confirm) and false for positive actions like restore (green icon,
+/// green confirm).
+Future<bool> confirmActionDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmLabel,
+  String cancelLabel = 'Cancel',
+  bool destructive = true,
+}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    barrierDismissible: true,
+    builder: (ctx) {
+      final d = ctx.dimensions;
+      final colors = ctx.colors;
+      final actionColor = destructive ? AppColors.warn : AppColors.success;
+      final iconBg = destructive
+          ? AppColors.errorContainer
+          : AppColors.successContainer;
+      final icon = destructive
+          ? Icons.delete_outline_rounded
+          : Icons.restore_rounded;
+
+      return Dialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(d.scale(20)),
+        ),
+        insetPadding: EdgeInsets.symmetric(horizontal: d.width(32)),
+        child: Padding(
+          padding: d.insets(left: 24, top: 28, right: 24, bottom: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Icon circle
+              Container(
+                width: d.scale(56),
+                height: d.scale(56),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: actionColor, size: d.scale(26)),
+              ),
+              SizedBox(height: d.height(16)),
+              // Title
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: d.font(16),
+                  fontWeight: FontWeight.w800,
+                  color: colors.textPrimary,
+                ),
+              ),
+              SizedBox(height: d.height(8)),
+              // Body
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: d.font(13.5),
+                  color: colors.textSecondary,
+                  height: 1.45,
+                ),
+              ),
+              SizedBox(height: d.height(24)),
+              // Buttons
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: d.touchHeight(48),
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(d.scale(12)),
+                          ),
+                        ),
+                        child: Text(
+                          cancelLabel,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: d.font(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: d.width(12)),
+                  Expanded(
+                    child: SizedBox(
+                      height: d.touchHeight(48),
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: actionColor,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(d.scale(12)),
+                          ),
+                        ),
+                        child: Text(
+                          confirmLabel,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: d.font(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+  return result ?? false;
+}
+
 /// A titled surface card used throughout the app.
 class SectionCard extends StatelessWidget {
   const SectionCard({

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/apptheme/apptheme.dart';
-import '../../../core/utils/delete_confirmation.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
@@ -591,14 +590,14 @@ class _PaymentListTile extends StatelessWidget {
       key: ValueKey(p.id),
       direction: DismissDirection.endToStart,
       confirmDismiss: (_) async {
-        final ok = await confirmDialog(
+        final ok = await confirmActionDialog(
           context,
           title: 'Delete payment?',
           message:
               'Delete the ${Fmt.moneyExact(p.amount)} payment from '
               '${customer?.name ?? 'this customer'}? Their '
-              'outstanding balance will increase accordingly. '
-              '$recentlyDeletedNote',
+              'outstanding balance will increase accordingly.',
+          confirmLabel: 'Delete Payment',
         );
         if (ok != true) return false;
         try {

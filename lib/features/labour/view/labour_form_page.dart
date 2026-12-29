@@ -136,10 +136,11 @@ class _LabourFormPageState extends State<LabourFormPage>
         counts = null;
       }
       if (!mounted) return;
-      confirmed = await confirmDialog(
+      confirmed = await confirmActionDialog(
         context,
         title: 'Delete worker?',
         message: deleteMessage(labour.name, counts),
+        confirmLabel: 'Delete Worker',
       );
     } finally {
       if (mounted) setState(() => _confirmingDelete = false);

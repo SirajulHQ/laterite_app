@@ -83,16 +83,15 @@ class _AdminShellPageState extends State<AdminShellPage>
   }
 
   Future<void> _confirmLogout() async {
-    final confirmed = await confirmDialog(
+    final confirmed = await confirmActionDialog(
       context,
       title: 'Log out',
       message: 'You will need your phone number and password to sign in again.',
-      confirmLabel: 'Log out',
+      confirmLabel: 'Log Out',
       destructive: false,
     );
     if (!confirmed || !mounted) return;
     await AuthScope.read(context).logout();
-    if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginPage()),
       (route) => false,
