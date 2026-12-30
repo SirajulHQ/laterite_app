@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/features/activity_log/model/audit_log_entry.dart';
-import 'package:laterite_app/features/activity_log/utils/audit_log_sentence.dart';
+import 'package:quarry_manager/features/activity_log/model/audit_log_entry.dart';
+import 'package:quarry_manager/features/activity_log/utils/audit_log_sentence.dart';
 
 AuditLogEntry _entry({
   String actorName = 'Siraj',

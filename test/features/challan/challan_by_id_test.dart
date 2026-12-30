@@ -3,15 +3,15 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/core/apptheme/apptheme.dart';
-import 'package:laterite_app/core/data/quarry_data_source.dart';
-import 'package:laterite_app/core/utils/dimensions.dart';
-import 'package:laterite_app/features/auth/controller/auth_controller.dart';
-import 'package:laterite_app/features/auth/controller/auth_scope.dart';
-import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/challan/view/challan_page.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/loading/controller/repository_scope.dart';
+import 'package:quarry_manager/core/apptheme/apptheme.dart';
+import 'package:quarry_manager/core/data/quarry_data_source.dart';
+import 'package:quarry_manager/core/utils/dimensions.dart';
+import 'package:quarry_manager/features/auth/controller/auth_controller.dart';
+import 'package:quarry_manager/features/auth/controller/auth_scope.dart';
+import 'package:quarry_manager/features/auth/model/auth_session.dart';
+import 'package:quarry_manager/features/challan/view/challan_page.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/features/loading/controller/repository_scope.dart';
 
 import '../../helpers/detail_host.dart';
 import '../../helpers/flaky_read_data_source.dart';

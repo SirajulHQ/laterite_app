@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/payments/model/payment.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/features/payments/model/payment.dart';
 
 import '../../../helpers/failing_data_source.dart';
 

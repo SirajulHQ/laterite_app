@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/features/reports/model/daily_report.dart';
-import 'package:laterite_app/features/reports/model/product_report.dart';
+import 'package:quarry_manager/features/reports/model/daily_report.dart';
+import 'package:quarry_manager/features/reports/model/product_report.dart';
 
 void main() {
   Map<String, dynamic> dayRow({

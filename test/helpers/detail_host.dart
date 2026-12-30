@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/expenses/model/expense.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/core/enums/enums.dart';
+import 'package:quarry_manager/features/auth/model/auth_session.dart';
+import 'package:quarry_manager/features/expenses/model/expense.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
 
 import 'fake_data_source.dart';
 

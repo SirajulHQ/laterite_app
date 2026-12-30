@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/features/products/model/product.dart';
-import 'package:laterite_app/features/products/model/product_filters.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/features/products/model/product.dart';
+import 'package:quarry_manager/features/products/model/product_filters.dart';
 
 Product p(String id, String name, {bool active = true}) => Product(
   id: id,

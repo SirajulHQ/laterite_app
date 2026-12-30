@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/core/utils/csv_writer.dart';
-import 'package:laterite_app/features/expenses/model/expense.dart';
-import 'package:laterite_app/features/loading/model/load_entry.dart';
-import 'package:laterite_app/features/payments/model/payment.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/core/utils/csv_writer.dart';
+import 'package:quarry_manager/features/expenses/model/expense.dart';
+import 'package:quarry_manager/features/loading/model/load_entry.dart';
+import 'package:quarry_manager/features/payments/model/payment.dart';
 
 /// Sample rows exercising CSV edge cases (quotes, commas, newlines, nulls).
 

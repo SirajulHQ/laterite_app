@@ -3,17 +3,17 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:laterite_app/core/data/local_data_source.dart';
-import 'package:laterite_app/core/data/local_store.dart';
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/core/utils/quarry_time.dart';
-import 'package:laterite_app/features/auth/model/permissions.dart';
-import 'package:laterite_app/features/expenses/model/expense.dart';
-import 'package:laterite_app/features/labour/model/attendance_status.dart';
-import 'package:laterite_app/features/labour/model/labour.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/loading/model/load_entry.dart';
-import 'package:laterite_app/features/payments/model/payment.dart';
+import 'package:quarry_manager/core/data/local_data_source.dart';
+import 'package:quarry_manager/core/data/local_store.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/core/utils/quarry_time.dart';
+import 'package:quarry_manager/features/auth/model/permissions.dart';
+import 'package:quarry_manager/features/expenses/model/expense.dart';
+import 'package:quarry_manager/features/labour/model/attendance_status.dart';
+import 'package:quarry_manager/features/labour/model/labour.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/features/loading/model/load_entry.dart';
+import 'package:quarry_manager/features/payments/model/payment.dart';
 
 import '../../../helpers/failing_data_source.dart';
 

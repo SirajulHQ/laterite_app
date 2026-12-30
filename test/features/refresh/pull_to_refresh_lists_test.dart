@@ -1,21 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/core/utils/formatters.dart';
-import 'package:laterite_app/core/utils/quarry_time.dart';
-import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/customers/model/customer.dart';
-import 'package:laterite_app/features/customers/view/customers_page.dart';
-import 'package:laterite_app/features/dashboard/view/dashboard_page.dart';
-import 'package:laterite_app/features/labour/model/labour.dart';
-import 'package:laterite_app/features/labour/view/labour_page.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/products/model/product.dart';
-import 'package:laterite_app/features/products/view/products_page.dart';
-import 'package:laterite_app/features/reports/view/reports_page.dart';
-import 'package:laterite_app/features/trucks/model/truck.dart';
-import 'package:laterite_app/features/trucks/view/trucks_page.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/core/utils/formatters.dart';
+import 'package:quarry_manager/core/utils/quarry_time.dart';
+import 'package:quarry_manager/features/auth/model/auth_session.dart';
+import 'package:quarry_manager/features/customers/model/customer.dart';
+import 'package:quarry_manager/features/customers/view/customers_page.dart';
+import 'package:quarry_manager/features/dashboard/view/dashboard_page.dart';
+import 'package:quarry_manager/features/labour/model/labour.dart';
+import 'package:quarry_manager/features/labour/view/labour_page.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/features/products/model/product.dart';
+import 'package:quarry_manager/features/products/view/products_page.dart';
+import 'package:quarry_manager/features/reports/view/reports_page.dart';
+import 'package:quarry_manager/features/trucks/model/truck.dart';
+import 'package:quarry_manager/features/trucks/view/trucks_page.dart';
 
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';

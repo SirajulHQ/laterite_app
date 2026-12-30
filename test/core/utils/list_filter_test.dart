@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/utils/list_filter.dart';
+import 'package:quarry_manager/core/utils/list_filter.dart';
 
 void main() {
   group('matchesQuery', () {

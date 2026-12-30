@@ -2,15 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:laterite_app/core/data/local_data_source.dart';
-import 'package:laterite_app/core/data/local_store.dart';
-import 'package:laterite_app/core/data/supabase_mapper.dart';
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/core/utils/quarry_time.dart';
-import 'package:laterite_app/features/labour/model/labour.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/loading/model/load_entry.dart';
-import 'package:laterite_app/features/sales/view/load_form_page.dart';
+import 'package:quarry_manager/core/data/local_data_source.dart';
+import 'package:quarry_manager/core/data/local_store.dart';
+import 'package:quarry_manager/core/data/supabase_mapper.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/core/utils/quarry_time.dart';
+import 'package:quarry_manager/features/labour/model/labour.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/features/loading/model/load_entry.dart';
+import 'package:quarry_manager/features/sales/view/load_form_page.dart';
 
 import '../../helpers/detail_host.dart';
 import '../../helpers/load_seed.dart';

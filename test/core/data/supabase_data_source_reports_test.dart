@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:laterite_app/core/data/supabase_data_source.dart';
-import 'package:laterite_app/features/reports/model/report_range.dart';
+import 'package:quarry_manager/core/data/supabase_data_source.dart';
+import 'package:quarry_manager/features/reports/model/report_range.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Checks that [SupabaseDataSource] calls the 0033 RPCs with the exact names,

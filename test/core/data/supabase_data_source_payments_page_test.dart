@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/core/data/supabase_mapper.dart';
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/features/payments/model/payment.dart';
+import 'package:quarry_manager/core/data/supabase_mapper.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/features/payments/model/payment.dart';
 
 /// Row-mapping tests for [SupabaseRowMapper.paymentFromRow].
 void main() {

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/apptheme/apptheme.dart';
-import 'package:laterite_app/core/utils/dimensions.dart';
-import 'package:laterite_app/core/widgets/app_widgets.dart';
-import 'package:laterite_app/core/widgets/list_filter_bar.dart';
+import 'package:quarry_manager/core/apptheme/apptheme.dart';
+import 'package:quarry_manager/core/utils/dimensions.dart';
+import 'package:quarry_manager/core/widgets/app_widgets.dart';
+import 'package:quarry_manager/core/widgets/list_filter_bar.dart';
 
 /// The shared search field, chip row, filter bar and no-matches state used by
 /// the four master lists. Nothing here needs a repository.

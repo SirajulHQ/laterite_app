@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:laterite_app/core/apptheme/apptheme.dart';
-import 'package:laterite_app/core/data/local_data_source.dart';
-import 'package:laterite_app/core/utils/dimensions.dart';
-import 'package:laterite_app/core/data/local_store.dart';
-import 'package:laterite_app/features/auth/controller/auth_controller.dart';
-import 'package:laterite_app/features/auth/controller/auth_scope.dart';
-import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/loading/controller/repository_scope.dart';
+import 'package:quarry_manager/core/apptheme/apptheme.dart';
+import 'package:quarry_manager/core/data/local_data_source.dart';
+import 'package:quarry_manager/core/utils/dimensions.dart';
+import 'package:quarry_manager/core/data/local_store.dart';
+import 'package:quarry_manager/features/auth/controller/auth_controller.dart';
+import 'package:quarry_manager/features/auth/controller/auth_scope.dart';
+import 'package:quarry_manager/features/auth/model/auth_session.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/features/loading/controller/repository_scope.dart';
 
 /// Builds a [QuarryRepository] backed by [LocalDataSource] with in-memory prefs.
 Future<QuarryRepository> buildTestRepository({

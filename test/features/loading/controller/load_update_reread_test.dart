@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:laterite_app/core/data/local_data_source.dart';
-import 'package:laterite_app/core/data/local_store.dart';
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/features/auth/model/permissions.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/loading/model/load_entry.dart';
+import 'package:quarry_manager/core/data/local_data_source.dart';
+import 'package:quarry_manager/core/data/local_store.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/features/auth/model/permissions.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/features/loading/model/load_entry.dart';
 
 import '../../../helpers/load_seed.dart';
 

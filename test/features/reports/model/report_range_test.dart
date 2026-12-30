@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/features/reports/model/report_range.dart';
+import 'package:quarry_manager/features/reports/model/report_range.dart';
 
 void main() {
   // A fixed IST calendar date, held the way ReportRange holds its dates.

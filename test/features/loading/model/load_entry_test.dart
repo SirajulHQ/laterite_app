@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/features/loading/model/load_entry.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/features/loading/model/load_entry.dart';
 
 void main() {
   test('toJson round-trips ordered labour assignments and dispatcher name', () {

@@ -6,11 +6,11 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'package:laterite_app/core/data/local_data_source.dart';
-import 'package:laterite_app/core/data/local_store.dart';
-import 'package:laterite_app/core/data/supabase_data_source.dart';
-import 'package:laterite_app/core/utils/startup_probe.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/core/data/local_data_source.dart';
+import 'package:quarry_manager/core/data/local_store.dart';
+import 'package:quarry_manager/core/data/supabase_data_source.dart';
+import 'package:quarry_manager/core/utils/startup_probe.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
 
 /// The guard against the eager load coming back (Step 7.8).
 ///

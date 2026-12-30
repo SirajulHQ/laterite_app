@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/features/auth/controller/auth_controller.dart';
-import 'package:laterite_app/features/auth/controller/auth_scope.dart';
-import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/auth/model/permissions.dart';
+import 'package:quarry_manager/features/auth/controller/auth_controller.dart';
+import 'package:quarry_manager/features/auth/controller/auth_scope.dart';
+import 'package:quarry_manager/features/auth/model/auth_session.dart';
+import 'package:quarry_manager/features/auth/model/permissions.dart';
 
 AuthSession _session(AppRole role) => AuthSession(
   userId: 'u1',

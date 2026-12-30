@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/core/data/local_data_source.dart';
-import 'package:laterite_app/core/data/local_store.dart';
-import 'package:laterite_app/core/data/quarry_data_source.dart';
-import 'package:laterite_app/features/reports/model/report_range.dart';
-import 'package:laterite_app/features/trucks/model/truck_period_stats.dart';
-import 'package:laterite_app/features/trucks/model/truck_stats.dart';
+import 'package:quarry_manager/core/data/local_data_source.dart';
+import 'package:quarry_manager/core/data/local_store.dart';
+import 'package:quarry_manager/core/data/quarry_data_source.dart';
+import 'package:quarry_manager/features/reports/model/report_range.dart';
+import 'package:quarry_manager/features/trucks/model/truck_period_stats.dart';
+import 'package:quarry_manager/features/trucks/model/truck_stats.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Contract tests for [LocalDataSource] reads matching Supabase semantics.

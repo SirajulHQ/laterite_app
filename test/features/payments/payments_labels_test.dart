@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/features/payments/model/payments_filters.dart';
+import 'package:quarry_manager/features/payments/model/payments_filters.dart';
 
 void main() {
   final now = DateTime(2026, 12, 16, 15);

@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/core/data/local_data_source.dart';
-import 'package:laterite_app/core/data/local_store.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/reports/model/daily_report.dart';
-import 'package:laterite_app/features/reports/model/product_report.dart';
-import 'package:laterite_app/features/reports/model/report_range.dart';
+import 'package:quarry_manager/core/data/local_data_source.dart';
+import 'package:quarry_manager/core/data/local_store.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/features/reports/model/daily_report.dart';
+import 'package:quarry_manager/features/reports/model/product_report.dart';
+import 'package:quarry_manager/features/reports/model/report_range.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Counts the report calls the repository makes, and can hold them in flight

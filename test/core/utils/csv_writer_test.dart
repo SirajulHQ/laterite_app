@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/utils/csv_writer.dart';
+import 'package:quarry_manager/core/utils/csv_writer.dart';
 
 void main() {
   test('writes a header row and one row per entry', () {

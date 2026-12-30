@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/utils/formatters.dart';
+import 'package:quarry_manager/core/utils/formatters.dart';
 
 void main() {
   group('Fmt.moneyExact', () {

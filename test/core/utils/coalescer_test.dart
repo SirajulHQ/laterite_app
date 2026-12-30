@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/utils/coalescer.dart';
+import 'package:quarry_manager/core/utils/coalescer.dart';
 
 void main() {
   const window = Duration(seconds: 1);

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/utils/quarry_time.dart';
-import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/labour/model/labour.dart';
-import 'package:laterite_app/features/labour/view/labour_page.dart';
+import 'package:quarry_manager/core/utils/quarry_time.dart';
+import 'package:quarry_manager/features/auth/model/auth_session.dart';
+import 'package:quarry_manager/features/labour/model/labour.dart';
+import 'package:quarry_manager/features/labour/view/labour_page.dart';
 
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';

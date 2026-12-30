@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/core/utils/startup_probe.dart';
+import 'package:quarry_manager/core/utils/startup_probe.dart';
 
 void main() {
   late List<String> lines;

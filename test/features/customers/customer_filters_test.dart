@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/features/customers/model/customer.dart';
-import 'package:laterite_app/features/customers/model/customer_filters.dart';
+import 'package:quarry_manager/features/customers/model/customer.dart';
+import 'package:quarry_manager/features/customers/model/customer_filters.dart';
 
 Customer c(
   String id,

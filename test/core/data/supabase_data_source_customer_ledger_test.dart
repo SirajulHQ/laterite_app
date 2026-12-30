@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/core/data/quarry_data_source.dart';
-import 'package:laterite_app/core/data/supabase_mapper.dart';
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/features/customers/model/ledger_entry.dart';
+import 'package:quarry_manager/core/data/quarry_data_source.dart';
+import 'package:quarry_manager/core/data/supabase_mapper.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/features/customers/model/ledger_entry.dart';
 
 /// Row-mapping tests for [SupabaseRowMapper.ledgerEntryFromRow].
 void main() {

@@ -3,16 +3,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/core/utils/formatters.dart';
-import 'package:laterite_app/core/utils/quarry_time.dart';
-import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/products/model/product.dart';
-import 'package:laterite_app/features/sales/model/loads_filters.dart';
-import 'package:laterite_app/features/sales/view/sales_history_page.dart';
-import 'package:laterite_app/features/sales/widgets/load_list_tile.dart';
-import 'package:laterite_app/features/sales/widgets/sales_filter_sheet.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/core/utils/formatters.dart';
+import 'package:quarry_manager/core/utils/quarry_time.dart';
+import 'package:quarry_manager/features/auth/model/auth_session.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/features/products/model/product.dart';
+import 'package:quarry_manager/features/sales/model/loads_filters.dart';
+import 'package:quarry_manager/features/sales/view/sales_history_page.dart';
+import 'package:quarry_manager/features/sales/widgets/load_list_tile.dart';
+import 'package:quarry_manager/features/sales/widgets/sales_filter_sheet.dart';
 
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/load_seed.dart';

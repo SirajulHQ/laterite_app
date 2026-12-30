@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/apptheme/apptheme.dart';
-import 'package:laterite_app/core/utils/dimensions.dart';
-import 'package:laterite_app/features/admin/view/admin_shell_page.dart';
-import 'package:laterite_app/features/admin/view/quarry_form_page.dart';
-import 'package:laterite_app/features/auth/controller/auth_controller.dart';
-import 'package:laterite_app/features/auth/controller/auth_scope.dart';
-import 'package:laterite_app/features/auth/model/auth_session.dart';
+import 'package:quarry_manager/core/apptheme/apptheme.dart';
+import 'package:quarry_manager/core/utils/dimensions.dart';
+import 'package:quarry_manager/features/admin/view/admin_shell_page.dart';
+import 'package:quarry_manager/features/admin/view/quarry_form_page.dart';
+import 'package:quarry_manager/features/auth/controller/auth_controller.dart';
+import 'package:quarry_manager/features/auth/controller/auth_scope.dart';
+import 'package:quarry_manager/features/auth/model/auth_session.dart';
 
 /// Wraps [child] with [AuthScope] for [role] (admin screens have no quarry repository).
 Widget _wrapWithAuth({required AppRole role, required Widget child}) {

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/features/auth/model/auth_session.dart';
+import 'package:quarry_manager/features/auth/model/auth_session.dart';
 
 void main() {
   group('AuthSession.fromProfile', () {

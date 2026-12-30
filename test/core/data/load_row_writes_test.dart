@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:laterite_app/core/data/supabase_data_source.dart';
-import 'package:laterite_app/features/loading/model/load_entry.dart';
+import 'package:quarry_manager/core/data/supabase_data_source.dart';
+import 'package:quarry_manager/features/loading/model/load_entry.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Request shapes and answers for the per-row load write (Step 7.7b), with a

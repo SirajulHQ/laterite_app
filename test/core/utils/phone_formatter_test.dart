@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/utils/formatters.dart';
+import 'package:quarry_manager/core/utils/formatters.dart';
 
 TextEditingValue _apply(String old, String next, {int? cursor}) {
   final oldValue = TextEditingValue(

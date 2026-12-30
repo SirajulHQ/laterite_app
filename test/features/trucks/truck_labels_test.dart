@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/data/supabase_mapper.dart';
-import 'package:laterite_app/core/utils/formatters.dart';
-import 'package:laterite_app/features/trucks/model/truck.dart';
-import 'package:laterite_app/features/trucks/model/truck_labels.dart';
-import 'package:laterite_app/features/trucks/model/truck_period_stats.dart';
+import 'package:quarry_manager/core/data/supabase_mapper.dart';
+import 'package:quarry_manager/core/utils/formatters.dart';
+import 'package:quarry_manager/features/trucks/model/truck.dart';
+import 'package:quarry_manager/features/trucks/model/truck_labels.dart';
+import 'package:quarry_manager/features/trucks/model/truck_period_stats.dart';
 
 /// The text on the Trucks screens, the tons / "mixed units" rule, the ₹
 /// format, the status model and the period stats row.

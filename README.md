@@ -1,4 +1,4 @@
-# laterite_app
+# Quarry Manager
 
 A new Flutter project.
 

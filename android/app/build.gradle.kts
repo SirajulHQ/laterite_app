@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.laterite_app"
+    namespace = "com.hnh.quarrymanager"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -21,7 +21,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.laterite_app"
+        applicationId = "com.hnh.quarrymanager"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // flutter_secure_storage 10+ requires API 23 (Android 6.0) for its

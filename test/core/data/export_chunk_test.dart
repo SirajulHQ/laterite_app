@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/core/data/quarry_data_source.dart';
+import 'package:quarry_manager/core/data/quarry_data_source.dart';
 
 /// Keyset paging for the CSV export: [keysetChunk] is what the local data
 /// source and the test doubles page with, and its contract is the one the

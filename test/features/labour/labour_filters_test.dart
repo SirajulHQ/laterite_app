@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/features/labour/model/labour.dart';
-import 'package:laterite_app/features/labour/model/labour_filters.dart';
+import 'package:quarry_manager/features/labour/model/labour.dart';
+import 'package:quarry_manager/features/labour/model/labour_filters.dart';
 
 void main() {
   Labour worker(String id, String name, {String role = 'Helper'}) =>

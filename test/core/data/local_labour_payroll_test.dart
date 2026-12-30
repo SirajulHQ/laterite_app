@@ -1,11 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/core/data/local_data_source.dart';
-import 'package:laterite_app/core/data/local_store.dart';
-import 'package:laterite_app/core/data/quarry_data_source.dart';
-import 'package:laterite_app/core/utils/quarry_time.dart';
-import 'package:laterite_app/features/labour/model/labour.dart';
+import 'package:quarry_manager/core/data/local_data_source.dart';
+import 'package:quarry_manager/core/data/local_store.dart';
+import 'package:quarry_manager/core/data/quarry_data_source.dart';
+import 'package:quarry_manager/core/utils/quarry_time.dart';
+import 'package:quarry_manager/features/labour/model/labour.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 String day(DateTime value) =>

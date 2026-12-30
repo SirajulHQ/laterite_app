@@ -3,13 +3,13 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/data/quarry_data_source.dart';
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/features/expenses/model/expense.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/more/utils/csv_exporter.dart';
-import 'package:laterite_app/features/more/utils/export_tables.dart';
-import 'package:laterite_app/features/payments/model/payment.dart';
+import 'package:quarry_manager/core/data/quarry_data_source.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/features/expenses/model/expense.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/features/more/utils/csv_exporter.dart';
+import 'package:quarry_manager/features/more/utils/export_tables.dart';
+import 'package:quarry_manager/features/payments/model/payment.dart';
 
 import '../../helpers/detail_host.dart';
 import '../../helpers/export_fixture.dart';

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/features/sales/model/loads_filters.dart';
+import 'package:quarry_manager/features/sales/model/loads_filters.dart';
 
 /// Pure date logic behind the Sales History filter sheet.
 void main() {

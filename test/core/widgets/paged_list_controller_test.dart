@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/core/widgets/paged_list_controller.dart';
+import 'package:quarry_manager/core/widgets/paged_list_controller.dart';
 
 void main() {
   group('PagedListController', () {

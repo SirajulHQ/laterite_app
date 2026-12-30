@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/apptheme/apptheme.dart';
-import 'package:laterite_app/core/widgets/app_form_widgets.dart';
-import 'package:laterite_app/core/widgets/app_segmented_control.dart';
+import 'package:quarry_manager/core/apptheme/apptheme.dart';
+import 'package:quarry_manager/core/widgets/app_form_widgets.dart';
+import 'package:quarry_manager/core/widgets/app_segmented_control.dart';
 
 void main() {
   Widget host(Widget child) => MaterialApp(

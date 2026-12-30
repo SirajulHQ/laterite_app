@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/utils/decimal_math.dart';
-import 'package:laterite_app/features/expenses/model/expense.dart';
+import 'package:quarry_manager/core/utils/decimal_math.dart';
+import 'package:quarry_manager/features/expenses/model/expense.dart';
 
 void main() {
   group('DecimalMath.roundHalfUp', () {

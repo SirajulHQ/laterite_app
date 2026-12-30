@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/utils/formatters.dart';
-import 'package:laterite_app/core/utils/quarry_time.dart';
-import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/labour/model/attendance_status.dart';
-import 'package:laterite_app/features/labour/model/labour.dart';
-import 'package:laterite_app/features/labour/model/wage_type.dart';
-import 'package:laterite_app/features/labour/view/labour_detail_page.dart';
-import 'package:laterite_app/features/labour/view/labour_form_page.dart';
-import 'package:laterite_app/features/labour/view/labour_page.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/core/utils/formatters.dart';
+import 'package:quarry_manager/core/utils/quarry_time.dart';
+import 'package:quarry_manager/features/auth/model/auth_session.dart';
+import 'package:quarry_manager/features/labour/model/attendance_status.dart';
+import 'package:quarry_manager/features/labour/model/labour.dart';
+import 'package:quarry_manager/features/labour/model/wage_type.dart';
+import 'package:quarry_manager/features/labour/view/labour_detail_page.dart';
+import 'package:quarry_manager/features/labour/view/labour_form_page.dart';
+import 'package:quarry_manager/features/labour/view/labour_page.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
 
 import '../../helpers/failing_data_source.dart';
 import '../../helpers/fake_data_source.dart';

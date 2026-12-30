@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/features/admin/utils/admin_validators.dart';
+import 'package:quarry_manager/features/admin/utils/admin_validators.dart';
 
 void main() {
   group('validateRequiredAdminPhone', () {

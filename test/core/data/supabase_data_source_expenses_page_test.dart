@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/core/data/supabase_mapper.dart';
-import 'package:laterite_app/features/expenses/model/expense.dart';
+import 'package:quarry_manager/core/data/supabase_mapper.dart';
+import 'package:quarry_manager/features/expenses/model/expense.dart';
 
 /// Row-mapping tests for [SupabaseRowMapper.expenseFromRow].
 void main() {

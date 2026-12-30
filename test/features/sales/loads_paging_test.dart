@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/core/enums/enums.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
 
 import '../../helpers/failing_data_source.dart';
 

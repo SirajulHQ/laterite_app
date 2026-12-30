@@ -42,7 +42,7 @@ Future<void> main() async {
   await ThemeController.instance.load();
 
   runApp(
-    LateriteApp(
+    QuarryManagerApp(
       authController: authController,
       dataSourceBuilder: (session) {
         if (SupabaseConfig.useLocalDataSource) return sharedLocalDataSource!;
@@ -52,8 +52,8 @@ Future<void> main() async {
   );
 }
 
-class LateriteApp extends StatelessWidget {
-  const LateriteApp({
+class QuarryManagerApp extends StatelessWidget {
+  const QuarryManagerApp({
     super.key,
     required this.authController,
     required this.dataSourceBuilder,

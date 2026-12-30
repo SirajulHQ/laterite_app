@@ -3,13 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/data/quarry_data_source.dart';
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/core/utils/formatters.dart';
-import 'package:laterite_app/core/widgets/app_widgets.dart';
-import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/sales/view/load_detail_page.dart';
+import 'package:quarry_manager/core/data/quarry_data_source.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/core/utils/formatters.dart';
+import 'package:quarry_manager/core/widgets/app_widgets.dart';
+import 'package:quarry_manager/features/auth/model/auth_session.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/features/sales/view/load_detail_page.dart';
 
 import '../../helpers/detail_host.dart';
 import '../../helpers/flaky_read_data_source.dart';

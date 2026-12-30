@@ -3,15 +3,15 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:laterite_app/core/data/quarry_data_source.dart';
-import 'package:laterite_app/core/data/supabase_data_source.dart';
-import 'package:laterite_app/core/data/supabase_mapper.dart';
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/features/expenses/model/expense.dart';
-import 'package:laterite_app/features/loading/model/load_entry.dart';
-import 'package:laterite_app/features/payments/model/payment.dart';
-import 'package:laterite_app/features/reports/model/report_range.dart';
-import 'package:laterite_app/features/trucks/model/truck_stats.dart';
+import 'package:quarry_manager/core/data/quarry_data_source.dart';
+import 'package:quarry_manager/core/data/supabase_data_source.dart';
+import 'package:quarry_manager/core/data/supabase_mapper.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/features/expenses/model/expense.dart';
+import 'package:quarry_manager/features/loading/model/load_entry.dart';
+import 'package:quarry_manager/features/payments/model/payment.dart';
+import 'package:quarry_manager/features/reports/model/report_range.dart';
+import 'package:quarry_manager/features/trucks/model/truck_stats.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Tests for [SupabaseDataSource] query serialization and response parsing using a mocked HTTP client.

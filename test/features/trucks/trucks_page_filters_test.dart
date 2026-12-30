@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/widgets/app_search_field.dart';
-import 'package:laterite_app/core/widgets/app_widgets.dart';
-import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/trucks/model/truck.dart';
-import 'package:laterite_app/features/trucks/view/truck_detail_page.dart';
-import 'package:laterite_app/features/trucks/view/truck_form_page.dart';
-import 'package:laterite_app/features/trucks/view/trucks_page.dart';
+import 'package:quarry_manager/core/widgets/app_search_field.dart';
+import 'package:quarry_manager/core/widgets/app_widgets.dart';
+import 'package:quarry_manager/features/auth/model/auth_session.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/features/trucks/model/truck.dart';
+import 'package:quarry_manager/features/trucks/view/truck_detail_page.dart';
+import 'package:quarry_manager/features/trucks/view/truck_form_page.dart';
+import 'package:quarry_manager/features/trucks/view/trucks_page.dart';
 
 import '../../helpers/fake_data_source.dart';
 import '../../helpers/flaky_read_data_source.dart';

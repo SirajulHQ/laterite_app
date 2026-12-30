@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/features/admin/utils/admin_validators.dart';
-import 'package:laterite_app/features/auth/utils/password_validator.dart';
+import 'package:quarry_manager/features/admin/utils/admin_validators.dart';
+import 'package:quarry_manager/features/auth/utils/password_validator.dart';
 
 void main() {
   // ── validateNewPassword (shared strength rule) ───────────────────────────

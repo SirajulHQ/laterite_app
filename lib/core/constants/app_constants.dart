@@ -3,7 +3,7 @@ class AppInfo {
   const AppInfo._();
 
   static const String appName = 'Quarry Manager';
-  static const String businessName = 'Laterite Quarry & Stones';
+  static const String businessName = 'Quarry Manager';
   static const String businessTagline = 'Quarry Load & Sales Management';
   static const String businessPhone = '+91 9605455758';
   static const String businessAddress = 'Vettichira, Malappuram, Kerala';

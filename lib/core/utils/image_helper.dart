@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:laterite_app/core/apptheme/apptheme.dart';
+import 'package:quarry_manager/core/apptheme/apptheme.dart';
 
 class ImageHelper {
   static final ImagePicker _picker = ImagePicker();

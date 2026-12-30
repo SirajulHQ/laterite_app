@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/data/supabase_mapper.dart';
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/features/products/model/product.dart';
-import 'package:laterite_app/features/products/model/product_labels.dart';
-import 'package:laterite_app/features/reports/model/product_report.dart';
+import 'package:quarry_manager/core/data/supabase_mapper.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/features/products/model/product.dart';
+import 'package:quarry_manager/features/products/model/product_labels.dart';
+import 'package:quarry_manager/features/reports/model/product_report.dart';
 
 /// The product category (0044), the rate and quantity words, and the text the
 /// Products list shows.

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:laterite_app/core/apptheme/apptheme.dart';
-import 'package:laterite_app/core/utils/dimensions.dart';
-import 'package:laterite_app/features/admin/widgets/credentials_dialog.dart';
+import 'package:quarry_manager/core/apptheme/apptheme.dart';
+import 'package:quarry_manager/core/utils/dimensions.dart';
+import 'package:quarry_manager/features/admin/widgets/credentials_dialog.dart';
 
 void main() {
   Future<void> pumpHost(WidgetTester tester) async {

@@ -1,4 +1,4 @@
-package com.example.laterite_app
+package com.hnh.quarrymanager
 
 import io.flutter.embedding.android.FlutterActivity
 

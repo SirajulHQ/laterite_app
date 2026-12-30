@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:laterite_app/core/data/supabase_mapper.dart';
-import 'package:laterite_app/features/labour/model/labour.dart';
-import 'package:laterite_app/features/labour/model/labour_filters.dart';
-import 'package:laterite_app/features/labour/model/payroll_summary.dart';
-import 'package:laterite_app/features/labour/model/wage_type.dart';
+import 'package:quarry_manager/core/data/supabase_mapper.dart';
+import 'package:quarry_manager/features/labour/model/labour.dart';
+import 'package:quarry_manager/features/labour/model/labour_filters.dart';
+import 'package:quarry_manager/features/labour/model/payroll_summary.dart';
+import 'package:quarry_manager/features/labour/model/wage_type.dart';
 
 void main() {
   test('wage type uses the exact per_load wire value', () {

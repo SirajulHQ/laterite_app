@@ -4,19 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:laterite_app/core/data/local_data_source.dart';
-import 'package:laterite_app/core/data/local_store.dart';
-import 'package:laterite_app/core/enums/enums.dart';
-import 'package:laterite_app/core/utils/formatters.dart';
-import 'package:laterite_app/features/auth/model/auth_session.dart';
-import 'package:laterite_app/features/loading/controller/quarry_repository.dart';
-import 'package:laterite_app/features/products/model/product.dart';
-import 'package:laterite_app/features/reports/model/daily_report.dart';
-import 'package:laterite_app/features/reports/model/product_report.dart';
-import 'package:laterite_app/features/reports/model/report_range.dart';
-import 'package:laterite_app/features/reports/view/profit_loss_tab.dart';
-import 'package:laterite_app/features/reports/view/reports_page.dart';
-import 'package:laterite_app/features/reports/view/sales_tab.dart';
+import 'package:quarry_manager/core/data/local_data_source.dart';
+import 'package:quarry_manager/core/data/local_store.dart';
+import 'package:quarry_manager/core/enums/enums.dart';
+import 'package:quarry_manager/core/utils/formatters.dart';
+import 'package:quarry_manager/features/auth/model/auth_session.dart';
+import 'package:quarry_manager/features/loading/controller/quarry_repository.dart';
+import 'package:quarry_manager/features/products/model/product.dart';
+import 'package:quarry_manager/features/reports/model/daily_report.dart';
+import 'package:quarry_manager/features/reports/model/product_report.dart';
+import 'package:quarry_manager/features/reports/model/report_range.dart';
+import 'package:quarry_manager/features/reports/view/profit_loss_tab.dart';
+import 'package:quarry_manager/features/reports/view/reports_page.dart';
+import 'package:quarry_manager/features/reports/view/sales_tab.dart';
 
 import '../../../helpers/fake_data_source.dart';
 
