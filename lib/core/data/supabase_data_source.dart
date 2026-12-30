@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 
+import '../../features/expenses/model/bill_image_paths.dart';
 import '../../features/reports/model/daily_report.dart';
 import '../../features/reports/model/product_report.dart';
 import '../../features/reports/model/report_range.dart';
@@ -1181,6 +1185,60 @@ class SupabaseDataSource implements QuarryDataSource {
     return SupabaseRowMapper.expenseFromRow(
       Map<String, dynamic>.from(updated.first),
     );
+  }
+
+  // ── Expense bill photos (bucket bill-images, migration 0056) ────────────
+
+  static const String _billBucket = 'bill-images';
+
+  /// How long a signed photo URL stays valid.
+  static const int _billUrlSeconds = 3600;
+
+  @override
+  Future<String?> uploadBillImage({
+    required String expenseId,
+    required String devicePath,
+  }) async {
+    final file = File(
+      devicePath.startsWith('file:')
+          ? Uri.parse(devicePath).toFilePath()
+          : devicePath,
+    );
+    if (!await file.exists()) return null;
+    final bytes = await file.readAsBytes();
+    final ext = BillImagePaths.extensionOf(devicePath);
+    // A fresh name per upload: nothing is ever overwritten in place, and the
+    // storage policies need no UPDATE rule.
+    final path = '$_quarryId/$expenseId/${const Uuid().v4()}.$ext';
+    try {
+      await _client.storage
+          .from(_billBucket)
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(
+              contentType: BillImagePaths.contentTypeOf(ext),
+              upsert: false,
+            ),
+          );
+    } on StorageException catch (e) {
+      throw StateError(
+        e.statusCode == '413'
+            ? 'That photo is too large to upload.'
+            : 'Could not upload the bill photo. Check your connection and try again.',
+      );
+    }
+    return path;
+  }
+
+  @override
+  Future<String> billImageUrl(String storedPath) => _client.storage
+      .from(_billBucket)
+      .createSignedUrl(storedPath, _billUrlSeconds);
+
+  @override
+  Future<void> removeBillImage(String storedPath) async {
+    await _client.storage.from(_billBucket).remove([storedPath]);
   }
 
   @override

@@ -10,6 +10,7 @@ import '../../customers/model/ledger_entry.dart';
 import '../../../core/enums/enums.dart';
 import '../model/load_entry.dart';
 import '../../auth/model/permissions.dart';
+import '../../expenses/model/bill_image_paths.dart';
 import '../../expenses/model/expense.dart';
 import '../../labour/model/attendance_day.dart';
 import '../../labour/model/attendance_entry.dart';
@@ -372,7 +373,14 @@ class QuarryRepository extends ChangeNotifier {
   /// write leaves everything untouched and the error propagates unchanged.
   Future<void> createExpense(Expense expense) async {
     _requireWrite();
-    final row = await _dataSource.insertExpense(expense.toJson());
+    final upload = await _uploadNewBillImage(expense);
+    final Map<String, dynamic> row;
+    try {
+      row = await _dataSource.insertExpense(upload.expense.toJson());
+    } catch (_) {
+      await _discardBillImage(upload.uploaded);
+      rethrow;
+    }
     final created = Expense.fromJson(row);
     if (created.category != ExpenseCategory.salary) {
       _notify();
@@ -392,8 +400,21 @@ class QuarryRepository extends ChangeNotifier {
   Future<void> updateExpense(Expense expense) async {
     _requireWrite();
     final previous = await fetchExpense(expense.id);
-    final row = await _dataSource.updateExpense(expense.toJson());
+    final upload = await _uploadNewBillImage(expense);
+    final Map<String, dynamic> row;
+    try {
+      row = await _dataSource.updateExpense(upload.expense.toJson());
+    } catch (_) {
+      await _discardBillImage(upload.uploaded);
+      rethrow;
+    }
     final updated = Expense.fromJson(row);
+    // The photo was replaced or removed: drop the old stored copy.
+    final oldPhoto = previous?.billImagePath ?? '';
+    if (BillImagePaths.isStored(oldPhoto) &&
+        oldPhoto != updated.billImagePath) {
+      await _discardBillImage(oldPhoto);
+    }
     final affectsSalary =
         previous?.category == ExpenseCategory.salary ||
         updated.category == ExpenseCategory.salary;
@@ -406,6 +427,56 @@ class QuarryRepository extends ChangeNotifier {
     } finally {
       _notify();
     }
+  }
+
+  /// Uploads a photo picked on this phone so every member of the quarry can
+  /// see it, and returns the expense pointing at the stored copy. A photo
+  /// already stored (or none) passes through unchanged, as does an old device
+  /// path whose file is not on this phone.
+  Future<({Expense expense, String? uploaded})> _uploadNewBillImage(
+    Expense expense,
+  ) async {
+    final path = expense.billImagePath;
+    if (!BillImagePaths.isDevicePath(path)) {
+      return (expense: expense, uploaded: null);
+    }
+    final stored = await _dataSource.uploadBillImage(
+      expenseId: expense.id,
+      devicePath: path,
+    );
+    if (stored == null || stored == path) {
+      return (expense: expense, uploaded: null);
+    }
+    return (expense: expense.copyWith(billImagePath: stored), uploaded: stored);
+  }
+
+  /// Best-effort removal: a leftover photo is wasted space, never a reason to
+  /// fail a save the user already made.
+  Future<void> _discardBillImage(String? storedPath) async {
+    if (storedPath == null || !BillImagePaths.isStored(storedPath)) return;
+    _billUrls.remove(storedPath);
+    try {
+      await _dataSource.removeBillImage(storedPath);
+    } catch (_) {}
+  }
+
+  /// Signed URLs by stored path, reused until shortly before they expire so
+  /// scrolling back to a photo does not sign it again.
+  final Map<String, ({String url, DateTime until})> _billUrls = {};
+
+  /// A URL to show a bill photo from. Device paths and URLs come back as is.
+  Future<String> billImageUrl(String path) async {
+    if (!BillImagePaths.isStored(path)) return path;
+    final cached = _billUrls[path];
+    if (cached != null && DateTime.now().isBefore(cached.until)) {
+      return cached.url;
+    }
+    final url = await _dataSource.billImageUrl(path);
+    _billUrls[path] = (
+      url: url,
+      until: DateTime.now().add(const Duration(minutes: 50)),
+    );
+    return url;
   }
 
   Future<void> deleteExpense(String id) async {

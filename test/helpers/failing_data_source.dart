@@ -1002,6 +1002,29 @@ class FailingDataSource implements QuarryDataSource {
     return Map<String, dynamic>.from(updated);
   }
 
+  /// Stored bill photos by path, so tests can see uploads and removals.
+  final Map<String, String> billImages = {};
+
+  @override
+  Future<String?> uploadBillImage({
+    required String expenseId,
+    required String devicePath,
+  }) async {
+    _checkFail();
+    final stored = 'test-quarry-id/$expenseId/${billImages.length}.jpg';
+    billImages[stored] = devicePath;
+    return stored;
+  }
+
+  @override
+  Future<String> billImageUrl(String storedPath) async =>
+      'https://storage.test/$storedPath';
+
+  @override
+  Future<void> removeBillImage(String storedPath) async {
+    billImages.remove(storedPath);
+  }
+
   @override
   Future<CustomerHistoryCounts> countCustomerHistory(String customerId) async =>
       CustomerHistoryCounts(

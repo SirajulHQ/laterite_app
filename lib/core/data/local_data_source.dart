@@ -1,5 +1,9 @@
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../features/expenses/model/bill_image_paths.dart';
 import '../../features/reports/model/daily_report.dart';
 import '../../features/reports/model/product_report.dart';
 import '../../features/reports/model/report_range.dart';
@@ -2163,6 +2167,40 @@ class LocalDataSource implements QuarryDataSource {
     await writeExpenses(expenses);
     await _persistSalaryMirrorState(proposedPayments, mirror);
     return Map<String, dynamic>.from(updated);
+  }
+
+  // ── Expense bill photos (local mode keeps them on this device) ──────────
+
+  /// Copies a picked photo out of image_picker's cache (which the OS may
+  /// clear) into the app's own documents folder.
+  @override
+  Future<String?> uploadBillImage({
+    required String expenseId,
+    required String devicePath,
+  }) async {
+    final source = File(
+      devicePath.startsWith('file:')
+          ? Uri.parse(devicePath).toFilePath()
+          : devicePath,
+    );
+    if (!await source.exists()) return null;
+    final dir = Directory(
+      '${(await getApplicationDocumentsDirectory()).path}/bill_images',
+    );
+    if (source.parent.path == dir.path) return source.path;
+    await dir.create(recursive: true);
+    final ext = BillImagePaths.extensionOf(devicePath);
+    final copy = await source.copy('${dir.path}/$expenseId-${_uuid.v4()}.$ext');
+    return copy.path;
+  }
+
+  @override
+  Future<String> billImageUrl(String storedPath) async => storedPath;
+
+  @override
+  Future<void> removeBillImage(String storedPath) async {
+    final file = File(storedPath);
+    if (await file.exists()) await file.delete();
   }
 
   Future<Map<String, dynamic>?> _buildSalaryExpenseMirror(

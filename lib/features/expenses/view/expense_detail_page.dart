@@ -5,7 +5,6 @@ import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/formatters.dart';
-import '../../../core/utils/image_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_outlined_card.dart';
 import '../../../core/widgets/app_widgets.dart';
@@ -15,6 +14,7 @@ import '../../auth/model/permissions.dart';
 import '../../loading/controller/quarry_repository.dart';
 import '../../loading/controller/repository_scope.dart';
 import '../model/expense.dart';
+import '../widgets/bill_image_view.dart';
 import 'expense_form_page.dart';
 
 /// Detail view for a single expense.
@@ -391,11 +391,10 @@ class _ReceiptCard extends StatelessWidget {
         onTap: () => _openFullImage(context, path),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(d.scale(10)),
-          child: ImageHelper.buildImage(
-            path,
+          child: BillImageView(
+            path: path,
             width: double.infinity,
             height: d.height(220),
-            fit: BoxFit.cover,
           ),
         ),
       ),
@@ -417,7 +416,7 @@ class _ReceiptCard extends StatelessWidget {
             child: InteractiveViewer(
               minScale: 0.5,
               maxScale: 4,
-              child: ImageHelper.buildImage(path, fit: BoxFit.contain),
+              child: BillImageView(path: path, fit: BoxFit.contain, dark: true),
             ),
           ),
         ),

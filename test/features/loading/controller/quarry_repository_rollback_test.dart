@@ -966,6 +966,20 @@ class FailingReadDataSource implements QuarryDataSource {
       _inner.updateExpense(row);
 
   @override
+  Future<String?> uploadBillImage({
+    required String expenseId,
+    required String devicePath,
+  }) => _inner.uploadBillImage(expenseId: expenseId, devicePath: devicePath);
+
+  @override
+  Future<String> billImageUrl(String storedPath) =>
+      _inner.billImageUrl(storedPath);
+
+  @override
+  Future<void> removeBillImage(String storedPath) =>
+      _inner.removeBillImage(storedPath);
+
+  @override
   Future<CustomerHistoryCounts> countCustomerHistory(String customerId) =>
       _inner.countCustomerHistory(customerId);
 

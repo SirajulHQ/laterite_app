@@ -17,6 +17,7 @@ import '../../auth/model/permissions.dart';
 import '../../labour/model/labour.dart';
 import '../../loading/controller/repository_scope.dart';
 import '../model/expense.dart';
+import '../widgets/bill_image_view.dart';
 
 /// Add or edit an expense.
 class ExpenseFormPage extends StatefulWidget {
@@ -909,11 +910,10 @@ class _BillImagePicker extends StatelessWidget {
       borderRadius: BorderRadius.circular(dimensions.scale(14)),
       child: Stack(
         children: [
-          ImageHelper.buildImage(
-            imagePath,
+          BillImageView(
+            path: imagePath,
             width: double.infinity,
             height: dimensions.height(180),
-            fit: BoxFit.cover,
           ),
           Positioned(
             top: dimensions.height(6),

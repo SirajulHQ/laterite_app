@@ -1,13 +1,13 @@
-import 'dart:io';
-
-import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:quarry_manager/core/apptheme/apptheme.dart';
 
+/// Picks bill photos. Showing them is `BillImageView`
+/// (lib/features/expenses/widgets/bill_image_view.dart).
 class ImageHelper {
   static final ImagePicker _picker = ImagePicker();
 
   /// Picks an image from [source] and returns its path, or `null` if cancelled.
+  /// 1600 px wide at JPEG quality 70 keeps a receipt readable at about
+  /// 0.2–0.5 MB, well under the bill-images bucket's 5 MiB limit.
   static Future<String?> pickImagePath(ImageSource source) async {
     final file = await _picker.pickImage(
       source: source,
@@ -15,88 +15,5 @@ class ImageHelper {
       maxWidth: 1600,
     );
     return file?.path;
-  }
-
-  /// Determines whether to use NetworkImage or AssetImage based on the image path
-  static Widget buildImage(
-    String imagePath, {
-    BoxFit fit = BoxFit.cover,
-    double? width,
-    double? height,
-    Widget? errorWidget,
-    Widget? loadingWidget,
-  }) {
-    final errorBuilder = errorWidget != null
-        ? (BuildContext ctx, Object err, StackTrace? st) => errorWidget
-        : _defaultErrorBuilder(width, height);
-
-    if (isNetworkImage(imagePath)) {
-      return Image.network(
-        imagePath,
-        fit: fit,
-        width: width,
-        height: height,
-        loadingBuilder: loadingWidget != null
-            ? (context, child, loadingProgress) {
-                if (loadingProgress == null) return child;
-                return loadingWidget;
-              }
-            : null,
-        errorBuilder: errorBuilder,
-      );
-    } else if (isLocalFile(imagePath)) {
-      return Image.file(
-        File(imagePath),
-        fit: fit,
-        width: width,
-        height: height,
-        errorBuilder: errorBuilder,
-      );
-    } else {
-      return Image.asset(
-        imagePath,
-        fit: fit,
-        width: width,
-        height: height,
-        errorBuilder: errorBuilder,
-      );
-    }
-  }
-
-  /// Returns the appropriate ImageProvider based on the image path
-  static ImageProvider getImageProvider(String imagePath) {
-    if (isNetworkImage(imagePath)) {
-      return NetworkImage(imagePath);
-    } else if (isLocalFile(imagePath)) {
-      return FileImage(File(imagePath));
-    } else {
-      return AssetImage(imagePath);
-    }
-  }
-
-  /// Checks if the image path is a network URL
-  static bool isNetworkImage(String imagePath) {
-    return imagePath.startsWith('http://') || imagePath.startsWith('https://');
-  }
-
-  static bool isLocalFile(String imagePath) {
-    if (isNetworkImage(imagePath)) return false;
-    return imagePath.startsWith('/') ||
-        imagePath.startsWith('file:') ||
-        RegExp(r'^[A-Za-z]:[\\/]').hasMatch(imagePath);
-  }
-
-  /// Default error placeholder widget for failed image loads.
-  static Widget Function(BuildContext, Object, StackTrace?)
-  _defaultErrorBuilder(double? width, double? height) {
-    return (context, error, stackTrace) {
-      final colors = Theme.of(context).extension<AppThemeColors>()!;
-      return Container(
-        width: width,
-        height: height,
-        color: colors.surfaceLight,
-        child: Icon(Icons.image_not_supported, color: colors.textTertiary),
-      );
-    };
   }
 }

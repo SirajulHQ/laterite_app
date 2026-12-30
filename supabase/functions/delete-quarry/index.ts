@@ -12,6 +12,7 @@
 // The work is one SQL function, admin_delete_quarry (0055), so it happens in a
 // single transaction: a failure part-way leaves the quarry exactly as it was.
 
+import type { SupabaseClient } from '../_shared/deps.ts';
 import { ApiError, notFound, serve } from '../_shared/http.ts';
 import { requireAdmin } from '../_shared/admin.ts';
 import { requireUuid } from '../_shared/validate.ts';
@@ -34,6 +35,49 @@ serve(async (body, req) => {
     );
   }
 
-  console.log('quarry deleted', quarryId, JSON.stringify(data));
-  return { quarryId, deleted: data ?? {} };
+  const photos = await removeBillImages(admin, quarryId);
+
+  console.log('quarry deleted', quarryId, JSON.stringify(data), 'photos', photos);
+  return { quarryId, deleted: { ...(data ?? {}), bill_images: photos } };
 });
+
+/**
+ * Deletes the quarry's bill photos (bucket bill-images, folder <quarryId>/,
+ * one sub-folder per expense). Best effort, after the database delete has
+ * committed: a photo left behind is unreachable (its quarry is gone, so no
+ * policy matches it) and is only wasted space, not a leak.
+ */
+async function removeBillImages(
+  admin: SupabaseClient,
+  quarryId: string,
+): Promise<number> {
+  const bucket = admin.storage.from('bill-images');
+  let removed = 0;
+  try {
+    for (;;) {
+      const { data: folders, error } = await bucket.list(quarryId, { limit: 100 });
+      if (error) throw error;
+      if (!folders || folders.length === 0) return removed;
+      const paths: string[] = [];
+      for (const folder of folders) {
+        const prefix = `${quarryId}/${folder.name}`;
+        const { data: files, error: filesError } = await bucket.list(prefix, {
+          limit: 1000,
+        });
+        if (filesError) throw filesError;
+        for (const file of files ?? []) paths.push(`${prefix}/${file.name}`);
+      }
+      if (paths.length === 0) return removed;
+      const { error: removeError } = await bucket.remove(paths);
+      if (removeError) throw removeError;
+      removed += paths.length;
+    }
+  } catch (err) {
+    console.error(
+      'delete-quarry photo cleanup failed',
+      quarryId,
+      err instanceof Error ? err.message : err,
+    );
+    return removed;
+  }
+}

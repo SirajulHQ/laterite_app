@@ -159,6 +159,7 @@ regardless of the confirmation setting.
 | `0053_soft_delete_allow_removed_deleter.sql` | every `*_soft_delete_ck` becomes `deleted_by is null or deleted_at is not null`, so deleting an account (whose `deleted_by` references are set null) no longer fails                                                                                                                         |
 | `0054_quarry_owner_and_month.sql`            | `quarries.owner_name`; `v_admin_quarry_overview` adds owner name and this IST month's sales, load count, expenses and top three expense categories                                                                                                                                           |
 | `0055_admin_delete_quarry.sql`               | `admin_delete_quarry(id)`: deletes a quarry, every business row, its audit trail and its member accounts in one transaction; service_role only, via `delete-quarry`. The only path that removes `audit_log` rows                                                                             |
+| `0056_bill_image_storage.sql`               | private `bill-images` Storage bucket (5 MiB, images only) with quarry-scoped policies: members read, Managers insert/delete; `expenses.bill_image_path` now holds the object path |
 
 ### Edge Functions
 
@@ -326,8 +327,14 @@ Postgres columns are `snake_case`; the Dart models are `camelCase`.
 Dart `.name` strings verbatim (`truckLoad`, `cubicMetre`, `jcb`, …), so enums
 need no translation at all.
 
-`expenses.bill_image_path` still holds a device-local file path. Moving bills
-into Supabase Storage is a separate piece of work and is not part of this phase.
+`expenses.bill_image_path` holds the photo's object path in the private
+`bill-images` Storage bucket (0056): `<quarry_id>/<expense_id>/<file>`. Rows
+from before 0056 may still hold a path on the phone that took the photo; the
+app uploads those when that phone next saves the expense and otherwise says the
+photo is only on that phone. Bucket policies mirror the expenses table: any
+active member of the quarry (Manager or Observer) can read, only its Managers
+can upload or delete, and the first folder must be the caller's quarry. The app
+shows photos through one-hour signed URLs; nothing in the bucket is public.
 
 ---
 
@@ -1241,7 +1248,9 @@ Supabase-managed, not ours — `storage`, `extensions`, `graphql`,
 `supabase_migrations`, `net`, `pgbouncer` (the exact list is printed by the
 workflow's own `information_schema.schemata` query every run, so this is
 never a stale, point-in-time guess). None of them hold anything this app
-wrote: there are no Storage buckets in use (see "Known gaps" above), no
+wrote apart from bill photos: the `bill-images` bucket's **files are not in this
+export** (`pg_dump` holds no Storage objects), so they rely on Supabase's own
+Storage durability until a file backup is added. There is no
 `pg_net`/`pg_cron`/Vault usage anywhere in the migrations, and no custom
 Postgres roles. Restoring platform-managed schemas into a _different_ project
 risks corrupting its own plumbing rather than helping. `auth`'s other tables
@@ -1481,8 +1490,8 @@ in a `finally`, so it is re-runnable without a `db reset`.
 - The access-token hook must be enabled in the dashboard (§1). Until it is, the
   JWT has no `user_role`, so admin routing and the Edge Functions do not work.
   RLS is unaffected.
-- `expenses.bill_image_path` still holds a device-local file path. Moving bills
-  to Supabase Storage is separate work.
+- Bill photos (bucket `bill-images`, 0056) are not included in the nightly
+  encrypted export, which dumps the database only.
 - A superuser can still edit a non-mirrored `salary_payments` row directly;
   mirrored ones are blocked by policy and by the RPCs.
 - The Edge Function TypeScript has no type-check step in CI. `supabase functions

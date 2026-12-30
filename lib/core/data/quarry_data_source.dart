@@ -265,6 +265,23 @@ abstract class QuarryDataSource {
   /// back (the expense is missing or soft-deleted).
   Future<Map<String, dynamic>> updateExpense(Map<String, dynamic> row);
 
+  // ── Expense bill photos ────────────────────────────────────────────────
+
+  /// Uploads the photo at [devicePath] for [expenseId] and returns the stored
+  /// path to save in `billImagePath`. Returns null when the file is no longer
+  /// on this phone (an old row whose photo lives on another device).
+  Future<String?> uploadBillImage({
+    required String expenseId,
+    required String devicePath,
+  });
+
+  /// A URL to show the stored photo at [storedPath]. Short-lived for Supabase
+  /// (a signed URL); the stored path itself for the local data source.
+  Future<String> billImageUrl(String storedPath);
+
+  /// Removes a stored photo. Callers treat failures as best effort.
+  Future<void> removeBillImage(String storedPath);
+
   Future<CustomerHistoryCounts> countCustomerHistory(String customerId);
 
   Future<ExportChunk> readExportChunk(
