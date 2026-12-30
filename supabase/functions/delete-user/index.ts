@@ -8,13 +8,11 @@
 // reference to a user is `on delete set null` and the audit trail keeps the
 // actor's name as text.
 //
-// Safeguards, all enforced here rather than trusted to the app:
-//   * not your own account, and never an admin account;
-//   * the account must be deactivated first. Deactivation is reversible and
-//     takes effect at once, so it is the step for "lock this person out now";
-//     deletion is the deliberate, second step.
+// Safeguards, enforced here rather than trusted to the app: never your own
+// account and never an admin account. Deleting the auth user also ends every
+// session it had, so access stops at once.
 
-import { ApiError, conflict, forbidden, notFound, serve } from '../_shared/http.ts';
+import { ApiError, forbidden, notFound, serve } from '../_shared/http.ts';
 import { requireAdmin } from '../_shared/admin.ts';
 import { requireUuid } from '../_shared/validate.ts';
 
@@ -28,7 +26,7 @@ serve(async (body, req) => {
 
   const { data: target, error: lookupError } = await admin
     .from('profiles')
-    .select('id, role, is_active')
+    .select('id, role')
     .eq('id', userId)
     .maybeSingle();
 
@@ -39,9 +37,6 @@ serve(async (body, req) => {
   if (!target) throw notFound('That user no longer exists');
   if (target.role === 'admin') {
     throw forbidden('Admin accounts cannot be deleted here');
-  }
-  if (target.is_active) {
-    throw conflict('Deactivate this user before deleting the account');
   }
 
   const { error } = await admin.auth.admin.deleteUser(userId);

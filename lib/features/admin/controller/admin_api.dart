@@ -133,7 +133,7 @@ class AdminApi {
     );
   }
 
-  /// Permanently deletes a deactivated, non-admin account.
+  /// Permanently deletes a non-admin account (never your own).
   Future<void> deleteUser(String userId) =>
       _invoke('delete-user', {'userId': userId});
 

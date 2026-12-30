@@ -72,16 +72,25 @@ class _UserDetailPageState extends State<UserDetailPage>
 
   Future<void> _toggleActive() async {
     final makeActive = !_user.isActive;
-    final name = _user.name.isEmpty ? 'this user' : '"${_user.name}"';
+    final name = _user.name.isEmpty ? 'this user' : _user.name;
     final confirmed = await confirmActionDialog(
       context,
-      title: makeActive ? 'Activate user?' : 'Deactivate user?',
+      title: makeActive ? 'Reactivate $name?' : 'Deactivate $name?',
       message: makeActive
-          ? '$name will be able to sign in again.'
-          : 'This signs $name out on every device and blocks sign-in until '
-                'the account is activated again.',
-      confirmLabel: makeActive ? 'Activate' : 'Deactivate',
-      destructive: !makeActive,
+          ? 'Sign-in access will be restored immediately. Their past '
+                'activity and entries are unchanged.'
+          : 'Sign-in access will be paused immediately. Past activity logs '
+                'and entries remain preserved.',
+      confirmLabel: makeActive ? 'Reactivate User' : 'Deactivate User',
+      destructive: false,
+      icon: makeActive ? Icons.play_circle_outline : Icons.pause_circle_outline,
+      iconColor: makeActive
+          ? AppColors.onSuccessContainer
+          : AppColors.onAccentContainer,
+      iconBackground: makeActive
+          ? AppColors.successContainer
+          : AppColors.accentContainer,
+      confirmColor: AppColors.primary,
     );
     if (!confirmed || !mounted) return;
     setState(() => _busy = true);
@@ -97,7 +106,7 @@ class _UserDetailPageState extends State<UserDetailPage>
       } else {
         ToastificationHelper.showSuccess(
           context,
-          makeActive ? 'User activated' : 'User deactivated',
+          makeActive ? 'User reactivated' : 'User deactivated',
         );
       }
     } catch (error) {
@@ -110,22 +119,17 @@ class _UserDetailPageState extends State<UserDetailPage>
   }
 
   Future<void> _delete() async {
-    if (_user.isActive) {
-      ToastificationHelper.showWarning(
-        context,
-        'Deactivate this user before deleting the account.',
-      );
-      return;
-    }
-    final name = _user.name.isEmpty ? 'this user' : '"${_user.name}"';
+    final name = _user.name.isEmpty ? 'this user' : _user.name;
     final confirmed = await confirmActionDialog(
       context,
-      title: 'Delete user?',
+      title: 'Delete $name?',
       message:
-          'This permanently deletes $name\'s account. Their loads, payments '
-          'and expenses stay, and the Activity Log keeps their name. This '
-          'cannot be undone.',
+          'This will permanently remove the user account and sign-in access. '
+          'This action cannot be undone.',
       confirmLabel: 'Delete User',
+      icon: Icons.person_remove_outlined,
+      iconColor: AppColors.onErrorContainer,
+      iconBackground: AppColors.errorContainer,
     );
     if (!confirmed || !mounted) return;
     setState(() => _busy = true);
@@ -202,9 +206,10 @@ class _UserDetailPageState extends State<UserDetailPage>
                         icon: _user.isActive
                             ? Icons.pause_circle_outline
                             : Icons.play_circle_outline,
-                        label: _user.isActive ? 'Deactivate' : 'Activate',
+                        label: _user.isActive ? 'Deactivate' : 'Reactivate',
                         onTap: _toggleActive,
-                        subtle: true,
+                        subtle: _user.isActive,
+                        filled: !_user.isActive,
                       ),
                     ),
                     SizedBox(width: d.width(10)),
@@ -253,7 +258,8 @@ class _HeaderCard extends StatelessWidget {
                 name: user.name,
                 role: user.role,
                 size: 48,
-                solid: true,
+                // Slate for a live account, grey once it is paused.
+                solid: user.isActive,
               ),
               SizedBox(width: d.width(12)),
               Expanded(
@@ -373,7 +379,7 @@ class _EntriesBox extends StatelessWidget {
     return _KpiBox(
       label: '$month Entries',
       value: entries == null ? '—' : '$entries',
-      caption: 'Loads & expenses',
+      caption: user.isActive ? 'Loads & expenses' : 'Account paused',
     );
   }
 }
@@ -393,18 +399,10 @@ class _LastSignInBox extends StatelessWidget {
         caption: 'Not signed in yet',
       );
     }
-    final ist = QuarryTime.calendar(at);
-    final day = QuarryTime.dayOfInstant(at);
-    final today = QuarryTime.today();
-    final caption = day == today
-        ? 'Today'
-        : day == today.subtract(const Duration(days: 1))
-        ? 'Yesterday'
-        : Fmt.quarryDate(at);
     return _KpiBox(
       label: 'Last Sign-in',
-      value: DateFormat('hh:mm a').format(ist),
-      caption: caption,
+      value: lastSignInValue(at, QuarryTime.today()),
+      caption: lastSignInCaption(at, QuarryTime.today()),
     );
   }
 }
@@ -513,6 +511,7 @@ class _ActionButton extends StatelessWidget {
     required this.onTap,
     this.destructive = false,
     this.subtle = false,
+    this.filled = false,
   });
 
   final IconData icon;
@@ -523,11 +522,16 @@ class _ActionButton extends StatelessWidget {
   /// Lighter outline, as on the Deactivate button.
   final bool subtle;
 
+  /// Solid slate, as on the Reactivate button.
+  final bool filled;
+
   @override
   Widget build(BuildContext context) {
     final d = context.dimensions;
     final colors = context.colors;
-    final color = destructive ? AppColors.warn : colors.textPrimary;
+    final color = destructive
+        ? AppColors.warn
+        : (filled ? Colors.white : colors.textPrimary);
     return SizedBox(
       height: d.touchHeight(48),
       child: OutlinedButton.icon(
@@ -539,10 +543,12 @@ class _ActionButton extends StatelessWidget {
         ),
         style: OutlinedButton.styleFrom(
           foregroundColor: color,
-          backgroundColor: colors.card,
+          backgroundColor: filled ? AppColors.primary : colors.card,
           side: BorderSide(
             color: destructive
                 ? AppColors.warn
+                : filled
+                ? AppColors.primary
                 : (subtle ? AppColors.cardOutline : colors.textPrimary),
           ),
           shape: RoundedRectangleBorder(
@@ -552,4 +558,23 @@ class _ActionButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The Last Sign-in figure: the IST time for today or yesterday, otherwise
+/// the IST date ("18 Dec", with the year when it is not this year).
+String lastSignInValue(DateTime at, DateTime today) {
+  final days = today.difference(QuarryTime.dayOfInstant(at)).inDays;
+  final ist = QuarryTime.calendar(at);
+  if (days <= 1) return DateFormat('hh:mm a').format(ist);
+  return ist.year == today.year
+      ? DateFormat('dd MMM').format(ist)
+      : DateFormat('dd MMM yyyy').format(ist);
+}
+
+/// "Today", "Yesterday" or "11 days ago" on the quarry (IST) calendar.
+String lastSignInCaption(DateTime at, DateTime today) {
+  final days = today.difference(QuarryTime.dayOfInstant(at)).inDays;
+  if (days <= 0) return 'Today';
+  if (days == 1) return 'Yesterday';
+  return '$days days ago';
 }

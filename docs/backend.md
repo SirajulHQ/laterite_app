@@ -156,6 +156,7 @@ regardless of the confirmation setting.
 | `0050_labour_payroll.sql`                  | labour payroll: wage columns with RPC-only worker writes (`save_labour_worker`), attendance / dated overtime / advance tables and RPCs, payroll summary and wage ledger reads, salary settlement classification (`settles_through`), payroll-period guards on salary expenses and crew loads |
 | `0051_admin_overview_today.sql`            | `v_admin_quarry_overview` gains `today_log_count` (audit events since IST midnight) and `today_sales` (live loads since IST midnight); read only through `list-quarries`, so admins still touch no tenant table                                                                                                               |
 | `0052_admin_user_activity.sql`             | `admin_user_activity(from, to)`: loads + expenses entered per user (audit inserts) in a window, service_role only, read through `list-users`; adds `audit_log_created_idx` |
+| `0053_soft_delete_allow_removed_deleter.sql` | every `*_soft_delete_ck` becomes `deleted_by is null or deleted_at is not null`, so deleting an account (whose `deleted_by` references are set null) no longer fails |
 
 ### Edge Functions
 
@@ -1087,7 +1088,7 @@ row.
 | `reset-user-password` | `{ userId, password }`                                                                           | `{ userId, phone, tempPassword, sessionsRevoked }`                                              |
 | `set-user-active`     | `{ userId, isActive }`                                                                           | `{ user, sessionsRevoked, warning }`                                                            |
 | `update-user`         | `{ userId, name?, quarryId? }` (moving quarry revokes sessions)                                  | `{ user, sessionsRevoked, warning }`                                   |
-| `delete-user`         | `{ userId }` (account must be deactivated first; never self or an admin)                         | `{ userId }`                                                           |
+| `delete-user`         | `{ userId }` (never your own account or an admin)                                               | `{ userId }`                                                           |
 
 ### Admin screens (phase 4)
 

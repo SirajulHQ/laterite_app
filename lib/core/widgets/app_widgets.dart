@@ -14,6 +14,10 @@ Future<bool> confirmDialog(
   String confirmLabel = 'Delete',
   String cancelLabel = 'Cancel',
   bool destructive = true,
+  IconData? icon,
+  Color? iconColor,
+  Color? iconBackground,
+  Color? confirmColor,
 }) async {
   final result = await showDialog<bool>(
     context: context,
@@ -45,7 +49,8 @@ Future<bool> confirmDialog(
 ///
 /// Use [destructive] = true (default) for delete-style dialogs (red icon,
 /// red confirm) and false for positive actions like restore (green icon,
-/// green confirm).
+/// green confirm). [icon], [iconColor], [iconBackground] and [confirmColor]
+/// override those defaults, e.g. a pause icon with a slate confirm button.
 Future<bool> confirmActionDialog(
   BuildContext context, {
   required String title,
@@ -53,6 +58,10 @@ Future<bool> confirmActionDialog(
   required String confirmLabel,
   String cancelLabel = 'Cancel',
   bool destructive = true,
+  IconData? icon,
+  Color? iconColor,
+  Color? iconBackground,
+  Color? confirmColor,
 }) async {
   final result = await showDialog<bool>(
     context: context,
@@ -60,13 +69,14 @@ Future<bool> confirmActionDialog(
     builder: (ctx) {
       final d = ctx.dimensions;
       final colors = ctx.colors;
-      final actionColor = destructive ? AppColors.warn : AppColors.success;
-      final iconBg = destructive
-          ? AppColors.errorContainer
-          : AppColors.successContainer;
-      final icon = destructive
-          ? Icons.delete_outline_rounded
-          : Icons.restore_rounded;
+      final defaultColor = destructive ? AppColors.warn : AppColors.success;
+      final actionColor = confirmColor ?? defaultColor;
+      final iconBg =
+          iconBackground ??
+          (destructive ? AppColors.errorContainer : AppColors.successContainer);
+      final glyph =
+          icon ??
+          (destructive ? Icons.delete_outline_rounded : Icons.restore_rounded);
 
       return Dialog(
         shape: RoundedRectangleBorder(
@@ -87,7 +97,11 @@ Future<bool> confirmActionDialog(
                   color: iconBg,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(icon, color: actionColor, size: d.scale(26)),
+                child: Icon(
+                  glyph,
+                  color: iconColor ?? defaultColor,
+                  size: d.scale(26),
+                ),
               ),
               SizedBox(height: d.height(16)),
               // Title
