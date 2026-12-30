@@ -154,7 +154,9 @@ class AuthController extends ChangeNotifier {
       .from('profiles')
       .select(
         'id, name, phone, role, quarry_id, is_active, '
-        'quarries($quarryProjection)',
+        // Named: quarry_members also links profiles to quarries, and an
+        // unnamed embed would be ambiguous if that ever became a junction.
+        'quarries!profiles_quarry_id_fkey($quarryProjection)',
       )
       .eq('id', userId)
       .maybeSingle();

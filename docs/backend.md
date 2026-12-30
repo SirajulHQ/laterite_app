@@ -161,6 +161,7 @@ regardless of the confirmation setting.
 | `0055_admin_delete_quarry.sql`               | `admin_delete_quarry(id)`: deletes a quarry, every business row, its audit trail and its member accounts in one transaction; service_role only, via `delete-quarry`. The only path that removes `audit_log` rows                                                                                                                                                        |
 | `0056_bill_image_storage.sql`                | private `bill-images` Storage bucket (5 MiB, images only) with quarry-scoped policies: members read, Managers insert/delete; `expenses.bill_image_path` now holds the object path                                                                                                                                                                                       |
 | `0057_quarry_memberships.sql`                | `quarry_members` (user, quarry, role): one user in several quarries with a role in each, backfilled from `profiles`; the `x-quarry-id` request header selects the active quarry in `current_quarry_id()` / `current_app_role()`; member-based quarries and bill-image policies; `admin_set_user_quarries`; overview counts and `admin_delete_quarry` follow memberships |
+| `0058_quarry_members_surrogate_key.sql`    | `quarry_members` gets an identity primary key with `(user_id, quarry_id)` unique, so PostgREST no longer sees it as a profiles-quarries junction (that made the sign-in embed `profiles -> quarries` fail with PGRST201) |
 
 ### Edge Functions
 
