@@ -323,7 +323,7 @@ class _UserCard extends StatelessWidget {
                 ),
               ),
               SizedBox(width: d.width(8)),
-              AdminRolePill(role: user.role),
+              AdminRolePill(role: user.highestRole),
             ],
           ),
           Padding(

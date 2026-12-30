@@ -336,13 +336,14 @@ class AdminActionButton extends StatelessWidget {
 
 // ── Assign Quarry sheet ───────────────────────────────────────────────────────
 
-/// Picks the quarry a user works at. Returns the chosen quarry id, or null
-/// when cancelled.
-Future<String?> showAssignQuarrySheet(
+/// Picks the quarries a user works at (one or more). Returns the chosen ids,
+/// already-selected ones first in their order, then new ones in the order
+/// they were ticked; null when cancelled.
+Future<List<String>?> showAssignQuarrySheet(
   BuildContext context, {
   required List<AdminQuarry> quarries,
-  required String? selectedId,
-}) => showModalBottomSheet<String>(
+  required List<String> selectedIds,
+}) => showModalBottomSheet<List<String>>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
@@ -353,21 +354,25 @@ Future<String?> showAssignQuarrySheet(
   ),
   clipBehavior: Clip.antiAlias,
   builder: (_) =>
-      _AssignQuarrySheet(quarries: quarries, selectedId: selectedId),
+      _AssignQuarrySheet(quarries: quarries, selectedIds: selectedIds),
 );
 
 class _AssignQuarrySheet extends StatefulWidget {
-  const _AssignQuarrySheet({required this.quarries, required this.selectedId});
+  const _AssignQuarrySheet({required this.quarries, required this.selectedIds});
 
   final List<AdminQuarry> quarries;
-  final String? selectedId;
+  final List<String> selectedIds;
 
   @override
   State<_AssignQuarrySheet> createState() => _AssignQuarrySheetState();
 }
 
 class _AssignQuarrySheetState extends State<_AssignQuarrySheet> {
-  late String? _selected = widget.selectedId;
+  late final List<String> _selected = [...widget.selectedIds];
+
+  void _toggle(String id) => setState(() {
+    if (!_selected.remove(id)) _selected.add(id);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -402,7 +407,7 @@ class _AssignQuarrySheetState extends State<_AssignQuarrySheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Assign Quarry',
+                        'Assign Quarries',
                         style: TextStyle(
                           color: colors.textPrimary,
                           fontSize: d.font(17),
@@ -411,7 +416,7 @@ class _AssignQuarrySheetState extends State<_AssignQuarrySheet> {
                       ),
                       SizedBox(height: d.height(2)),
                       Text(
-                        'Select the quarry this user works at',
+                        'Select every quarry this user works at',
                         style: TextStyle(
                           color: colors.textSecondary,
                           fontSize: d.font(13),
@@ -445,8 +450,8 @@ class _AssignQuarrySheetState extends State<_AssignQuarrySheet> {
                         Container(height: 1, color: AppColors.cardDivider),
                       _QuarryOption(
                         quarry: q,
-                        selected: q.id == _selected,
-                        onTap: () => setState(() => _selected = q.id),
+                        selected: _selected.contains(q.id),
+                        onTap: () => _toggle(q.id),
                       ),
                     ],
                   ],
@@ -481,18 +486,20 @@ class _AssignQuarrySheetState extends State<_AssignQuarrySheet> {
                   child: SizedBox(
                     height: d.touchHeight(48),
                     child: ElevatedButton(
-                      onPressed: _selected == null
+                      onPressed: _selected.isEmpty
                           ? null
-                          : () => Navigator.pop(context, _selected),
+                          : () => Navigator.pop(context, [..._selected]),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.accent,
                         foregroundColor: AppColors.onAccent,
                         elevation: 0,
                         shape: shape,
                       ),
-                      child: const Text(
-                        'Done',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                      child: Text(
+                        _selected.isEmpty
+                            ? 'Done'
+                            : 'Done (${_selected.length})',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
                   ),

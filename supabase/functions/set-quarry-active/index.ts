@@ -11,9 +11,10 @@
 //      to quarries and checks is_active on both, so *every* query by *every*
 //      user of this quarry returns empty on their very next request. This is
 //      the part that actually cuts off access, and it is immediate.
-//   2. Each of the quarry's auth users is banned, so nobody can sign in again.
-//   3. Their sessions are deleted, so existing refresh tokens die now rather
-//      than when the access token runs out.
+//   2. Each of the quarry's auth users with no other active quarry (0057) is
+//      banned, so they cannot sign in again.
+//   3. Every member's sessions are deleted, so existing refresh tokens die now
+//      rather than when the access token runs out.
 //
 // What deliberately does NOT happen: profiles.is_active is left alone. Setting
 // it to false would be redundant (step 1 already locks everyone out) and it
@@ -52,10 +53,35 @@ serve(async (body, req) => {
     throw notFound('That quarry no longer exists');
   }
 
-  const { data: members, error: membersError } = await admin
-    .from('profiles')
-    .select('id, is_active')
+  // Members (0057), with every quarry each of them belongs to, so someone who
+  // also works at another active quarry keeps signing in.
+  const { data: memberRows, error: memberRowsError } = await admin
+    .from('quarry_members')
+    .select('user_id')
     .eq('quarry_id', quarryId);
+
+  let members: { id: string; is_active: boolean; otherActive: boolean }[] = [];
+  let membersError = memberRowsError;
+  const ids = (memberRows ?? []).map((r) => r.user_id as string);
+  if (!membersError && ids.length > 0) {
+    const [{ data: profiles, error: profilesError }, { data: others, error: othersError }] =
+      await Promise.all([
+        admin.from('profiles').select('id, is_active').in('id', ids),
+        admin
+          .from('quarry_members')
+          .select('user_id, quarries!inner(is_active)')
+          .in('user_id', ids)
+          .neq('quarry_id', quarryId)
+          .eq('quarries.is_active', true),
+      ]);
+    membersError = profilesError ?? othersError;
+    const withOther = new Set((others ?? []).map((o) => o.user_id as string));
+    members = (profiles ?? []).map((p) => ({
+      id: p.id,
+      is_active: p.is_active,
+      otherActive: withOther.has(p.id),
+    }));
+  }
 
   if (membersError) {
     // The quarry flag is already set, which is the part that matters for data
@@ -69,19 +95,24 @@ serve(async (body, req) => {
     );
   }
 
-  const targets = (members ?? []).filter((m) =>
-    // On reactivation, skip anyone who is individually disabled.
+  // Reactivation skips anyone who is individually disabled. Deactivation bans
+  // only people with no other active quarry, but signs everyone out, so the
+  // app of someone who still has another quarry signs in again and switches
+  // to it.
+  const targets = members.filter((m) =>
     isActive ? m.is_active === true : true
   );
 
   let sessionsRevoked = 0;
   for (const member of targets) {
-    const { error: banError } = await admin.auth.admin.updateUserById(
-      member.id,
-      { ban_duration: isActive ? BAN_NONE : BAN_FOREVER },
-    );
-    if (banError) {
-      console.error('ban toggle failed', member.id, banError.message);
+    if (isActive || !member.otherActive) {
+      const { error: banError } = await admin.auth.admin.updateUserById(
+        member.id,
+        { ban_duration: isActive ? BAN_NONE : BAN_FOREVER },
+      );
+      if (banError) {
+        console.error('ban toggle failed', member.id, banError.message);
+      }
     }
     if (!isActive) {
       sessionsRevoked += await revokeSessions(admin, member.id);

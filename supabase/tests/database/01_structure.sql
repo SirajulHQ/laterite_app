@@ -41,8 +41,8 @@ select is(
    from pg_class c
    join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind = 'r'),
-  16,
-  'public holds exactly 16 tables (8 original domain + 3 payroll event + quarries, profiles, two counter tables, audit_log)'
+  17,
+  'public holds exactly 17 tables (8 original domain + 3 payroll event + quarries, profiles, quarry_members, two counter tables, audit_log)'
 );
 
 
@@ -133,6 +133,8 @@ select set_eq(
     -- 0055: whole-quarry deletion for the admin console. service_role only.
     'admin_delete_quarry',
     'admin_revoke_user_sessions',
+    -- 0057: replace a user's quarry memberships. service_role only.
+    'admin_set_user_quarries',
     -- 0052: per-user loads + expenses for the admin Users screens. service_role
     -- only. Deliberately listed here so adding it was a decision.
     'admin_user_activity',

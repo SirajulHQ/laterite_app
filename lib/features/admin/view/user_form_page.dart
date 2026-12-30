@@ -51,8 +51,13 @@ class _UserFormPageState extends State<UserFormPage>
   late final TextEditingController _name;
   late final TextEditingController _phone;
   late final TextEditingController _password;
+
+  /// The role applied to every selected quarry, unless [_perQuarryRoles]
+  /// overrides it. Also the single-quarry role.
   late AppRole _role;
-  String? _quarryId;
+
+  /// Quarries the user belongs to, home quarry first. Each carries its role.
+  late List<_QuarryRoleChoice> _assignments;
   late bool _active;
   bool _obscure = false;
   bool _submitting = false;
@@ -63,6 +68,16 @@ class _UserFormPageState extends State<UserFormPage>
 
   bool get _isEdit => widget.editing != null;
   bool get _isAdminAccount => widget.editing?.role == AppRole.admin;
+  bool get _multiple => _assignments.length > 1;
+
+  /// What the shared role selector shows: Admin for an admin account, the
+  /// common role when every quarry has the same one, nothing when they differ.
+  AppRole? get _selectorRole {
+    if (_isAdminAccount) return AppRole.admin;
+    if (_assignments.isEmpty) return _role;
+    final first = _assignments.first.role;
+    return _assignments.every((a) => a.role == first) ? first : null;
+  }
 
   bool _isSelf(BuildContext context) =>
       widget.editing != null &&
@@ -78,9 +93,17 @@ class _UserFormPageState extends State<UserFormPage>
       text: user == null ? _suggestPassword() : '',
     );
     _role = user?.role ?? AppRole.user;
-    _quarryId = user?.quarryId ?? widget.initialQuarryId;
+    if (_role == AppRole.admin) _role = AppRole.user;
     _active = user?.isActive ?? true;
     _quarries = widget.quarries;
+
+    _assignments = [
+      if (user != null && user.role != AppRole.admin)
+        for (final m in user.memberships) _QuarryRoleChoice(m.quarryId, m.role)
+      else if (widget.initialQuarryId != null)
+        _QuarryRoleChoice(widget.initialQuarryId!, _role),
+    ];
+    if (_assignments.isNotEmpty) _role = _assignments.first.role;
   }
 
   @override
@@ -120,10 +143,16 @@ class _UserFormPageState extends State<UserFormPage>
     return '${words[random.nextInt(words.length)]}#$digits';
   }
 
-  AdminQuarry? get _selectedQuarry =>
-      _quarries?.where((q) => q.id == _quarryId).firstOrNull;
+  AdminQuarry? _quarryById(String id) =>
+      _quarries?.where((q) => q.id == id).firstOrNull;
 
-  Future<void> _pickQuarry() async {
+  String _quarryName(String id) {
+    final q = _quarryById(id);
+    if (q == null) return 'Quarry';
+    return q.name.isEmpty ? 'Unnamed quarry' : q.name;
+  }
+
+  Future<void> _pickQuarries() async {
     final quarries = _quarries;
     if (quarries == null) return;
     if (quarries.isEmpty) {
@@ -133,22 +162,38 @@ class _UserFormPageState extends State<UserFormPage>
     final picked = await showAssignQuarrySheet(
       context,
       quarries: quarries,
-      selectedId: _quarryId,
+      selectedIds: [for (final a in _assignments) a.quarryId],
     );
-    if (picked != null && mounted) {
-      setState(() {
-        _quarryId = picked;
-        _quarryMissing = false;
-      });
-    }
+    if (picked == null || !mounted) return;
+    setState(() {
+      // Keep the roles already chosen; new quarries take the shared role.
+      final existing = {for (final a in _assignments) a.quarryId: a.role};
+      _assignments = [
+        for (final id in picked) _QuarryRoleChoice(id, existing[id] ?? _role),
+      ];
+      if (_assignments.length == 1) _role = _assignments.first.role;
+      _quarryMissing = _assignments.isEmpty;
+    });
   }
 
+  void _setSharedRole(AppRole role) => setState(() {
+    _role = role;
+    for (final a in _assignments) {
+      a.role = role;
+    }
+  });
+
   // ── Save ──────────────────────────────────────────────────────────────────
+
+  List<AdminMembership> get _memberships => [
+    for (final a in _assignments)
+      AdminMembership(quarryId: a.quarryId, role: a.role),
+  ];
 
   Future<void> _save() async {
     if (_submitting) return;
     final formOk = _formKey.currentState!.validate();
-    final quarryOk = _isAdminAccount || _quarryId != null;
+    final quarryOk = _isAdminAccount || _assignments.isNotEmpty;
     setState(() => _quarryMissing = !quarryOk);
     if (!formOk || !quarryOk) return;
 
@@ -168,11 +213,10 @@ class _UserFormPageState extends State<UserFormPage>
   Future<bool> _saveNew() async {
     final password = _password.text;
     final result = await _api.createUser(
-      quarryId: _quarryId!,
+      quarries: _memberships,
       name: _name.text.trim(),
       phone: _phone.text.trim(),
       password: password,
-      role: _role.value,
     );
     var warning = result.warning;
     if (!_active) {
@@ -195,6 +239,16 @@ class _UserFormPageState extends State<UserFormPage>
     return true;
   }
 
+  bool get _membershipsChanged {
+    final before = widget.editing!.memberships;
+    if (before.length != _assignments.length) return true;
+    for (final a in _assignments) {
+      final match = before.where((m) => m.quarryId == a.quarryId).firstOrNull;
+      if (match == null || match.role != a.role) return true;
+    }
+    return false;
+  }
+
   Future<bool> _saveEdit() async {
     final user = widget.editing!;
     final self = _isSelf(context);
@@ -202,17 +256,14 @@ class _UserFormPageState extends State<UserFormPage>
     final warnings = <String>[];
 
     final nameChanged = name != user.name;
-    final quarryChanged = !_isAdminAccount && _quarryId != user.quarryId;
-    if (nameChanged || quarryChanged) {
+    final quarriesChanged = !_isAdminAccount && _membershipsChanged;
+    if (nameChanged || quarriesChanged) {
       final result = await _api.updateUser(
         userId: user.id,
         name: nameChanged ? name : null,
-        quarryId: quarryChanged ? _quarryId : null,
+        quarries: quarriesChanged ? _memberships : null,
       );
       if (result.warning != null) warnings.add(result.warning!);
-    }
-    if (!self && !_isAdminAccount && _role != user.role) {
-      await _api.changeUserRole(userId: user.id, role: _role.value);
     }
     if (!self && !_isAdminAccount && _active != user.isActive) {
       final result = await _api.setUserActive(
@@ -328,34 +379,59 @@ class _UserFormPageState extends State<UserFormPage>
                     : validateNewPassword(v),
               ),
               SizedBox(height: d.height(14)),
-              const AppFormLabel('Role'),
+              AppFormLabel(_multiple ? 'Role in each quarry' : 'Role'),
               _RoleSelector(
-                value: _role,
+                value: _selectorRole,
                 enabled: !_submitting && !lockedRole,
-                onChanged: (role) => setState(() => _role = role),
+                onChanged: _setSharedRole,
                 lockedReason: _isAdminAccount
                     ? 'Admin accounts keep the Admin role.'
                     : self
                     ? 'You cannot change your own role.'
                     : null,
               ),
+              if (_multiple && !lockedRole) ...[
+                SizedBox(height: d.height(6)),
+                Text(
+                  'Sets the role for every quarry. Adjust any below.',
+                  style: TextStyle(
+                    color: context.colors.textSecondary,
+                    fontSize: d.font(13),
+                  ),
+                ),
+              ],
               SizedBox(height: d.height(14)),
-              const AppFormLabel('Assign quarry'),
+              AppFormLabel(_multiple ? 'Assigned quarries' : 'Assign quarry'),
               if (_isAdminAccount)
                 _InfoBox(text: 'Admins can manage every quarry.')
               else ...[
                 _QuarryField(
-                  quarry: _selectedQuarry,
+                  count: _assignments.length,
+                  summary: _assignments.length == 1
+                      ? _quarryName(_assignments.first.quarryId)
+                      : null,
                   loading: _quarries == null,
                   error: _quarryMissing,
                   enabled: !_submitting,
-                  onTap: _pickQuarry,
+                  onTap: _pickQuarries,
                 ),
+                if (_multiple) ...[
+                  SizedBox(height: d.height(10)),
+                  for (final (i, a) in _assignments.indexed) ...[
+                    if (i > 0) SizedBox(height: d.height(8)),
+                    _QuarryRoleRow(
+                      name: _quarryName(a.quarryId),
+                      role: a.role,
+                      enabled: !_submitting && !lockedRole,
+                      onChanged: (role) => setState(() => a.role = role),
+                    ),
+                  ],
+                ],
                 SizedBox(height: d.height(6)),
                 Text(
                   _quarryMissing
-                      ? 'Choose the quarry this user works at'
-                      : 'Tap to assign the quarry this user works at',
+                      ? 'Choose at least one quarry for this user'
+                      : 'Tap to choose the quarries this user works at',
                   style: TextStyle(
                     color: _quarryMissing
                         ? AppColors.error
@@ -437,6 +513,13 @@ class _UserFormPageState extends State<UserFormPage>
   );
 }
 
+/// A quarry the user is being assigned to, with its mutable role.
+class _QuarryRoleChoice {
+  _QuarryRoleChoice(this.quarryId, this.role);
+  final String quarryId;
+  AppRole role;
+}
+
 // ── Role selector ─────────────────────────────────────────────────────────────
 
 class _RoleSelector extends StatelessWidget {
@@ -447,7 +530,8 @@ class _RoleSelector extends StatelessWidget {
     this.lockedReason,
   });
 
-  final AppRole value;
+  /// Null when the quarries have different roles.
+  final AppRole? value;
   final bool enabled;
   final ValueChanged<AppRole> onChanged;
   final String? lockedReason;
@@ -541,18 +625,124 @@ class _RoleBox extends StatelessWidget {
   }
 }
 
+// ── Per-quarry role row (only when more than one quarry) ────────────────────────
+
+class _QuarryRoleRow extends StatelessWidget {
+  const _QuarryRoleRow({
+    required this.name,
+    required this.role,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final String name;
+  final AppRole role;
+  final bool enabled;
+  final ValueChanged<AppRole> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    return Container(
+      padding: d.insets(left: 14, top: 12, right: 12, bottom: 12),
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(color: AppColors.cardOutline),
+      ),
+      child: Row(
+        children: [
+          AdminQuarryIcon(size: 32),
+          SizedBox(width: d.width(12)),
+          Expanded(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: d.font(14.5),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          SizedBox(width: d.width(8)),
+          _RoleToggle(role: role, enabled: enabled, onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact Manager / Observer toggle for one quarry row.
+class _RoleToggle extends StatelessWidget {
+  const _RoleToggle({
+    required this.role,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final AppRole role;
+  final bool enabled;
+  final ValueChanged<AppRole> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    final radius = BorderRadius.circular(AppRadii.full);
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: colors.background,
+        borderRadius: radius,
+        border: Border.all(color: AppColors.cardOutline),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final r in const [AppRole.superuser, AppRole.user])
+            GestureDetector(
+              onTap: enabled ? () => onChanged(r) : null,
+              child: Container(
+                padding: d.insets(left: 12, top: 6, right: 12, bottom: 6),
+                decoration: BoxDecoration(
+                  color: role == r ? AppColors.primary : Colors.transparent,
+                  borderRadius: radius,
+                ),
+                child: Text(
+                  r.label,
+                  style: TextStyle(
+                    color: role == r ? Colors.white : colors.textSecondary,
+                    fontSize: d.font(12.5),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 // ── Quarry field ──────────────────────────────────────────────────────────────
 
 class _QuarryField extends StatelessWidget {
   const _QuarryField({
-    required this.quarry,
+    required this.count,
+    required this.summary,
     required this.loading,
     required this.error,
     required this.enabled,
     required this.onTap,
   });
 
-  final AdminQuarry? quarry;
+  final int count;
+
+  /// The single quarry's name, when exactly one is selected.
+  final String? summary;
   final bool loading;
   final bool error;
   final bool enabled;
@@ -563,7 +753,13 @@ class _QuarryField extends StatelessWidget {
     final d = context.dimensions;
     final colors = context.colors;
     final radius = BorderRadius.circular(AppRadii.md);
-    final q = quarry;
+    final label = loading
+        ? 'Loading quarries…'
+        : count == 0
+        ? 'Select quarries'
+        : count == 1
+        ? (summary ?? 'One quarry')
+        : '$count quarries selected';
     return Material(
       key: const ValueKey('user-form-quarry'),
       color: colors.card,
@@ -580,15 +776,13 @@ class _QuarryField extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  loading
-                      ? 'Loading quarries…'
-                      : (q == null
-                            ? 'Select a quarry'
-                            : (q.name.isEmpty ? 'Unnamed quarry' : q.name)),
+                  label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: q == null ? colors.textTertiary : colors.textPrimary,
+                    color: count == 0
+                        ? colors.textTertiary
+                        : colors.textPrimary,
                     fontSize: d.font(14.5),
                   ),
                 ),

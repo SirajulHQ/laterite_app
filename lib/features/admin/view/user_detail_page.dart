@@ -276,7 +276,7 @@ class _HeaderCard extends StatelessWidget {
                     ),
                     SizedBox(height: d.height(2)),
                     Text(
-                      AdminUserFilters.roleLabel(user.role),
+                      AdminUserFilters.roleLabel(user.highestRole),
                       style: TextStyle(
                         color: colors.textSecondary,
                         fontSize: d.font(13.5),
@@ -362,9 +362,22 @@ class _QuarriesCard extends StatelessWidget {
     final d = context.dimensions;
     final colors = context.colors;
     final admin = user.role == AppRole.admin;
-    final assigned = admin
-        ? quarries
-        : quarries.where((q) => q.id == user.quarryId).toList();
+    // (quarry, role in it): every quarry for an admin, else their memberships.
+    final assigned = <(AdminQuarry, AppRole?)>[
+      if (admin)
+        for (final q in quarries) (q, null)
+      else
+        for (final m in user.memberships)
+          (
+            quarries.where((q) => q.id == m.quarryId).firstOrNull ??
+                AdminQuarry.fromJson({
+                  'id': m.quarryId,
+                  'name': m.quarryName ?? '',
+                  'isActive': m.quarryActive,
+                }),
+            m.role,
+          ),
+    ];
     final count = assigned.length;
     return AppOutlinedCard(
       child: Column(
@@ -374,7 +387,9 @@ class _QuarriesCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  admin ? 'Quarries' : 'Assigned Quarry',
+                  admin
+                      ? 'Quarries'
+                      : (count > 1 ? 'Assigned Quarries' : 'Assigned Quarry'),
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontSize: d.font(17),
@@ -402,7 +417,7 @@ class _QuarriesCard extends StatelessWidget {
                 style: TextStyle(color: colors.textSecondary),
               ),
             ),
-          for (final (i, q) in assigned.indexed) ...[
+          for (final (i, (q, role)) in assigned.indexed) ...[
             if (i > 0) const AppOutlinedDivider(),
             Padding(
               padding: EdgeInsets.symmetric(vertical: d.height(12)),
@@ -433,6 +448,10 @@ class _QuarriesCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (role != null) ...[
+                    AdminRolePill(role: role),
+                    SizedBox(width: d.width(6)),
+                  ],
                   AdminActivePill(active: q.isActive),
                 ],
               ),

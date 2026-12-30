@@ -6,7 +6,8 @@ import '../model/auth_session.dart';
 import 'auth_controller.dart';
 
 /// Provides a session-scoped [RepositoryScope] above `MaterialApp`/`Navigator`
-/// for non-admin signed-in users.
+/// for non-admin signed-in users. A new repository is built whenever the user,
+/// their write access or the selected quarry changes.
 class RepositoryGate extends StatefulWidget {
   const RepositoryGate({
     super.key,
@@ -26,6 +27,7 @@ class RepositoryGate extends StatefulWidget {
 class _RepositoryGateState extends State<RepositoryGate> {
   QuarryRepository? _repository;
   String? _activeUserId;
+  String? _activeQuarryId;
   bool _activeCanWrite = false;
 
   @override
@@ -44,6 +46,7 @@ class _RepositoryGateState extends State<RepositoryGate> {
     }
 
     if (_activeUserId == session.userId &&
+        _activeQuarryId == session.quarryId &&
         _activeCanWrite == session.canWrite) {
       return;
     }
@@ -57,6 +60,7 @@ class _RepositoryGateState extends State<RepositoryGate> {
     setState(() {
       _repository = repository;
       _activeUserId = session.userId;
+      _activeQuarryId = session.quarryId;
       _activeCanWrite = session.canWrite;
     });
     repository.init();
@@ -69,6 +73,7 @@ class _RepositoryGateState extends State<RepositoryGate> {
     setState(() {
       _repository = null;
       _activeUserId = null;
+      _activeQuarryId = null;
       _activeCanWrite = false;
     });
     previous.dispose();

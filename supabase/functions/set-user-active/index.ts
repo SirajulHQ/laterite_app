@@ -58,17 +58,21 @@ serve(async (body, req) => {
     throw new ApiError('server_error', 'Could not update that user');
   }
 
-  // Reactivating inside a quarry that is itself switched off would leave the
+  // Reactivating someone whose quarries are all switched off would leave the
   // account able to sign in and see nothing, so leave the ban in place and say
-  // why.
+  // why. Any one active quarry (0057, quarry_members) is enough.
   let quarryInactive = false;
-  if (isActive && target.quarry_id) {
-    const { data: quarry } = await admin
-      .from('quarries')
-      .select('is_active')
-      .eq('id', target.quarry_id)
-      .maybeSingle();
-    quarryInactive = quarry?.is_active === false;
+  if (isActive && target.role !== 'admin') {
+    const { data: activeRows, error: activeError } = await admin
+      .from('quarry_members')
+      .select('quarry_id, quarries!inner(is_active)')
+      .eq('user_id', userId)
+      .eq('quarries.is_active', true)
+      .limit(1);
+    if (activeError) {
+      console.error('set-user-active quarry check failed', activeError.message);
+    }
+    quarryInactive = !activeError && (activeRows ?? []).length === 0;
   }
 
   const unban = isActive && !quarryInactive;
@@ -98,7 +102,7 @@ serve(async (body, req) => {
     },
     sessionsRevoked,
     warning: quarryInactive
-      ? 'The quarry is deactivated, so this user still cannot sign in.'
+      ? 'Their quarry is deactivated, so this user still cannot sign in.'
       : null,
   };
 });

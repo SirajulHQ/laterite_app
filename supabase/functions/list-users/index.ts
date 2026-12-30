@@ -4,8 +4,14 @@
 //           { quarryId }      one quarry's members (the quarry detail screen)
 // Response  { data: { quarry?: { id, name, isActive },
 //                     users: [{ id, name, phone, role, isActive, createdAt,
-//                               quarryId, quarryName, lastSignInAt,
-//                               monthEntries }] } }
+//                               quarryId, quarryName, memberships:
+//                               [{ quarryId, quarryName, role,
+//                                  quarryActive }],
+//                               lastSignInAt, monthEntries }] } }
+//
+// With a quarryId, role/quarryId/quarryName are the person's role in that
+// quarry; without one, their home quarry. memberships lists every quarry
+// they belong to, home first.
 //
 // lastSignInAt comes from Supabase Auth and monthEntries (loads + expenses
 // entered since the start of this IST month) from admin_user_activity (0052).
@@ -16,6 +22,7 @@ import type { SupabaseClient } from '../_shared/deps.ts';
 import { ApiError, notFound, serve } from '../_shared/http.ts';
 import { requireAdmin } from '../_shared/admin.ts';
 import { requireUuid } from '../_shared/validate.ts';
+import { homeFirst, membershipsByUser } from '../_shared/memberships.ts';
 
 const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 
@@ -101,27 +108,50 @@ serve(async (body, req) => {
     quarry = data;
   }
 
-  let query = admin
-    .from('profiles')
-    .select('id, name, phone, role, is_active, created_at, quarry_id')
-    .order('name', { ascending: true });
-  if (quarryId) query = query.eq('quarry_id', quarryId);
-
-  const { data, error } = await query;
-  if (error) {
-    console.error('list-users failed', error.message);
-    throw new ApiError('server_error', 'Could not load users');
+  // One quarry's members come from quarry_members (0057): someone whose home
+  // quarry is elsewhere still belongs here.
+  let memberIds: string[] | null = null;
+  if (quarryId) {
+    const { data: rows, error: membersError } = await admin
+      .from('quarry_members')
+      .select('user_id')
+      .eq('quarry_id', quarryId);
+    if (membersError) {
+      console.error('list-users members failed', membersError.message);
+      throw new ApiError('server_error', 'Could not load users');
+    }
+    memberIds = (rows ?? []).map((r) => r.user_id as string);
   }
-  const profiles = data ?? [];
 
-  // Quarry names for the "assigned quarry" line on every card.
-  const names = new Map<string, string>();
-  if (quarry) {
-    names.set(quarry.id, quarry.name);
-  } else {
-    const { data: quarries } = await admin.from('quarries').select('id, name');
-    for (const q of quarries ?? []) names.set(q.id, q.name);
+  let profiles: {
+    id: string;
+    name: string;
+    phone: string;
+    role: string;
+    is_active: boolean;
+    created_at: string;
+    quarry_id: string | null;
+  }[] = [];
+  if (memberIds === null || memberIds.length > 0) {
+    let query = admin
+      .from('profiles')
+      .select('id, name, phone, role, is_active, created_at, quarry_id')
+      .order('name', { ascending: true });
+    if (memberIds !== null) query = query.in('id', memberIds);
+
+    const { data, error } = await query;
+    if (error) {
+      console.error('list-users failed', error.message);
+      throw new ApiError('server_error', 'Could not load users');
+    }
+    profiles = data ?? [];
   }
+
+  // Every quarry each person belongs to, for the "assigned quarries" line.
+  const memberships = await membershipsByUser(
+    admin,
+    memberIds ?? undefined,
+  );
 
   const [signIns, entries] = await Promise.all([
     lastSignIns(admin, new Set(profiles.map((p) => p.id))),
@@ -132,17 +162,26 @@ serve(async (body, req) => {
     ...(quarry
       ? { quarry: { id: quarry.id, name: quarry.name, isActive: quarry.is_active } }
       : {}),
-    users: profiles.map((u) => ({
-      id: u.id,
-      name: u.name,
-      phone: u.phone,
-      role: u.role,
-      isActive: u.is_active,
-      createdAt: u.created_at,
-      quarryId: u.quarry_id,
-      quarryName: u.quarry_id ? (names.get(u.quarry_id) ?? null) : null,
-      lastSignInAt: signIns ? (signIns.get(u.id) ?? null) : null,
-      monthEntries: entries ? (entries.get(u.id) ?? 0) : null,
-    })),
+    users: profiles.map((u) => {
+      const list = homeFirst(memberships.get(u.id) ?? [], u.quarry_id);
+      // With a quarryId, role and quarry are the person's role in *that*
+      // quarry; otherwise their home quarry.
+      const here = quarryId
+        ? list.find((m) => m.quarryId === quarryId)
+        : list.find((m) => m.quarryId === u.quarry_id);
+      return {
+        id: u.id,
+        name: u.name,
+        phone: u.phone,
+        role: here?.role ?? u.role,
+        isActive: u.is_active,
+        createdAt: u.created_at,
+        quarryId: here?.quarryId ?? u.quarry_id,
+        quarryName: here?.quarryName ?? null,
+        memberships: list,
+        lastSignInAt: signIns ? (signIns.get(u.id) ?? null) : null,
+        monthEntries: entries ? (entries.get(u.id) ?? 0) : null,
+      };
+    }),
   };
 });

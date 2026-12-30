@@ -6,7 +6,9 @@
 //
 // Permanently deletes a quarry with everything in it: loads (and so its
 // challans), payments, expenses, customers, trucks, products, labour and
-// payroll, its Activity Log, and its user accounts. Cannot be undone; the only
+// payroll, its Activity Log, and the accounts of people who belong to no other
+// quarry (members of other quarries keep their account and are re-homed,
+// 0057; deleted.reassigned_users counts them). Cannot be undone; the only
 // way back is a database backup (docs/restore.md).
 //
 // The work is one SQL function, admin_delete_quarry (0055), so it happens in a

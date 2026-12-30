@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../model/auth_session.dart';
@@ -22,8 +23,7 @@ class AuthController extends ChangeNotifier {
   AuthController(SupabaseClient client) : _client = client {
     _authSubscription = client.auth.onAuthStateChange.listen((state) {
       if (state.event == AuthChangeEvent.signedOut && _session != null) {
-        _session = null;
-        notifyListeners();
+        _setSession(null);
       }
     });
   }
@@ -39,6 +39,113 @@ class AuthController extends ChangeNotifier {
   AuthSession? _session;
   AuthSession? get session => _session;
   bool get isSignedIn => _session != null;
+
+  /// Request header naming the quarry a request acts in. The database's RLS
+  /// helpers (migration 0057) accept it only for a quarry the caller belongs
+  /// to, and fall back to the home quarry when it is missing.
+  static const quarryHeader = 'x-quarry-id';
+
+  static String _quarryPrefKey(String userId) => 'active_quarry_$userId';
+
+  /// Sets the session, points every request at its quarry, then notifies.
+  /// The header is set first so a repository built by a listener already
+  /// reads the right quarry.
+  void _setSession(AuthSession? session) {
+    _session = session;
+    _applyQuarryHeader(session);
+    notifyListeners();
+  }
+
+  void _applyQuarryHeader(AuthSession? session) {
+    final client = _client;
+    if (client == null) return;
+    final headers = Map<String, String>.from(client.headers);
+    final quarryId = session == null || session.isAdmin
+        ? null
+        : session.quarryId;
+    if (quarryId == null) {
+      if (!headers.containsKey(quarryHeader)) return;
+      headers.remove(quarryHeader);
+    } else {
+      if (headers[quarryHeader] == quarryId) return;
+      headers[quarryHeader] = quarryId;
+    }
+    client.headers = headers;
+  }
+
+  /// Switches the quarry the app works in. Only quarries in
+  /// [AuthSession.memberships] are accepted; the choice is remembered on
+  /// this phone for the next sign-in.
+  Future<void> selectQuarry(String quarryId) async {
+    final current = _session;
+    if (current == null || current.quarryId == quarryId) return;
+    final next = current.withQuarry(quarryId);
+    if (identical(next, current)) return;
+    _setSession(next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_quarryPrefKey(next.userId), quarryId);
+    } catch (_) {
+      // Remembering the choice is a convenience; the switch already happened.
+    }
+  }
+
+  /// Active quarries the user belongs to, home quarry first. Empty when the
+  /// server predates multi-quarry membership (migration 0057).
+  Future<List<QuarryMembership>> _readMemberships(
+    String userId,
+    String? homeQuarryId,
+  ) async {
+    final List<dynamic> rows;
+    try {
+      rows = await _client!
+          .from('quarry_members')
+          .select(
+            'quarry_id, role, created_at, '
+            'quarries(name, address, phone, gstin, is_active)',
+          )
+          .eq('user_id', userId)
+          .order('created_at');
+    } on PostgrestException catch (error) {
+      final missingTable =
+          error.code == '42P01' ||
+          error.code == 'PGRST205' ||
+          error.message.toLowerCase().contains('quarry_members');
+      if (missingTable) return const [];
+      rethrow;
+    }
+    final list = <QuarryMembership>[
+      for (final row in rows)
+        if (row is Map)
+          ?QuarryMembership.fromRow(Map<String, dynamic>.from(row)),
+    ];
+    final home = list.indexWhere((m) => m.quarryId == homeQuarryId);
+    if (home > 0) list.insert(0, list.removeAt(home));
+    return list;
+  }
+
+  /// Adds the user's memberships to [base] and selects a quarry: the one
+  /// last chosen on this phone if it is still theirs, else the home quarry,
+  /// else the first.
+  Future<AuthSession> _withMemberships(AuthSession base) async {
+    if (base.isAdmin) return base;
+    final list = await _readMemberships(base.userId, base.quarryId);
+    if (list.isEmpty) return base;
+
+    String? saved;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      saved = prefs.getString(_quarryPrefKey(base.userId));
+    } catch (_) {}
+
+    bool has(String? id) => id != null && list.any((m) => m.quarryId == id);
+    final pick = has(saved)
+        ? saved!
+        : has(base.quarryId)
+        ? base.quarryId!
+        : list.first.quarryId;
+    return base.withMemberships(list).withQuarry(pick);
+  }
 
   Future<Map<String, dynamic>?> _readProfile(
     String userId,
@@ -72,7 +179,8 @@ class AuthController extends ChangeNotifier {
     final role = AppRole.fromValue(data['role'] as String?);
     if (role == null) return (session: null, disabled: false);
 
-    return (session: AuthSession.fromProfile(data), disabled: false);
+    final session = await _withMemberships(AuthSession.fromProfile(data));
+    return (session: session, disabled: false);
   }
 
   Future<void> login(String phone, String password) async {
@@ -94,8 +202,7 @@ class AuthController extends ChangeNotifier {
       final result = await _fetchProfile(userId);
       if (result.session == null) {
         await _client.auth.signOut();
-        _session = null;
-        notifyListeners();
+        _setSession(null);
         throw AuthFailure(
           result.disabled
               ? 'Your account has been disabled. Contact your admin.'
@@ -103,8 +210,7 @@ class AuthController extends ChangeNotifier {
         );
       }
 
-      _session = result.session;
-      notifyListeners();
+      _setSession(result.session);
     } on AuthFailure {
       rethrow;
     } on AuthException {
@@ -125,33 +231,31 @@ class AuthController extends ChangeNotifier {
   Future<void> restoreSession() async {
     final userId = _client!.auth.currentSession?.user.id;
     if (userId == null) {
-      _session = null;
-      notifyListeners();
+      _setSession(null);
       return;
     }
 
+    AuthSession? restored;
     try {
       final result = await _fetchProfile(userId);
       if (result.session == null) {
         if (result.disabled) {
           await _client.auth.signOut();
         }
-        _session = null;
       } else {
-        _session = result.session;
+        restored = result.session;
       }
     } catch (_) {
-      _session = null;
+      restored = null;
     }
-    notifyListeners();
+    _setSession(restored);
   }
 
   Future<void> logout() async {
     try {
       await _client!.auth.signOut();
     } catch (_) {}
-    _session = null;
-    notifyListeners();
+    _setSession(null);
   }
 
   /// Re-authenticates with [currentPassword] before updating to [newPassword].

@@ -1,25 +1,34 @@
 // POST update-user
 //
-// Request   { userId, name?, quarryId? }
-// Response  { data: { user: {...}, sessionsRevoked } }
+// Request   { userId, name?, quarries?: [{ quarryId, role }] }
+//           (legacy: quarryId? moves the home quarry, keeping the role)
+// Response  { data: { user: {...}, sessionsRevoked, warning } }
 //
-// Renames an account and/or moves a quarry member to another quarry. Role,
-// password and active state have their own functions; this one changes
-// nothing else.
+// Renames an account and/or replaces the quarries it belongs to, with a role
+// in each (admin_set_user_quarries, 0057). Password and active state have
+// their own functions; this one changes nothing else.
 //
 // Refused:
 //   * another admin's account (admins exist only through the bootstrap script);
 //   * giving an admin a quarry (profiles_quarry_scope_ck would refuse it too).
 // An admin may rename themselves.
 //
-// Moving quarries revokes the person's sessions: their token carries the old
-// quarry, so they sign in again and see the new one. Their sign-in ban then
-// follows the new quarry: banned if it, or the account, is switched off.
+// Changing quarries or roles revokes the person's sessions, so the app signs
+// in again and picks up the new set. Their sign-in ban then follows the
+// result: banned if the account is switched off or none of their quarries is
+// active.
 
 import { ApiError, badRequest, forbidden, notFound, serve } from '../_shared/http.ts';
 import { requireAdmin, revokeSessions } from '../_shared/admin.ts';
 import { requireString, requireUuid } from '../_shared/validate.ts';
 import { BAN_FOREVER, BAN_NONE } from '../_shared/users.ts';
+import {
+  type MembershipInput,
+  membershipsByUser,
+  optionalMemberships,
+  requireQuarries,
+  setMemberships,
+} from '../_shared/memberships.ts';
 
 serve(async (body, req) => {
   const { admin, caller } = await requireAdmin(req);
@@ -29,12 +38,13 @@ serve(async (body, req) => {
     body.name === undefined
       ? null
       : requireString(body, 'name', { label: 'Name', max: 120 });
-  const quarryId =
-    body.quarryId === undefined
+  const quarries = optionalMemberships(body);
+  const legacyQuarryId =
+    quarries !== null || body.quarryId === undefined
       ? null
       : requireUuid(body, 'quarryId', 'Quarry');
 
-  if (name === null && quarryId === null) {
+  if (name === null && quarries === null && legacyQuarryId === null) {
     throw badRequest('Nothing to change');
   }
 
@@ -53,46 +63,62 @@ serve(async (body, req) => {
     if (target.id !== caller.id) {
       throw forbidden('Admin accounts cannot be changed here');
     }
-    if (quarryId !== null) {
+    if (quarries !== null || legacyQuarryId !== null) {
       throw badRequest('An admin account is not assigned to a quarry');
     }
   }
 
-  let newQuarryActive: boolean | null = null;
-  const moving = quarryId !== null && quarryId !== target.quarry_id;
-  if (moving) {
-    const { data: quarry } = await admin
-      .from('quarries')
-      .select('id, is_active')
-      .eq('id', quarryId)
-      .maybeSingle();
-    if (!quarry) throw notFound('That quarry no longer exists');
-    newQuarryActive = quarry.is_active;
+  const before = (await membershipsByUser(admin, [userId])).get(userId) ?? [];
+
+  // The legacy single-quarry move becomes "this one quarry, same role".
+  let wanted: MembershipInput[] | null = quarries;
+  if (legacyQuarryId !== null && legacyQuarryId !== target.quarry_id) {
+    wanted = [{ quarryId: legacyQuarryId, role: target.role }];
   }
 
-  const patch: Record<string, unknown> = {};
-  if (name !== null && name !== target.name) patch.name = name;
-  if (moving) patch.quarry_id = quarryId;
+  const changed =
+    wanted !== null &&
+    (wanted.length !== before.length ||
+      wanted.some(
+        (w) =>
+          !before.some((b) => b.quarryId === w.quarryId && b.role === w.role),
+      ));
 
-  let updated = target as Record<string, unknown>;
-  if (Object.keys(patch).length > 0) {
-    const { data, error } = await admin
+  let active = new Map<string, boolean>();
+  if (wanted !== null && changed) {
+    active = await requireQuarries(admin, wanted.map((w) => w.quarryId));
+  }
+
+  if (name !== null && name !== target.name) {
+    const { error } = await admin
       .from('profiles')
-      .update(patch)
-      .eq('id', userId)
-      .select('id, name, phone, role, quarry_id, is_active, created_at')
-      .maybeSingle();
-    if (error || !data) {
-      console.error('update-user failed', error?.message);
+      .update({ name })
+      .eq('id', userId);
+    if (error) {
+      console.error('update-user rename failed', error.message);
       throw new ApiError('server_error', 'Could not update that user');
     }
-    updated = data;
+  }
+
+  if (wanted !== null && changed) {
+    await setMemberships(admin, userId, wanted);
+  }
+
+  const { data: updated, error: reloadError } = await admin
+    .from('profiles')
+    .select('id, name, phone, role, quarry_id, is_active, created_at')
+    .eq('id', userId)
+    .maybeSingle();
+  if (reloadError || !updated) {
+    console.error('update-user reload failed', reloadError?.message);
+    throw new ApiError('server_error', 'Could not update that user');
   }
 
   let sessionsRevoked = 0;
   let warning: string | null = null;
-  if (moving) {
-    const canSignIn = target.is_active && newQuarryActive === true;
+  if (changed) {
+    const anyActive = [...active.values()].some((a) => a);
+    const canSignIn = target.is_active && anyActive;
     const { error: banError } = await admin.auth.admin.updateUserById(userId, {
       ban_duration: canSignIn ? BAN_NONE : BAN_FOREVER,
     });
@@ -100,10 +126,16 @@ serve(async (body, req) => {
       console.error('update-user ban toggle failed', userId, banError.message);
     }
     sessionsRevoked = await revokeSessions(admin, userId);
-    if (target.is_active && newQuarryActive === false) {
-      warning = 'The new quarry is deactivated, so this user cannot sign in yet.';
+    if (target.is_active && !anyActive) {
+      warning = active.size > 1
+        ? 'Those quarries are deactivated, so this user cannot sign in yet.'
+        : 'The new quarry is deactivated, so this user cannot sign in yet.';
     }
   }
+
+  const after = changed
+    ? ((await membershipsByUser(admin, [userId])).get(userId) ?? [])
+    : before;
 
   return {
     user: {
@@ -113,6 +145,7 @@ serve(async (body, req) => {
       role: updated.role,
       quarryId: updated.quarry_id,
       isActive: updated.is_active,
+      memberships: after,
     },
     sessionsRevoked,
     warning,

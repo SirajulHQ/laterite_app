@@ -126,16 +126,21 @@ class AdminApi {
         .toList();
   }
 
-  /// Renames a user and/or moves them to another quarry.
+  /// Renames a user and/or replaces the quarries they belong to, with a role
+  /// in each ([quarries]). [quarryId] is the older single-quarry move.
   Future<({AdminUser user, int sessionsRevoked, String? warning})> updateUser({
     required String userId,
     String? name,
     String? quarryId,
+    List<AdminMembership>? quarries,
   }) async {
     final data = await _invoke('update-user', {
       'userId': userId,
       'name': ?name,
-      'quarryId': ?quarryId,
+      if (quarries != null)
+        'quarries': _membershipsJson(quarries)
+      else
+        'quarryId': ?quarryId,
     });
     return (
       user: AdminUser.fromJson(Map<String, dynamic>.from(data['user'] as Map)),
@@ -148,19 +153,19 @@ class AdminApi {
   Future<void> deleteUser(String userId) =>
       _invoke('delete-user', {'userId': userId});
 
+  /// Creates an account in one or more quarries, with a role in each. The
+  /// first quarry is the user's home quarry.
   Future<({AdminUser user, String? warning})> createUser({
-    required String quarryId,
+    required List<AdminMembership> quarries,
     required String name,
     required String phone,
     required String password,
-    required String role,
   }) async {
     final data = await _invoke('create-user', {
-      'quarryId': quarryId,
+      'quarries': _membershipsJson(quarries),
       'name': name,
       'phone': phone,
       'password': password,
-      'role': role,
     });
     return (
       user: AdminUser.fromJson(Map<String, dynamic>.from(data['user'] as Map)),
@@ -250,4 +255,8 @@ class AdminApi {
   }
 
   int _int(Object? value) => value is num ? value.toInt() : 0;
+
+  List<Map<String, String>> _membershipsJson(List<AdminMembership> list) => [
+    for (final m in list) {'quarryId': m.quarryId, 'role': m.role.value},
+  ];
 }
