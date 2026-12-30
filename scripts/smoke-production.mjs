@@ -76,6 +76,8 @@ const FUNCTIONS = [
   'change-user-role',
   'reset-user-password',
   'set-user-active',
+  'update-user',
+  'delete-user',
 ];
 
 // ── Harness ─────────────────────────────────────────────────────────────────
@@ -206,7 +208,7 @@ async function checkAnonLockedOut() {
 
 // ── 3. Every Edge Function is deployed and rejects a bogus token ────────────
 // Probing with a deliberately invalid bearer token is the only way to check all
-// nine — including the ones that write — without any risk of a write. A 404
+// eleven — including the ones that write — without any risk of a write. A 404
 // means the function is not deployed. A 200 would mean it accepted a forged
 // token, which is the thing we most want to know.
 async function checkFunctions() {

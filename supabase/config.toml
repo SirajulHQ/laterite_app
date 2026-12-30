@@ -131,5 +131,11 @@ verify_jwt = true
 [functions.set-user-active]
 verify_jwt = true
 
+[functions.update-user]
+verify_jwt = true
+
+[functions.delete-user]
+verify_jwt = true
+
 [analytics]
 enabled = false

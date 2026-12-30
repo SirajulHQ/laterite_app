@@ -6,14 +6,14 @@ import '../../../core/utils/dimensions.dart';
 import '../../../core/utils/error_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_widgets.dart';
-import '../../auth/controller/auth_scope.dart';
 import '../../auth/model/permissions.dart';
 import '../controller/admin_api.dart';
 import '../model/admin_quarry.dart';
 import '../model/admin_user.dart';
-import 'add_user_page.dart';
+import '../model/admin_user_filters.dart';
 import 'quarry_form_page.dart';
-import '../widgets/user_actions_sheet.dart';
+import 'user_detail_page.dart';
+import 'user_form_page.dart';
 
 /// Quarry details and user management page for admins.
 class QuarryDetailPage extends StatefulWidget {
@@ -128,19 +128,21 @@ class _QuarryDetailPageState extends State<QuarryDetailPage>
   }
 
   Future<void> _openAddUser() async {
-    await Navigator.push(
+    await Navigator.push<bool>(
       context,
-      MaterialPageRoute(builder: (_) => AddUserPage(quarryId: _quarry.id)),
+      MaterialPageRoute(
+        builder: (_) => UserFormPage(initialQuarryId: _quarry.id),
+      ),
     );
     if (mounted) _load();
   }
 
-  Future<void> _openUserActions(AdminUser user) async {
-    final selfId = AuthScope.of(context).session?.userId;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => UserActionsSheet(user: user, isSelf: user.id == selfId),
+  Future<void> _openUser(AdminUser user) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => UserDetailPage(user: user, quarries: [_quarry]),
+      ),
     );
     if (mounted) _load();
   }
@@ -289,7 +291,7 @@ class _QuarryDetailPageState extends State<QuarryDetailPage>
       for (final user in users)
         Padding(
           padding: EdgeInsets.only(bottom: Dimensions.height10),
-          child: _UserTile(user: user, onTap: () => _openUserActions(user)),
+          child: _UserTile(user: user, onTap: () => _openUser(user)),
         ),
     ];
   }
@@ -352,7 +354,7 @@ class _UserTile extends StatelessWidget {
                       borderRadius: BorderRadius.circular(Dimensions.radius20),
                     ),
                     child: Text(
-                      user.role.name == 'superuser' ? 'Superuser' : 'User',
+                      AdminUserFilters.roleLabel(user.role),
                       style: const TextStyle(
                         color: AppColors.primary,
                         fontWeight: FontWeight.w700,

@@ -155,6 +155,7 @@ regardless of the confirmation setting.
 | `0049_load_linked_payments_only.sql`       | clears test opening/unlinked rows; fixes opening at 0; requires, validates and caps every payment against one live customer load                                                                                                                                                             |
 | `0050_labour_payroll.sql`                  | labour payroll: wage columns with RPC-only worker writes (`save_labour_worker`), attendance / dated overtime / advance tables and RPCs, payroll summary and wage ledger reads, salary settlement classification (`settles_through`), payroll-period guards on salary expenses and crew loads |
 | `0051_admin_overview_today.sql`            | `v_admin_quarry_overview` gains `today_log_count` (audit events since IST midnight) and `today_sales` (live loads since IST midnight); read only through `list-quarries`, so admins still touch no tenant table                                                                                                               |
+| `0052_admin_user_activity.sql`             | `admin_user_activity(from, to)`: loads + expenses entered per user (audit inserts) in a window, service_role only, read through `list-users`; adds `audit_log_created_idx` |
 
 ### Edge Functions
 
@@ -164,6 +165,7 @@ supabase/functions/
   create-quarry/  update-quarry/  set-quarry-active/
   create-user/    list-users/     list-quarries/
   change-user-role/  reset-user-password/  set-user-active/
+  update-user/    delete-user/
 ```
 
 ---
@@ -1048,7 +1050,7 @@ year's sequence rather than the old one's.
 
 ## 9. Edge Functions
 
-Nine functions, all `POST`, all `verify_jwt = true`. Every one calls
+Eleven functions, all `POST`, all `verify_jwt = true`. Every one calls
 `requireAdmin(req)` first and returns **403** otherwise.
 
 Consistent shapes:
@@ -1080,14 +1082,16 @@ row.
 | `set-quarry-active`   | `{ quarryId, isActive }`                                                                         | `{ quarry, usersAffected, sessionsRevoked }`                                                    |
 | `create-user`         | `{ quarryId, name, phone, password, role }`                                                      | `{ user: { id, name, phone, role, quarryId, tempPassword }, warning }`                          |
 | `list-quarries`       | `{ includeInactive? }`                                                                           | `{ quarries: [{ …, userCount, activeUserCount, superuserCount, todayLogCount, todaySales }] }` |
-| `list-users`          | `{ quarryId }`                                                                                   | `{ quarry, users: [{ id, name, phone, role, isActive, createdAt }] }`                           |
+| `list-users`          | `{ quarryId? }` (omit for every account, admins included)                                       | `{ quarry?, users: [{ id, name, phone, role, isActive, createdAt, quarryId, quarryName, lastSignInAt, monthEntries }] }` |
 | `change-user-role`    | `{ userId, role }`                                                                               | `{ user, sessionsRevoked }`                                                                     |
 | `reset-user-password` | `{ userId, password }`                                                                           | `{ userId, phone, tempPassword, sessionsRevoked }`                                              |
 | `set-user-active`     | `{ userId, isActive }`                                                                           | `{ user, sessionsRevoked, warning }`                                                            |
+| `update-user`         | `{ userId, name?, quarryId? }` (moving quarry revokes sessions)                                  | `{ user, sessionsRevoked, warning }`                                   |
+| `delete-user`         | `{ userId }` (account must be deactivated first; never self or an admin)                         | `{ userId }`                                                           |
 
 ### Admin screens (phase 4)
 
-The Flutter app's `admin` role (`lib/features/admin/`) calls all nine of the
+The Flutter app's `admin` role (`lib/features/admin/`) calls all eleven of the
 above through `supabase.functions.invoke` — never a direct table write, and
 the service-role key never leaves this backend. **MFA is not implemented in
 the app.** To require it for the admin account today, enrol a factor from the
@@ -1351,7 +1355,7 @@ environment. Locally the CLI injects them; `supabase start` prints the local
 service-role key.
 
 ```powershell
-supabase functions serve                     # all nine, with hot reload
+supabase functions serve                     # all eleven, with hot reload
 supabase functions serve create-quarry       # just one
 ```
 
@@ -1539,10 +1543,10 @@ likely way for this deploy to look fine and not work.
 supabase functions deploy
 ```
 
-Deploys all nine. `_shared/` is skipped automatically — a leading underscore
+Deploys all eleven. `_shared/` is skipped automatically — a leading underscore
 marks it as not-a-function, which is why the shared modules live there.
 
-`verify_jwt` comes from `config.toml`, where all nine are set to `true`:
+`verify_jwt` comes from `config.toml`, where all eleven are set to `true`:
 
 ```toml
 [functions.create-quarry]
@@ -1558,7 +1562,7 @@ own their auth check. Ours already do. `requireAdmin()` verifies the token with
 default cannot silently open these functions up. (Content rephrased for
 compliance with licensing restrictions.)
 
-Verify: Dashboard → Edge Functions should list nine. Step 6 checks all nine
+Verify: Dashboard → Edge Functions should list eleven. Step 6 checks all eleven
 over HTTP.
 
 ### 3. Edge Function secrets
@@ -1650,7 +1654,7 @@ node scripts/smoke-production.mjs
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Auth configuration | all five settings from step 4, read back from `GET /auth/v1/settings` — the live values, not what you think you clicked                                                                                                                                                                                         |
 | Anon lockout       | the key that ships inside the app opens nothing: refused on all 8 tables, `audit_log`, `quarries`, `profiles` and all 3 views; cannot call `recently_deleted()`; `private.*` is a 404                                                                                                                           |
-| Edge Functions     | all nine are deployed and reject a forged token (404 = not deployed, 200 = accepting forged tokens)                                                                                                                                                                                                             |
+| Edge Functions     | all eleven are deployed and reject a forged token (404 = not deployed, 200 = accepting forged tokens)                                                                                                                                                                                                             |
 | Admin path         | sign-in works; the **hook is on** (`user_role` claim present); token expiry ≤ 30 min; all 8 tables, 3 views and `audit_log` exist _and are empty for an admin_; `recently_deleted()` and `sales_trend()` are deployed; `list-quarries` and `list-users` run, which also proves the service-role env is wired up |
 
 The admin group is skipped if `SMOKE_ADMIN_PHONE`/`SMOKE_ADMIN_PASSWORD` are

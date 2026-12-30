@@ -105,6 +105,38 @@ class AdminApi {
     return (quarry: quarry, users: users);
   }
 
+  /// Every account on the platform, admins included, for the Users tab.
+  Future<List<AdminUser>> listAllUsers() async {
+    final data = await _invoke('list-users', const {});
+    final rows = data['users'] as List? ?? const [];
+    return rows
+        .whereType<Map>()
+        .map((u) => AdminUser.fromJson(Map<String, dynamic>.from(u)))
+        .toList();
+  }
+
+  /// Renames a user and/or moves them to another quarry.
+  Future<({AdminUser user, int sessionsRevoked, String? warning})> updateUser({
+    required String userId,
+    String? name,
+    String? quarryId,
+  }) async {
+    final data = await _invoke('update-user', {
+      'userId': userId,
+      'name': ?name,
+      'quarryId': ?quarryId,
+    });
+    return (
+      user: AdminUser.fromJson(Map<String, dynamic>.from(data['user'] as Map)),
+      sessionsRevoked: _int(data['sessionsRevoked']),
+      warning: data['warning'] as String?,
+    );
+  }
+
+  /// Permanently deletes a deactivated, non-admin account.
+  Future<void> deleteUser(String userId) =>
+      _invoke('delete-user', {'userId': userId});
+
   Future<({AdminUser user, String? warning})> createUser({
     required String quarryId,
     required String name,

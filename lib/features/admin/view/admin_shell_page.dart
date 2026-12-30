@@ -16,9 +16,10 @@ import '../../auth/view/change_password_page.dart';
 import '../../auth/view/login_page.dart' show LoginPage;
 import '../controller/admin_api.dart';
 import '../model/admin_quarry.dart';
-import 'add_user_page.dart';
+import 'admin_users_tab.dart';
 import 'quarry_detail_page.dart';
 import 'quarry_form_page.dart';
+import 'user_form_page.dart';
 
 enum _AdminTab { overview, users, quarries, settings }
 
@@ -91,48 +92,13 @@ class _AdminShellPageState extends State<AdminShellPage>
     if (mounted) _load();
   }
 
-  /// A user belongs to a quarry, so "Add User" first asks which one.
+  /// The form picks the user's quarry itself.
   Future<void> _addUser() async {
-    final quarries = _quarries;
-    if (quarries == null || quarries.isEmpty) {
-      ToastificationHelper.showError(context, 'Create a quarry first.');
-      return;
-    }
-    final AdminQuarry? picked;
-    if (quarries.length == 1) {
-      picked = quarries.first;
-    } else {
-      picked = await showModalBottomSheet<AdminQuarry>(
-        context: context,
-        showDragHandle: true,
-        builder: (sheetContext) => SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              const ListTile(
-                title: Text(
-                  'Select quarry',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-              for (final q in quarries)
-                ListTile(
-                  title: Text(q.name.isEmpty ? 'Unnamed quarry' : q.name),
-                  subtitle: q.address.isEmpty ? null : Text(q.address),
-                  onTap: () => Navigator.pop(sheetContext, q),
-                ),
-            ],
-          ),
-        ),
-      );
-    }
-    if (picked == null || !mounted) return;
-    final quarryId = picked.id;
-    await Navigator.push(
+    final saved = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(builder: (_) => AddUserPage(quarryId: quarryId)),
+      MaterialPageRoute(builder: (_) => UserFormPage(quarries: _quarries)),
     );
-    if (mounted) _load();
+    if (saved == true && mounted) _load();
   }
 
   Future<void> _confirmLogout() async {
@@ -158,7 +124,12 @@ class _AdminShellPageState extends State<AdminShellPage>
     return Scaffold(
       backgroundColor: context.colors.background,
       appBar: SlateAppBar(
-        title: 'Admin Console',
+        title: switch (_tab) {
+          _AdminTab.overview => 'Admin Console',
+          _AdminTab.users => 'Users',
+          _AdminTab.quarries => 'Quarries',
+          _AdminTab.settings => 'Settings',
+        },
         subtitle: AppInfo.adminRegion,
         automaticallyImplyLeading: false,
         toolbarHeight: d.height(66, minScale: 0.9),
@@ -191,6 +162,7 @@ class _AdminShellPageState extends State<AdminShellPage>
       ),
       body: switch (_tab) {
         _AdminTab.settings => _buildSettings(),
+        _AdminTab.users => AdminUsersTab(quarries: _quarries),
         _ => RefreshIndicator(onRefresh: _refresh, child: _buildTabBody()),
       },
       bottomNavigationBar: _buildNavBar(),
@@ -279,13 +251,7 @@ class _AdminShellPageState extends State<AdminShellPage>
     }
     return switch (_tab) {
       _AdminTab.overview => _buildOverview(quarries),
-      _AdminTab.users => _buildQuarryList(
-        quarries,
-        header: 'Users by quarry',
-        subtitleBuilder: (q) =>
-            '${q.activeUserCount ?? 0} active of ${q.userCount ?? 0} users · '
-            '${q.superuserCount ?? 0} superuser(s)',
-      ),
+
       _ => _buildQuarryList(
         quarries,
         header: 'All quarries',

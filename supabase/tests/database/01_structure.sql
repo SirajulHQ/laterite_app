@@ -131,6 +131,9 @@ select set_eq(
     order by p.proname$$,
   array[
     'admin_revoke_user_sessions',
+    -- 0052: per-user loads + expenses for the admin Users screens. service_role
+    -- only. Deliberately listed here so adding it was a decision.
+    'admin_user_activity',
     'create_load',
     'custom_access_token_hook',
     -- 0024: one customer's merged, paged ledger. Deliberately listed here so
