@@ -505,7 +505,7 @@ class ReportCalendarGrid extends StatelessWidget {
                   final cellIndex = row * 7 + col;
                   final dayNum = cellIndex - startOffset + 1;
                   if (dayNum < 1 || dayNum > daysInMonth) {
-                    return SizedBox(width: cellSize, height: cellSize);
+                    return Expanded(child: SizedBox(height: cellSize));
                   }
                   final day = DateTime(month.year, month.month, dayNum);
                   final isFrom = _sameDay(day, from);
@@ -525,30 +525,33 @@ class ReportCalendarGrid extends StatelessWidget {
                   }
                   if (future) textColor = colors.textTertiary;
 
-                  return GestureDetector(
-                    onTap: future ? null : () => onTap(day),
-                    child: SizedBox(
-                      width: cellSize,
-                      height: cellSize,
-                      child: Center(
-                        child: Container(
-                          width: d.scale(32),
-                          height: d.scale(32),
-                          alignment: Alignment.center,
-                          decoration: bg == null
-                              ? null
-                              : BoxDecoration(
-                                  color: bg,
-                                  shape: BoxShape.circle,
-                                ),
-                          child: Text(
-                            '$dayNum',
-                            style: TextStyle(
-                              color: textColor,
-                              fontSize: d.font(13),
-                              fontWeight: isEndpoint
-                                  ? FontWeight.w700
-                                  : FontWeight.w400,
+                  // Expanded so each column lines up with the weekday header.
+                  return Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: future ? null : () => onTap(day),
+                      child: SizedBox(
+                        height: cellSize,
+                        child: Center(
+                          child: Container(
+                            width: d.scale(32),
+                            height: d.scale(32),
+                            alignment: Alignment.center,
+                            decoration: bg == null
+                                ? null
+                                : BoxDecoration(
+                                    color: bg,
+                                    shape: BoxShape.circle,
+                                  ),
+                            child: Text(
+                              '$dayNum',
+                              style: TextStyle(
+                                color: textColor,
+                                fontSize: d.font(13),
+                                fontWeight: isEndpoint
+                                    ? FontWeight.w700
+                                    : FontWeight.w400,
+                              ),
                             ),
                           ),
                         ),

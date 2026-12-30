@@ -8,6 +8,7 @@ import '../../../core/utils/quarry_time.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/slate_app_bar.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/date_pick_sheets.dart';
 import '../../customers/model/customer.dart';
 import '../../../core/enums/enums.dart';
 import '../../products/model/product.dart';
@@ -222,11 +223,13 @@ class _LoadFormPageState extends State<LoadFormPage>
 
   Future<void> _pickDate() async {
     // Dates are quarry (IST) days, whatever timezone the phone is in.
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: QuarryTime.dayOfInstant(_loadedAt),
-      firstDate: DateTime(2020),
-      lastDate: QuarryTime.today().add(const Duration(days: 1)),
+    final today = QuarryTime.today();
+    final picked = await showSingleDateSheet(
+      context,
+      initial: QuarryTime.dayOfInstant(_loadedAt),
+      today: today,
+      // Loads may be entered a day ahead.
+      lastSelectable: today.add(const Duration(days: 1)),
     );
     if (!mounted || picked == null) return;
     // Keep the load's IST time of day on the newly picked IST date.

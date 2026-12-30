@@ -8,6 +8,7 @@ import '../../../core/utils/quarry_time.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_search_field.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/date_pick_sheets.dart';
 import '../../../core/widgets/paged_list_controller.dart';
 import '../../../core/widgets/paged_list_footer.dart';
 import '../../../core/widgets/slate_app_bar.dart';
@@ -975,11 +976,10 @@ class _PaymentsFilterSheetState extends State<_PaymentsFilterSheet> {
 
   Future<void> _pickDateRange(BuildContext context) async {
     final today = QuarryTime.today();
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2020),
-      lastDate: today,
-      initialDateRange:
+    final picked = await showDateRangeSheet(
+      context,
+      today: today,
+      initial:
           _draft.dateRange ??
           DateTimeRange(
             start: today.subtract(const Duration(days: 6)),

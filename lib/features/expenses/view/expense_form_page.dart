@@ -12,6 +12,7 @@ import '../../../core/utils/image_helper.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_form_widgets.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/date_pick_sheets.dart';
 import '../../../core/widgets/slate_app_bar.dart';
 import '../../auth/model/permissions.dart';
 import '../../labour/model/labour.dart';
@@ -186,11 +187,10 @@ class _ExpenseFormPageState extends State<ExpenseFormPage>
   Future<void> _pickDate() async {
     // Dates are quarry (IST) days, whatever timezone the phone is in.
     final today = QuarryTime.today();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: QuarryTime.dayOfInstant(_spentAt),
-      firstDate: DateTime(2020),
-      lastDate: today,
+    final picked = await showSingleDateSheet(
+      context,
+      initial: QuarryTime.dayOfInstant(_spentAt),
+      today: today,
     );
     if (picked != null) {
       final moved = QuarryTime.onDay(_spentAt, picked);

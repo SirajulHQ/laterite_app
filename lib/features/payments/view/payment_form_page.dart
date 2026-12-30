@@ -9,6 +9,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/quarry_time.dart';
 import '../../../core/utils/toastification_helper.dart';
 import '../../../core/widgets/app_form_widgets.dart';
+import '../../../core/widgets/date_pick_sheets.dart';
 import '../../../core/widgets/slate_app_bar.dart';
 import '../../auth/model/permissions.dart';
 import '../../customers/model/customer.dart';
@@ -308,11 +309,10 @@ class _PaymentFormPageState extends State<PaymentFormPage>
 
   Future<void> _pickDate() async {
     final today = QuarryTime.today();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _paidDay,
-      firstDate: DateTime(2020),
-      lastDate: today,
+    final picked = await showSingleDateSheet(
+      context,
+      initial: _paidDay,
+      today: today,
     );
     if (picked == null || !mounted) return;
     setState(() => _paidDay = DateTime(picked.year, picked.month, picked.day));
