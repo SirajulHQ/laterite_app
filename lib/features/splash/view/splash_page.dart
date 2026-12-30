@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/apptheme/apptheme.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/dimensions.dart';
 import '../../admin/view/admin_shell_page.dart';
 import '../../auth/controller/auth_scope.dart';
@@ -95,12 +96,8 @@ class _SplashPageState extends State<SplashPage>
                   opacity: _fade,
                   child: ScaleTransition(
                     scale: _scale,
-                    child: Image.asset(
-                      'assets/images/branding.png',
-                      width: dimensions.width(218, maxScale: 1.05),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => const _TextFallback(),
-                    ),
+                    child: const _BrandMark(),
+
                   ),
                 ),
               ),
@@ -155,9 +152,10 @@ class _SplashPageState extends State<SplashPage>
   }
 }
 
-/// Shown only if the branding asset fails to load.
-class _TextFallback extends StatelessWidget {
-  const _TextFallback();
+/// The launch mark: the amber quarry tile and the app's name. Built in code
+/// rather than from an image so it never names one particular business.
+class _BrandMark extends StatelessWidget {
+  const _BrandMark();
 
   @override
   Widget build(BuildContext context) {
@@ -166,22 +164,28 @@ class _TextFallback extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: dimensions.scale(72),
-          height: dimensions.scale(72),
+          key: const ValueKey('splash-brand-mark'),
+          width: dimensions.scale(80),
+          height: dimensions.scale(80),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: AppColors.accent,
-            borderRadius: BorderRadius.circular(dimensions.scale(16)),
+            borderRadius: BorderRadius.circular(dimensions.scale(18)),
           ),
-          child: Icon(
-            Icons.terrain_rounded,
-            size: dimensions.scale(40),
-            color: AppColors.onAccent,
+          child: Image.asset(
+            'assets/icons/container_icon.png',
+            width: dimensions.scale(42),
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => Icon(
+              Icons.terrain_rounded,
+              size: dimensions.scale(40),
+              color: AppColors.onAccent,
+            ),
           ),
         ),
-        SizedBox(height: dimensions.height(16)),
+        SizedBox(height: dimensions.height(18)),
         Text(
-          'Quarry Manager',
+          AppInfo.appName,
           style: TextStyle(
             color: Colors.white,
             fontSize: dimensions.font(24),
@@ -190,7 +194,7 @@ class _TextFallback extends StatelessWidget {
         ),
         SizedBox(height: dimensions.height(4)),
         Text(
-          'Malappuram Crusher & Dispatch',
+          'Loads, sales and payments',
           style: TextStyle(
             color: Colors.white.withValues(alpha: 0.72),
             fontSize: dimensions.font(14),

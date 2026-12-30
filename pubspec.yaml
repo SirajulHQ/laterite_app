@@ -1,5 +1,5 @@
 name: quarry_manager
-description: "A new Flutter project."
+description: "Quarry Manager: loads, sales, payments, expenses and labour for quarries."
 publish_to: "none" # Remove this line if you wish to publish to pub.dev
 version: 1.0.0+1
 
@@ -9,8 +9,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  cupertino_icons: ^1.0.8
-  http: ^1.2.2
   intl: ^0.19.0
   toastification: ^3.2.0
   shared_preferences: ^2.5.5
@@ -32,6 +30,8 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # Test-only: MockClient stands in for Supabase's HTTP layer in data-source tests.
+  http: ^1.2.2
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
