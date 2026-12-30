@@ -178,11 +178,7 @@ class _ProfileCard extends StatelessWidget {
     final d = context.dimensions;
     final colors = context.colors;
 
-    final badgeLabel = switch (session.role) {
-      AppRole.admin => 'Admin',
-      AppRole.superuser => 'Superuser',
-      AppRole.user => 'Read-only',
-    };
+    final badgeLabel = session.role.label;
 
     // Role · phone subtitle line
     final subtitleParts = <String>[

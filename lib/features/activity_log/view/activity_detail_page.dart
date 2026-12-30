@@ -96,12 +96,7 @@ class ActivityDetailPage extends StatelessWidget {
   /// only the actor's name, so nothing more is shown for anyone else.
   String? _actorSubtitle(AuthSession? session) {
     if (session == null || entry.actorId != session.userId) return null;
-    final role = switch (session.role) {
-      AppRole.superuser => 'Manager',
-      AppRole.user => 'Staff',
-      AppRole.admin => 'Admin',
-    };
-    return 'You · $role';
+    return 'You · ${session.role.label}';
   }
 }
 

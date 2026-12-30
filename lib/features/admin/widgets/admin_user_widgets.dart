@@ -39,7 +39,7 @@ class AdminUserAvatar extends StatelessWidget {
   }
 }
 
-/// "Admin" (peach) or "Manager" / "Operator" (grey) pill.
+/// "Admin" (peach) or "Manager" / "Observer" (grey) pill.
 class AdminRolePill extends StatelessWidget {
   const AdminRolePill({super.key, required this.role});
 

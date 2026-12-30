@@ -24,6 +24,7 @@ import '../../payments/view/payment_form_page.dart';
 import '../../sales/view/load_form_page.dart';
 import '../../sales/view/sales_history_page.dart';
 import '../../sales/widgets/load_list_tile.dart';
+import '../widgets/assigned_quarry_sheet.dart';
 
 /// Owner's daily dashboard overview.
 class DashboardPage extends StatefulWidget {
@@ -228,12 +229,7 @@ class _DashboardPageState extends State<DashboardPage> {
       < 17 => 'Good afternoon',
       _ => 'Good evening',
     };
-    final role = switch (session?.role) {
-      AppRole.superuser => 'Manager',
-      AppRole.user => 'Staff',
-      AppRole.admin => 'Admin',
-      null => '',
-    };
+    final role = session?.role.label ?? '';
 
     return SlateAppBar(
       title: '',
@@ -355,41 +351,51 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget _quarryCard(AuthSession? session) {
     final dimensions = context.dimensions;
     final quarryName = session?.quarryName?.trim();
-    return Container(
-      height: dimensions.touchHeight(48),
-      padding: EdgeInsets.symmetric(horizontal: dimensions.width(12)),
-      decoration: BoxDecoration(
-        color: context.colors.card,
-        borderRadius: BorderRadius.circular(dimensions.scale(8)),
-        border: Border.all(color: context.colors.border),
+    final radius = BorderRadius.circular(dimensions.scale(8));
+    return Material(
+      key: const ValueKey('dashboard-quarry-card'),
+      color: context.colors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: context.colors.border),
       ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.location_on_outlined,
-            size: dimensions.scale(19),
-            color: context.colors.textSecondary,
-          ),
-          SizedBox(width: dimensions.width(8)),
-          Expanded(
-            child: Text(
-              quarryName == null || quarryName.isEmpty
-                  ? AppInfo.businessName
-                  : quarryName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: context.colors.textPrimary,
-                fontSize: dimensions.font(13),
-                fontWeight: FontWeight.w700,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: session == null
+            ? null
+            : () => showAssignedQuarrySheet(context, session: session),
+        child: Container(
+          height: dimensions.touchHeight(48),
+          padding: EdgeInsets.symmetric(horizontal: dimensions.width(12)),
+          child: Row(
+            children: [
+              Icon(
+                Icons.location_on_outlined,
+                size: dimensions.scale(19),
+                color: context.colors.textSecondary,
               ),
-            ),
+              SizedBox(width: dimensions.width(8)),
+              Expanded(
+                child: Text(
+                  quarryName == null || quarryName.isEmpty
+                      ? AppInfo.businessName
+                      : quarryName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.colors.textPrimary,
+                    fontSize: dimensions.font(13),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: context.colors.textSecondary,
+              ),
+            ],
           ),
-          Icon(
-            Icons.keyboard_arrow_down_rounded,
-            color: context.colors.textSecondary,
-          ),
-        ],
+        ),
       ),
     );
   }

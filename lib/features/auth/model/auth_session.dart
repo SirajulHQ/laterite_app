@@ -9,7 +9,15 @@ enum AppRole {
 
   const AppRole(this.value);
 
+  /// Stored in `profiles.role` and the JWT claim. Never shown to people.
   final String value;
+
+  /// The one name the app shows for this role, on every screen.
+  String get label => switch (this) {
+    AppRole.admin => 'Admin',
+    AppRole.superuser => 'Manager',
+    AppRole.user => 'Observer',
+  };
 
   static AppRole? fromValue(String? value) {
     for (final role in AppRole.values) {

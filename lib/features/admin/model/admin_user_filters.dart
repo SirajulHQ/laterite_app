@@ -7,7 +7,7 @@ enum AdminRoleFilter {
   all('All', null),
   admin('Admin', AppRole.admin),
   manager('Manager', AppRole.superuser),
-  operator('Operator', AppRole.user);
+  observer('Observer', AppRole.user);
 
   const AdminRoleFilter(this.label, this.role);
 
@@ -18,13 +18,9 @@ enum AdminRoleFilter {
 /// Pure search, filter and label logic for the admin user screens, so it is
 /// unit-testable without a widget.
 abstract final class AdminUserFilters {
-  /// The admin console's names for the three roles. `superuser` writes, `user`
-  /// is read-only.
-  static String roleLabel(AppRole role) => switch (role) {
-    AppRole.admin => 'Admin',
-    AppRole.superuser => 'Manager',
-    AppRole.user => 'Operator',
-  };
+  /// The role's display name: Admin, Manager (`superuser`, can write) or
+  /// Observer (`user`, read-only). Same as [AppRole.label] everywhere.
+  static String roleLabel(AppRole role) => role.label;
 
   /// "+91 98470 12345" for a stored 10-digit number; anything else unchanged.
   static String displayPhone(String phone) {
