@@ -137,5 +137,8 @@ verify_jwt = true
 [functions.delete-user]
 verify_jwt = true
 
+[functions.delete-quarry]
+verify_jwt = true
+
 [analytics]
 enabled = false

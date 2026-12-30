@@ -16,6 +16,7 @@ import '../../auth/view/change_password_page.dart';
 import '../../auth/view/login_page.dart' show LoginPage;
 import '../controller/admin_api.dart';
 import '../model/admin_quarry.dart';
+import 'admin_quarries_tab.dart';
 import 'admin_users_tab.dart';
 import 'quarry_detail_page.dart';
 import 'quarry_form_page.dart';
@@ -163,6 +164,13 @@ class _AdminShellPageState extends State<AdminShellPage>
       body: switch (_tab) {
         _AdminTab.settings => _buildSettings(),
         _AdminTab.users => AdminUsersTab(quarries: _quarries),
+        _AdminTab.quarries => AdminQuarriesTab(
+          quarries: _quarries,
+          loadError: _loadError,
+          onRefresh: _refresh,
+          onOpen: _openQuarry,
+          onAdd: _openCreateQuarry,
+        ),
         _ => RefreshIndicator(onRefresh: _refresh, child: _buildTabBody()),
       },
       bottomNavigationBar: _buildNavBar(),
@@ -230,7 +238,7 @@ class _AdminShellPageState extends State<AdminShellPage>
     );
   }
 
-  /// Loading / error states shared by the data-driven tabs.
+  /// Loading / error states for the Overview tab.
   Widget _buildTabBody() {
     final d = context.dimensions;
     final quarries = _quarries;
@@ -249,15 +257,7 @@ class _AdminShellPageState extends State<AdminShellPage>
     if (quarries == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    return switch (_tab) {
-      _AdminTab.overview => _buildOverview(quarries),
-
-      _ => _buildQuarryList(
-        quarries,
-        header: 'All quarries',
-        subtitleBuilder: _quarrySubtitle,
-      ),
-    };
+    return _buildOverview(quarries);
   }
 
   String _quarrySubtitle(AdminQuarry q) {
@@ -413,60 +413,6 @@ class _AdminShellPageState extends State<AdminShellPage>
             ),
             SizedBox(height: d.height(10)),
           ],
-      ],
-    );
-  }
-
-  Widget _buildQuarryList(
-    List<AdminQuarry> quarries, {
-    required String header,
-    required String Function(AdminQuarry) subtitleBuilder,
-  }) {
-    final d = context.dimensions;
-    if (quarries.isEmpty) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          SizedBox(height: d.height(40)),
-          EmptyState(
-            icon: Icons.terrain_outlined,
-            title: 'No quarries yet',
-            message: 'Create the first one to get started.',
-            action: ElevatedButton.icon(
-              onPressed: _openCreateQuarry,
-              icon: const Icon(Icons.add),
-              label: const Text('New Quarry'),
-            ),
-          ),
-        ],
-      );
-    }
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        d.width(16),
-        d.height(16),
-        d.width(16),
-        d.height(24),
-      ),
-      children: [
-        Text(
-          header,
-          style: TextStyle(
-            fontSize: d.font(17),
-            fontWeight: FontWeight.w800,
-            color: context.colors.textPrimary,
-          ),
-        ),
-        SizedBox(height: d.height(10)),
-        for (final q in quarries) ...[
-          _QuarryCard(
-            quarry: q,
-            subtitle: subtitleBuilder(q),
-            onTap: () => _openQuarry(q),
-          ),
-          SizedBox(height: d.height(10)),
-        ],
       ],
     );
   }

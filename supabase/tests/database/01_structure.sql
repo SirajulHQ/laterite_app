@@ -130,6 +130,8 @@ select set_eq(
     where n.nspname = 'public' and p.prokind = 'f'
     order by p.proname$$,
   array[
+    -- 0055: whole-quarry deletion for the admin console. service_role only.
+    'admin_delete_quarry',
     'admin_revoke_user_sessions',
     -- 0052: per-user loads + expenses for the admin Users screens. service_role
     -- only. Deliberately listed here so adding it was a decision.

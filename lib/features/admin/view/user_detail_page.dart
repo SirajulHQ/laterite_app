@@ -192,7 +192,7 @@ class _UserDetailPageState extends State<UserDetailPage>
               )
             else ...[
               if (canEdit)
-                _ActionButton(
+                AdminActionButton(
                   icon: Icons.edit_outlined,
                   label: _isAdmin ? 'Edit Account' : 'Edit User & Quarry',
                   onTap: _edit,
@@ -202,7 +202,7 @@ class _UserDetailPageState extends State<UserDetailPage>
                 Row(
                   children: [
                     Expanded(
-                      child: _ActionButton(
+                      child: AdminActionButton(
                         icon: _user.isActive
                             ? Icons.pause_circle_outline
                             : Icons.play_circle_outline,
@@ -214,7 +214,7 @@ class _UserDetailPageState extends State<UserDetailPage>
                     ),
                     SizedBox(width: d.width(10)),
                     Expanded(
-                      child: _ActionButton(
+                      child: AdminActionButton(
                         icon: Icons.delete_outline,
                         label: 'Delete',
                         onTap: _delete,
@@ -309,64 +309,6 @@ class _HeaderCard extends StatelessWidget {
 
 // ── KPI boxes ─────────────────────────────────────────────────────────────────
 
-class _KpiBox extends StatelessWidget {
-  const _KpiBox({
-    required this.label,
-    required this.value,
-    required this.caption,
-  });
-
-  final String label;
-  final String value;
-  final String caption;
-
-  @override
-  Widget build(BuildContext context) {
-    final d = context.dimensions;
-    final colors = context.colors;
-    return AppOutlinedCard(
-      padding: d.insets(left: 14, top: 14, right: 14, bottom: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: d.font(12.5),
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          SizedBox(height: d.height(4)),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: d.font(19),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          SizedBox(height: d.height(2)),
-          Text(
-            caption,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: colors.textSecondary,
-              fontSize: d.font(12.5),
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _EntriesBox extends StatelessWidget {
   const _EntriesBox({required this.user});
 
@@ -376,7 +318,7 @@ class _EntriesBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final month = DateFormat('MMM yyyy').format(QuarryTime.today());
     final entries = user.monthEntries;
-    return _KpiBox(
+    return AdminKpiBox(
       label: '$month Entries',
       value: entries == null ? '—' : '$entries',
       caption: user.isActive ? 'Loads & expenses' : 'Account paused',
@@ -393,13 +335,13 @@ class _LastSignInBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final at = user.lastSignInAt;
     if (at == null) {
-      return const _KpiBox(
+      return const AdminKpiBox(
         label: 'Last Sign-in',
         value: 'Never',
         caption: 'Not signed in yet',
       );
     }
-    return _KpiBox(
+    return AdminKpiBox(
       label: 'Last Sign-in',
       value: lastSignInValue(at, QuarryTime.today()),
       caption: lastSignInCaption(at, QuarryTime.today()),
@@ -497,64 +439,6 @@ class _QuarriesCard extends StatelessWidget {
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-// ── Buttons ───────────────────────────────────────────────────────────────────
-
-class _ActionButton extends StatelessWidget {
-  const _ActionButton({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.destructive = false,
-    this.subtle = false,
-    this.filled = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool destructive;
-
-  /// Lighter outline, as on the Deactivate button.
-  final bool subtle;
-
-  /// Solid slate, as on the Reactivate button.
-  final bool filled;
-
-  @override
-  Widget build(BuildContext context) {
-    final d = context.dimensions;
-    final colors = context.colors;
-    final color = destructive
-        ? AppColors.warn
-        : (filled ? Colors.white : colors.textPrimary);
-    return SizedBox(
-      height: d.touchHeight(48),
-      child: OutlinedButton.icon(
-        onPressed: onTap,
-        icon: Icon(icon, size: d.scale(18)),
-        label: Text(
-          label,
-          style: TextStyle(fontSize: d.font(14), fontWeight: FontWeight.w600),
-        ),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: color,
-          backgroundColor: filled ? AppColors.primary : colors.card,
-          side: BorderSide(
-            color: destructive
-                ? AppColors.warn
-                : filled
-                ? AppColors.primary
-                : (subtle ? AppColors.cardOutline : colors.textPrimary),
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.md),
-          ),
-        ),
       ),
     );
   }

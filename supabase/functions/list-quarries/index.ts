@@ -18,7 +18,7 @@ serve(async (body, req) => {
   let query = admin
     .from('v_admin_quarry_overview')
     .select(
-      'id, name, address, phone, gstin, challan_prefix, is_active, created_at, user_count, active_user_count, superuser_count, today_log_count, today_sales',
+      'id, name, address, phone, gstin, challan_prefix, is_active, created_at, user_count, active_user_count, superuser_count, today_log_count, today_sales, owner_name, month_sales, month_load_count, month_expenses, month_expense_categories',
     )
     .order('name', { ascending: true });
 
@@ -48,6 +48,11 @@ serve(async (body, req) => {
       superuserCount: Number(q.superuser_count ?? 0),
       todayLogCount: Number(q.today_log_count ?? 0),
       todaySales: Number(q.today_sales ?? 0),
+      ownerName: q.owner_name ?? '',
+      monthSales: Number(q.month_sales ?? 0),
+      monthLoadCount: Number(q.month_load_count ?? 0),
+      monthExpenses: Number(q.month_expenses ?? 0),
+      monthExpenseCategories: q.month_expense_categories ?? [],
     })),
   };
 });

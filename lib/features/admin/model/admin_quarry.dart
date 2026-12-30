@@ -14,6 +14,11 @@ class AdminQuarry {
     this.superuserCount,
     this.todayLogCount,
     this.todaySales,
+    this.ownerName = '',
+    this.monthSales,
+    this.monthLoadCount,
+    this.monthExpenses,
+    this.monthExpenseCategories = const [],
   });
 
   final String id;
@@ -30,6 +35,16 @@ class AdminQuarry {
   final int? todayLogCount;
   final double? todaySales;
 
+  /// Business owner shown on the quarry page. Display only.
+  final String ownerName;
+
+  /// This IST month: live loads' total, their count, live expenses' total and
+  /// the three biggest expense categories (enum names), largest first.
+  final double? monthSales;
+  final int? monthLoadCount;
+  final double? monthExpenses;
+  final List<String> monthExpenseCategories;
+
   factory AdminQuarry.fromJson(Map<String, dynamic> json) {
     return AdminQuarry(
       id: _str(json['id']),
@@ -44,9 +59,16 @@ class AdminQuarry {
       activeUserCount: _int(json['activeUserCount']),
       superuserCount: _int(json['superuserCount']),
       todayLogCount: _int(json['todayLogCount']),
-      todaySales: json['todaySales'] is num
-          ? (json['todaySales'] as num).toDouble()
-          : null,
+      todaySales: _double(json['todaySales']),
+      ownerName: _str(json['ownerName'] ?? json['owner_name']),
+      monthSales: _double(json['monthSales']),
+      monthLoadCount: _int(json['monthLoadCount']),
+      monthExpenses: _double(json['monthExpenses']),
+      monthExpenseCategories: json['monthExpenseCategories'] is List
+          ? (json['monthExpenseCategories'] as List)
+                .whereType<String>()
+                .toList()
+          : const [],
     );
   }
 
@@ -56,6 +78,7 @@ class AdminQuarry {
     String? phone,
     String? gstin,
     String? challanPrefix,
+    String? ownerName,
     bool? isActive,
   }) {
     return AdminQuarry(
@@ -72,6 +95,11 @@ class AdminQuarry {
       superuserCount: superuserCount,
       todayLogCount: todayLogCount,
       todaySales: todaySales,
+      ownerName: ownerName ?? this.ownerName,
+      monthSales: monthSales,
+      monthLoadCount: monthLoadCount,
+      monthExpenses: monthExpenses,
+      monthExpenseCategories: monthExpenseCategories,
     );
   }
 }
@@ -79,6 +107,8 @@ class AdminQuarry {
 String _str(Object? value) => value is String ? value : '';
 
 int? _int(Object? value) => value is num ? value.toInt() : null;
+
+double? _double(Object? value) => value is num ? value.toDouble() : null;
 
 DateTime? _date(Object? value) =>
     value is String ? DateTime.tryParse(value) : null;

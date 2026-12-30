@@ -113,7 +113,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('New Quarry'), findsNothing);
+      expect(find.text('Add Quarry'), findsNothing);
       expect(find.text('Admin access only'), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 4));
@@ -130,7 +130,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('New Quarry'), findsNothing);
+      expect(find.text('Add Quarry'), findsNothing);
       expect(find.text('Admin access only'), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 4));
@@ -145,7 +145,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('New Quarry'), findsOneWidget);
+      expect(find.text('Add Quarry'), findsOneWidget);
       expect(find.text('Admin access only'), findsNothing);
     });
 
@@ -160,19 +160,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final gstin = find.widgetWithText(TextFormField, 'GSTIN (optional)');
+      final gstin = find.byKey(const ValueKey('quarry-form-gstin'));
+      await tester.ensureVisible(gstin);
       await tester.enterText(gstin, '32ABCDE1234F0Z5');
-      final submit = find.widgetWithText(ElevatedButton, 'Create Quarry');
-      await tester.scrollUntilVisible(
-        submit,
-        400,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(submit);
+      // The fixed bottom bar is always on screen.
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Save Quarry'));
       await tester.pump();
 
       expect(find.text('Enter a valid 15-character GSTIN'), findsOneWidget);
-      expect(find.text('New Quarry'), findsOneWidget);
+      expect(find.text('Add Quarry'), findsOneWidget);
     });
   });
 }

@@ -24,6 +24,42 @@ String? validateOptionalAdminPhone(String? value) {
   return null;
 }
 
+/// The quarry's contact number: a mobile or a landline with its STD code
+/// (e.g. 0483 276 4100), 10 digits once +91 / 0 is dropped. Display only, so
+/// unlike a login phone it need not start with 6–9.
+String? validateOptionalQuarryPhone(String? value) {
+  final raw = value?.trim() ?? '';
+  if (raw.isEmpty) return null;
+  var digits = raw.replaceAll(RegExp(r'\D'), '');
+  if (digits.length == 12 && digits.startsWith('91')) {
+    digits = digits.substring(2);
+  }
+  if (digits.length == 11 && digits.startsWith('0')) {
+    digits = digits.substring(1);
+  }
+  if (!RegExp(r'^[1-9][0-9]{9}$').hasMatch(digits)) {
+    return 'Enter a 10-digit number with STD code, or leave it blank';
+  }
+  return null;
+}
+
+/// "+91 98470 12345" for a mobile, "+91 483 276 4100" for a landline.
+String displayQuarryPhone(String phone) {
+  var digits = phone.replaceAll(RegExp(r'\D'), '');
+  if (digits.length == 12 && digits.startsWith('91')) {
+    digits = digits.substring(2);
+  }
+  if (digits.length == 11 && digits.startsWith('0')) {
+    digits = digits.substring(1);
+  }
+  if (digits.length != 10) return phone.trim();
+  if (RegExp(r'^[6-9]').hasMatch(digits)) {
+    return '+91 ${digits.substring(0, 5)} ${digits.substring(5)}';
+  }
+  return '+91 ${digits.substring(0, 3)} ${digits.substring(3, 6)} '
+      '${digits.substring(6)}';
+}
+
 String? validateOptionalGstin(String? value) {
   final gstin = value?.trim().toUpperCase() ?? '';
   if (gstin.isEmpty) return null;

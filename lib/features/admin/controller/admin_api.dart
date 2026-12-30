@@ -26,7 +26,9 @@ class AdminApi {
     required String name,
     String address = '',
     String phone = '',
+    String ownerName = '',
     String gstin = '',
+    String challanPrefix = '',
     required String firstSuperuserName,
     required String firstSuperuserPhone,
     required String firstSuperuserPassword,
@@ -35,7 +37,9 @@ class AdminApi {
       'name': name,
       if (address.isNotEmpty) 'address': address,
       if (phone.isNotEmpty) 'phone': phone,
+      if (ownerName.isNotEmpty) 'ownerName': ownerName,
       if (gstin.isNotEmpty) 'gstin': gstin,
+      if (challanPrefix.isNotEmpty) 'challanPrefix': challanPrefix,
       'firstSuperuser': {
         'name': firstSuperuserName,
         'phone': firstSuperuserPhone,
@@ -57,10 +61,12 @@ class AdminApi {
     String? name,
     String? address,
     String? phone,
+    String? ownerName,
     String? gstin,
     String? challanPrefix,
   }) async {
     final body = <String, dynamic>{'quarryId': quarryId};
+    if (ownerName != null) body['ownerName'] = ownerName;
     if (name != null) body['name'] = name;
     if (address != null) body['address'] = address;
     if (phone != null) body['phone'] = phone;
@@ -86,6 +92,11 @@ class AdminApi {
       sessionsRevoked: _int(data['sessionsRevoked']),
     );
   }
+
+  /// Permanently deletes a quarry with all of its data, Activity Log and user
+  /// accounts, in one server-side transaction.
+  Future<void> deleteQuarry(String quarryId) =>
+      _invoke('delete-quarry', {'quarryId': quarryId});
 
   // ── Users ────────────────────────────────────────────────────────────
 

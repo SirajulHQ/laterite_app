@@ -1,6 +1,6 @@
 // POST update-quarry
 //
-// Request   { quarryId, name?, address?, phone?, challanPrefix? }
+// Request   { quarryId, name?, address?, phone?, ownerName?, gstin?, challanPrefix? }
 // Response  { data: { quarry: {...} } }
 //
 // is_active is not settable here — that is set-quarry-active, because turning a
@@ -32,6 +32,9 @@ serve(async (body, req) => {
   if (body.phone !== undefined) {
     patch.phone = optionalString(body, 'phone', 20);
   }
+  if (body.ownerName !== undefined) {
+    patch.owner_name = optionalString(body, 'ownerName', 120);
+  }
   if (body.gstin !== undefined) {
     patch.gstin = optionalGstin(body);
   }
@@ -50,7 +53,7 @@ serve(async (body, req) => {
     .from('quarries')
     .update(patch)
     .eq('id', quarryId)
-    .select('id, name, address, phone, gstin, challan_prefix, is_active, created_at')
+    .select('id, name, address, phone, gstin, challan_prefix, is_active, created_at, owner_name')
     .maybeSingle();
 
   if (error) {

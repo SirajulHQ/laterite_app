@@ -1,6 +1,6 @@
 // POST create-quarry
 //
-// Request   { name, address?, phone?, challanPrefix?,
+// Request   { name, address?, phone?, ownerName?, gstin?, challanPrefix?,
 //             firstSuperuser?: { name, phone, password } }
 // Response  { data: { quarry: {...}, firstUser: {...} | null } }
 //
@@ -34,6 +34,7 @@ serve(async (body, req) => {
   });
   const address = optionalString(body, 'address', 300);
   const phone = optionalString(body, 'phone', 20);
+  const ownerName = optionalString(body, 'ownerName', 120);
   const gstin = optionalGstin(body);
   const challanPrefix = requireChallanPrefix(body);
 
@@ -60,10 +61,11 @@ serve(async (body, req) => {
       name,
       address,
       phone,
+      owner_name: ownerName,
       gstin,
       challan_prefix: challanPrefix,
     })
-    .select('id, name, address, phone, gstin, challan_prefix, is_active, created_at')
+    .select('id, name, address, phone, gstin, challan_prefix, is_active, created_at, owner_name')
     .single();
 
   if (error || !quarry) {
