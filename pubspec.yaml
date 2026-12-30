@@ -12,7 +12,6 @@ dependencies:
   intl: ^0.19.0
   toastification: ^3.2.0
   shared_preferences: ^2.5.5
-  google_fonts: ^6.2.1
   uuid: ^4.5.1
   pdf: ^3.11.1
   printing: ^5.13.4
@@ -49,6 +48,22 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # Inter, bundled so the app looks the same offline and never fetches fonts
+  # from Google at runtime. Licence: assets/fonts/inter/OFL.txt.
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/inter/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/inter/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/inter/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/inter/Inter-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/inter/Inter-ExtraBold.ttf
+          weight: 800
 
   # Bundled so the delivery-challan PDF can render the rupee sign (₹) offline.
   # The default PDF font (Helvetica) lacks that glyph, and downloading a font

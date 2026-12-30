@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 /// Static brand & status color constants for the Quarry Manager design system.
 ///
@@ -185,6 +184,9 @@ class AppRadii {
 class AppTheme {
   const AppTheme._();
 
+  /// Bundled in assets/fonts/inter (see pubspec `fonts:`).
+  static const String _fontFamily = 'Inter';
+
   static ThemeData get light => _build(Brightness.light, AppThemeColors.light);
 
   /// Dark mode mirrors the light theme — same palette and light-brightness
@@ -224,7 +226,13 @@ class AppTheme {
           outlineVariant: colors.border,
         );
 
-    final base = ThemeData(brightness: brightness, useMaterial3: true);
+    // fontFamily here also reaches text that does not come from textTheme
+    // (buttons, chips, inputs), so every widget renders in Inter.
+    final base = ThemeData(
+      brightness: brightness,
+      useMaterial3: true,
+      fontFamily: _fontFamily,
+    );
 
     return base.copyWith(
       colorScheme: scheme,
@@ -232,15 +240,19 @@ class AppTheme {
       scaffoldBackgroundColor: colors.background,
       canvasColor: colors.background,
       dividerColor: colors.border,
-      textTheme: GoogleFonts.interTextTheme(
-        base.textTheme,
-      ).apply(bodyColor: colors.textPrimary, displayColor: colors.textPrimary),
+      // Inter is bundled (pubspec fonts:), so no download is ever needed.
+      textTheme: base.textTheme.apply(
+        fontFamily: _fontFamily,
+        bodyColor: colors.textPrimary,
+        displayColor: colors.textPrimary,
+      ),
       appBarTheme: AppBarTheme(
         backgroundColor: colors.background,
         surfaceTintColor: colors.background,
         foregroundColor: colors.textPrimary,
         elevation: 0,
-        titleTextStyle: GoogleFonts.inter(
+        titleTextStyle: TextStyle(
+          fontFamily: _fontFamily,
           fontSize: 18,
           fontWeight: FontWeight.w600,
           letterSpacing: -0.15,
