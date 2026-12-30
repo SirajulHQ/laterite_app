@@ -111,7 +111,7 @@ class _LoginPageState extends State<LoginPage> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Text(
-                                'Quarry Manager',
+                                AppInfo.appName,
                                 style: TextStyle(
                                   color: colors.textSecondary,
                                   fontSize: dimensions.font(13),
@@ -131,7 +131,7 @@ class _LoginPageState extends State<LoginPage> {
                               ),
                               SizedBox(height: dimensions.height(5)),
                               Text(
-                                'Sign in to ${AppInfo.businessName}',
+                                'Sign in to your quarry account',
                                 style: TextStyle(
                                   color: colors.textSecondary,
                                   fontSize: dimensions.font(15),
