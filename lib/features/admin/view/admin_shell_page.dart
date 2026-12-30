@@ -108,7 +108,7 @@ class _AdminShellPageState extends State<AdminShellPage>
       title: 'Log out',
       message: 'You will need your phone number and password to sign in again.',
       confirmLabel: 'Log Out',
-      destructive: false,
+      icon: Icons.logout_rounded,
     );
     if (!confirmed || !mounted) return;
     final navigator = Navigator.of(context);
@@ -129,7 +129,7 @@ class _AdminShellPageState extends State<AdminShellPage>
           _AdminTab.overview => 'Admin Console',
           _AdminTab.users => 'Users',
           _AdminTab.quarries => 'Quarries',
-          _AdminTab.settings => 'Settings',
+          _AdminTab.settings => 'Admin Settings',
         },
         subtitle: AppInfo.adminRegion,
         automaticallyImplyLeading: false,
@@ -417,38 +417,265 @@ class _AdminShellPageState extends State<AdminShellPage>
     );
   }
 
+  /// Admin Settings. Every row describes how the platform actually behaves;
+  /// nothing here is a toggle the server does not enforce.
   Widget _buildSettings() {
     final d = context.dimensions;
+    final session = AuthScope.of(context).session;
+    final name = session?.name.trim() ?? '';
     return ListView(
-      padding: EdgeInsets.all(d.width(16)),
+      padding: d.insets(left: 16, top: 16, right: 16, bottom: 32),
       children: [
+        _ProfileCard(name: name.isEmpty ? 'Admin' : name),
+        const _SettingsSectionLabel('Regional & Billing'),
         AppOutlinedCard(
           padding: EdgeInsets.zero,
           child: Column(
             children: [
-              ListTile(
-                leading: const Icon(Icons.lock_outline),
-                title: const Text('Change password'),
-                trailing: const Icon(Icons.chevron_right),
+              const _SettingsRow(
+                title: 'Default Currency',
+                subtitle: 'Indian Rupee (₹)',
+                value: 'INR',
+              ),
+              const AppOutlinedDivider(),
+              _SettingsRow(
+                title: 'Challan Prefix',
+                subtitle: 'Set per quarry · new quarries start at LQ',
+                value: 'LQ-',
+                onTap: () => setState(() => _tab = _AdminTab.quarries),
+              ),
+              const AppOutlinedDivider(),
+              const _SettingsRow(
+                title: 'Auto-generate Challan',
+                subtitle: 'Opens the printable challan after each new load',
+                checked: true,
+              ),
+            ],
+          ),
+        ),
+        const _SettingsSectionLabel('Security & Retention'),
+        AppOutlinedCard(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              const _SettingsRow(
+                title: 'Require Admin Approval',
+                subtitle: 'Permanent deletions are admin-only and confirmed',
+                checked: true,
+              ),
+              const AppOutlinedDivider(),
+              const _SettingsRow(
+                title: 'Trash Retention',
+                subtitle: 'Deleted items can be restored for this long',
+                value: '30 days',
+              ),
+              const AppOutlinedDivider(),
+              const _SettingsRow(
+                title: 'Daily Cloud Backup',
+                subtitle: 'Encrypted every night at 02:00 IST',
+                checked: true,
+              ),
+              const AppOutlinedDivider(),
+              _SettingsRow(
+                title: 'Change Password',
+                subtitle: 'Update your admin sign-in password',
+                chevron: true,
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const ChangePasswordPage()),
                 ),
               ),
-              const AppOutlinedDivider(),
-              ListTile(
-                leading: const Icon(Icons.logout, color: AppColors.warn),
-                title: const Text(
-                  'Log out',
-                  style: TextStyle(color: AppColors.warn),
-                ),
-                onTap: _confirmLogout,
-              ),
             ],
+          ),
+        ),
+        SizedBox(height: d.height(24)),
+        SizedBox(
+          height: d.touchHeight(50),
+          child: OutlinedButton.icon(
+            key: const ValueKey('admin-settings-logout'),
+            onPressed: _confirmLogout,
+            icon: Icon(Icons.logout_rounded, size: d.scale(19)),
+            label: Text(
+              'Logout',
+              style: TextStyle(
+                fontSize: d.font(14.5),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.warn,
+              backgroundColor: context.colors.card,
+              side: const BorderSide(color: AppColors.warn),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadii.md),
+              ),
+            ),
           ),
         ),
       ],
     );
+  }
+}
+
+class _ProfileCard extends StatelessWidget {
+  const _ProfileCard({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    return AppOutlinedCard(
+      child: Row(
+        children: [
+          InitialsAvatar(
+            name: name,
+            size: d.scale(48),
+            background: AppColors.primary,
+            foreground: Colors.white,
+          ),
+          SizedBox(width: d.width(14)),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: d.font(16.5),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                SizedBox(height: d.height(2)),
+                Text(
+                  'Super Admin · ${AppInfo.adminRegion}',
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: d.font(13.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(width: d.width(8)),
+          Container(
+            padding: d.insets(left: 10, top: 4, right: 10, bottom: 4),
+            decoration: BoxDecoration(
+              color: AppColors.accentContainer,
+              borderRadius: BorderRadius.circular(AppRadii.full),
+            ),
+            child: Text(
+              'Verified',
+              style: TextStyle(
+                color: AppColors.onAccentContainer,
+                fontSize: d.font(12),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsSectionLabel extends StatelessWidget {
+  const _SettingsSectionLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
+    return Padding(
+      padding: d.insets(left: 4, top: 22, right: 4, bottom: 10),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: context.colors.textSecondary,
+          fontSize: d.font(13.5),
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+/// One settings line: title and caption, then a value, an amber tick for
+/// built-in behaviour, or a chevron for a page to open.
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
+    required this.title,
+    required this.subtitle,
+    this.value,
+    this.checked = false,
+    this.chevron = false,
+    this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final String? value;
+  final bool checked;
+  final bool chevron;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dimensions;
+    final colors = context.colors;
+    final trailing = checked
+        ? Icon(Icons.check_circle, size: d.scale(24), color: AppColors.accent)
+        : chevron
+        ? Icon(
+            Icons.chevron_right,
+            size: d.scale(22),
+            color: colors.textSecondary,
+          )
+        : value == null
+        ? null
+        : Text(
+            value!,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: d.font(14.5),
+              fontWeight: FontWeight.w600,
+            ),
+          );
+    final content = Padding(
+      padding: d.insets(left: 16, top: 14, right: 16, bottom: 14),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: d.font(16),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                SizedBox(height: d.height(2)),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: d.font(13.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (trailing != null) ...[SizedBox(width: d.width(12)), trailing],
+        ],
+      ),
+    );
+    return onTap == null ? content : InkWell(onTap: onTap, child: content);
   }
 }
 

@@ -151,7 +151,7 @@ class MorePage extends StatelessWidget {
       title: 'Log out',
       message: 'You will need your phone number and password to sign in again.',
       confirmLabel: 'Log Out',
-      destructive: false,
+      icon: Icons.logout_rounded,
     );
     if (!confirmed) return;
     if (!context.mounted) return;
