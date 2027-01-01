@@ -1,4 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../core/apptheme/apptheme.dart';
 import '../../../core/utils/dimensions.dart';
@@ -11,6 +16,8 @@ import '../../loading/controller/repository_scope.dart';
 import '../model/daily_report.dart';
 import '../model/product_report.dart';
 import '../model/report_range.dart';
+import '../utils/report_excel.dart';
+import '../utils/report_pdf.dart';
 import '../widgets/report_date_range_sheet.dart';
 import 'expenses_tab.dart';
 import 'payments_tab.dart';
@@ -178,6 +185,74 @@ class _ReportsPageState extends State<ReportsPage>
     }
   }
 
+  // ── Export ────────────────────────────────────────────────────────────────
+
+  Future<void> _exportPdf() async {
+    final report = _report;
+    if (report == null) return;
+    try {
+      final bytes = await ReportPdf.build(
+        report: report,
+        products: _products,
+        range: _range,
+        repo: RepositoryScope.read(context),
+        quarryName: _quarryName,
+      );
+      if (!mounted) return;
+      final from = _range.from;
+      final to = _range.to;
+      final stamp =
+          '${from.year}${_pad(from.month)}${_pad(from.day)}'
+          '_${to.year}${_pad(to.month)}${_pad(to.day)}';
+      await Printing.sharePdf(bytes: bytes, filename: 'report_$stamp.pdf');
+    } catch (error) {
+      if (!mounted) return;
+      ToastificationHelper.showError(
+        context,
+        'Could not generate PDF: ${friendlyErrorMessage(error)}',
+      );
+    }
+  }
+
+  Future<void> _exportCsv() async {
+    final report = _report;
+    if (report == null) return;
+
+    final from = _range.from;
+    final to = _range.to;
+    final stamp =
+        '${from.year}${_pad(from.month)}${_pad(from.day)}'
+        '_${to.year}${_pad(to.month)}${_pad(to.day)}';
+
+    try {
+      final bytes = ReportExcel.build(
+        report: report,
+        products: _products,
+        range: _range,
+        repo: RepositoryScope.read(context),
+      );
+      if (!mounted) return;
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/report_$stamp.xlsx');
+      await file.writeAsBytes(bytes);
+      if (!mounted) return;
+      await Share.shareXFiles([
+        XFile(file.path, mimeType: _xlsxMime),
+      ], subject: 'Quarry report $stamp');
+    } catch (error) {
+      if (!mounted) return;
+      ToastificationHelper.showError(
+        context,
+        'Could not generate Excel: ${friendlyErrorMessage(error)}',
+      );
+    }
+  }
+
+  static const _xlsxMime =
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  static String _pad(int n) => n.toString().padLeft(2, '0');
+
   // ── Helpers ───────────────────────────────────────────────────────────────
 
   String get _rangeLabel {
@@ -297,7 +372,8 @@ class _ReportsPageState extends State<ReportsPage>
           ),
 
           // Export buttons
-          if (_report != null) const _ExportBar(),
+          if (_report != null)
+            _ExportBar(onExportPdf: _exportPdf, onExportCsv: _exportCsv),
         ],
       ),
     );
@@ -391,7 +467,10 @@ class _ErrorBody extends StatelessWidget {
 // ── Export bar ────────────────────────────────────────────────────────────────
 
 class _ExportBar extends StatelessWidget {
-  const _ExportBar();
+  const _ExportBar({required this.onExportPdf, required this.onExportCsv});
+
+  final VoidCallback onExportPdf;
+  final VoidCallback onExportCsv;
 
   @override
   Widget build(BuildContext context) {
@@ -410,7 +489,7 @@ class _ExportBar extends StatelessWidget {
               child: SizedBox(
                 height: d.touchHeight(48),
                 child: OutlinedButton.icon(
-                  onPressed: () {},
+                  onPressed: onExportPdf,
                   icon: Icon(Icons.picture_as_pdf_outlined, size: d.scale(18)),
                   label: const Text('Export PDF'),
                   style: OutlinedButton.styleFrom(
@@ -426,7 +505,7 @@ class _ExportBar extends StatelessWidget {
               child: SizedBox(
                 height: d.touchHeight(48),
                 child: ElevatedButton.icon(
-                  onPressed: () {},
+                  onPressed: onExportCsv,
                   icon: Icon(Icons.table_chart_outlined, size: d.scale(18)),
                   label: const Text('Export Excel'),
                   style: ElevatedButton.styleFrom(

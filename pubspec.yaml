@@ -25,6 +25,7 @@ dependencies:
   # 10.1.4's win32 ^5.5.3. 10.x keeps the same minSdk-23 secure ciphers
   # (that requirement arrived in 10.0.0, not 11.0.0) without that conflict.
   flutter_secure_storage: ^10.3.4
+  excel: ^4.0.6
 
 dev_dependencies:
   flutter_test:
