@@ -164,21 +164,28 @@ class _BrandMark extends StatelessWidget {
       children: [
         Container(
           key: const ValueKey('splash-brand-mark'),
-          width: dimensions.scale(80),
-          height: dimensions.scale(80),
-          alignment: Alignment.center,
+          width: dimensions.scale(96),
+          height: dimensions.scale(96),
           decoration: BoxDecoration(
-            color: AppColors.accent,
-            borderRadius: BorderRadius.circular(dimensions.scale(18)),
+            borderRadius: BorderRadius.circular(dimensions.scale(22)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.35),
+                blurRadius: dimensions.scale(24),
+                offset: Offset(0, dimensions.height(8)),
+              ),
+            ],
           ),
-          child: Image.asset(
-            'assets/icons/container_icon.png',
-            width: dimensions.scale(42),
-            fit: BoxFit.contain,
-            errorBuilder: (_, _, _) => Icon(
-              Icons.terrain_rounded,
-              size: dimensions.scale(40),
-              color: AppColors.onAccent,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(dimensions.scale(22)),
+            child: Image.asset(
+              'assets/icons/quarry_manager_app_icon.jpeg',
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => Icon(
+                Icons.terrain_rounded,
+                size: dimensions.scale(40),
+                color: AppColors.onAccent,
+              ),
             ),
           ),
         ),

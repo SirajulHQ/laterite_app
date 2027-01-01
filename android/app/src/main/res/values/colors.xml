@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Deep slate — matches AppColors.primary (#2B3036). Used as the launch
+         window background so the screen is never white while Flutter loads. -->
+    <color name="launch_background_color">#2B3036</color>
+	<color name="ic_launcher_background">#2B3036</color>
+</resources>

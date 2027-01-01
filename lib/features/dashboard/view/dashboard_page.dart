@@ -238,18 +238,17 @@ class _DashboardPageState extends State<DashboardPage> {
       leading: Align(
         alignment: Alignment.centerRight,
         child: Container(
-          width: dimensions.scale(32),
-          height: dimensions.scale(32),
-          alignment: Alignment.center,
+          width: dimensions.scale(40),
+          height: dimensions.scale(40),
           decoration: BoxDecoration(
-            color: AppColors.accent,
-            borderRadius: BorderRadius.circular(dimensions.scale(8)),
+            borderRadius: BorderRadius.circular(dimensions.scale(10)),
           ),
-          child: Image.asset(
-            'assets/icons/container_icon.png',
-            width: dimensions.width(21),
-            height: dimensions.height(11),
-            fit: BoxFit.contain,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(dimensions.scale(10)),
+            child: Image.asset(
+              'assets/icons/quarry_manager_app_icon.jpeg',
+              fit: BoxFit.cover,
+            ),
           ),
         ),
       ),

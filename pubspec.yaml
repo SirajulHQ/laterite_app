@@ -29,6 +29,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_launcher_icons: ^0.14.3
   # Test-only: MockClient stands in for Supabase's HTTP layer in data-source tests.
   http: ^1.2.2
 

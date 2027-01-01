@@ -1,0 +1,8 @@
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icons/quarry_manager_app_icon.jpeg"
+  min_sdk_android: 21
+  remove_alpha_ios: true
+  adaptive_icon_background: "#2B3036"
+  adaptive_icon_foreground: "assets/icons/quarry_manager_app_icon.jpeg"

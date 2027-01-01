@@ -318,15 +318,13 @@ class _LoginPageState extends State<LoginPage> {
             left: dimensions.width(17),
             bottom: -dimensions.height(28),
             child: Container(
-              width: dimensions.scale(58),
-              height: dimensions.scale(58),
-              alignment: Alignment.center,
+              width: dimensions.scale(52),
+              height: dimensions.scale(52),
               decoration: BoxDecoration(
-                color: AppColors.accent,
-                borderRadius: BorderRadius.circular(dimensions.scale(10)),
+                borderRadius: BorderRadius.circular(dimensions.scale(12)),
                 border: Border.all(
                   color: colors.card,
-                  width: dimensions.scale(4),
+                  width: dimensions.scale(3),
                 ),
                 boxShadow: [
                   BoxShadow(
@@ -336,10 +334,12 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                 ],
               ),
-              child: Image.asset(
-                'assets/icons/container_icon.png',
-                width: dimensions.width(25),
-                fit: BoxFit.contain,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(dimensions.scale(10)),
+                child: Image.asset(
+                  'assets/icons/quarry_manager_app_icon.jpeg',
+                  fit: BoxFit.cover,
+                ),
               ),
             ),
           ),
