@@ -67,13 +67,15 @@ flutter:
         - asset: assets/fonts/inter/Inter-ExtraBold.ttf
           weight: 800
 
-  # Bundled so the delivery-challan PDF can render the rupee sign (₹) offline.
-  # The default PDF font (Helvetica) lacks that glyph, and downloading a font
-  # at runtime fails without a network connection. The PDF library subsets the
-  # font on save, so only the glyphs actually used are embedded in each file.
+  # Bundled so the delivery-challan PDF can render the rupee sign (₹) and
+  # Malayalam script offline. The default PDF font (Helvetica) lacks these
+  # glyphs, and downloading fonts at runtime fails without a network connection.
+  # The PDF library subsets the font on save, so only the glyphs actually used
+  # are embedded in each file.
   assets:
     - assets/fonts/NotoSans-Regular.ttf
     - assets/fonts/NotoSans-Bold.ttf
+    - assets/fonts/NotoSansMalayalam.ttf
     - assets/images/
     - assets/icons/
 
