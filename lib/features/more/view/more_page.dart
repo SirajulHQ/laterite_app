@@ -18,6 +18,7 @@ import '../../products/view/products_page.dart';
 import '../../recently_deleted/view/recently_deleted_page.dart';
 import '../../reports/view/reports_page.dart';
 import '../../trucks/view/trucks_page.dart';
+import 'export_data.dart';
 
 /// The "More" tab: profile header plus grouped navigation links.
 class MorePage extends StatelessWidget {
@@ -78,6 +79,11 @@ class MorePage extends StatelessWidget {
           'Activity Log',
           Icons.history_outlined,
           builder: () => const ActivityLogPage(),
+        ),
+        _MoreItem(
+          'Export Data',
+          Icons.download_outlined,
+          onTap: (ctx) => exportQuarryDataAsCsv(ctx),
         ),
       ],
       _MoreItem(
